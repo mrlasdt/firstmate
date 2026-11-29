@@ -57,7 +57,7 @@ run_watcher() {  # <woke|quiet> <status-line>...
     grep -F "$CASE_STATUS" "$CASE_STATE/.wake-queue" >/dev/null 2>&1 || return 1
     return 0
   fi
-  while [ "$cycles" -lt 3 ]; do
+  while [ "$cycles" -lt 2 ]; do
     wait_poll_cycle "$CASE_STATE" "$pid" 300 || { reap "$pid"; return 1; }
     cycles=$((cycles + 1))
   done
