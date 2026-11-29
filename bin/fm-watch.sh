@@ -3515,7 +3515,10 @@ fm_wait_tmp_cleanup() {
 # (docs/pi-supervision-branch.md). Stale and heartbeat rows retain their existing
 # eligibility rules.
 signal_files_actionable() {  # <status-file> ...
-  local f task record rest endpoint ident needs_decision rc found=1
+  # Dynamically scoped switch read by status_span_first_actionable_record: only
+  # this triage defers a quiet secondmate's routine lines (fm-classify-lib.sh,
+  # "Quiet secondmates"); every other reader of the span contract sees them all.
+  local f task record rest endpoint ident needs_decision rc found=1 FM_SPAN_QUIET=0
   FM_SIGNAL_SURFACE_ENDPOINTS=''
   FM_SIGNAL_NEEDS_DECISION_FILES=''
   for f in "$@"; do
@@ -3523,6 +3526,8 @@ signal_files_actionable() {  # <status-file> ...
     [ -e "$f" ] || [ -L "$f" ] || continue
     task=$(basename "$f"); task="${task%.status}"
     record=''; needs_decision=0
+    FM_SPAN_QUIET=0
+    ! fm_status_file_is_quiet "$f" || FM_SPAN_QUIET=1
     status_span_first_actionable_record "$f" \
       "$(fm_wake_signal_seen_size "$STATE" "$f")" record needs_decision
     rc=$?
@@ -4502,9 +4507,13 @@ EOF
     # fm-primary-pi-watch.ts), and the away daemon, whose handle_durable_wakes
     # passes it to handle_wake (see the comment above handle_wake in
     # bin/fm-supervise-daemon.sh).
+    # A batch made only of a quiet secondmate's routine lines (config/quiet-secondmates)
+    # is absorbed without a wake: the lines stay unread for the next drain and the
+    # heartbeat backstop surfaces them, so they are deferred, never dropped.
     # shellcheck disable=SC2086  # same space-separated status-path list
     if afk_present || [ "$signal_actionable" -eq 0 ] \
-      || { ! signal_crew_provably_working $files && ! signal_turnend_panes_churned $files; }; then
+      || { ! signal_files_all_quiet_routine $files \
+        && ! signal_crew_provably_working $files && ! signal_turnend_panes_churned $files; }; then
       while IFS=$(printf '\t') read -r sf sig f; do
         [ -n "$sf" ] || continue
         file_reason="$reason"

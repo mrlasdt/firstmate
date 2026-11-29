@@ -1995,7 +1995,7 @@ EOF
 }
 
 status_acknowledge_presented_snapshot() {  # <state> <snapshot> [<fully-presented-task-ids>]
-  local state=$1 snapshot=$2 fully_presented=${3:-} task endpoint ident f offset lines line safe
+  local state=$1 snapshot=$2 fully_presented=${3:-} task endpoint ident f offset lines line safe quiet
   while IFS=$(printf '\t') read -r task endpoint ident; do
     [ -n "$task" ] || continue
     safe=false
@@ -2006,6 +2006,7 @@ $fully_presented
       f="$state/$task.status"
       offset=$(status_presentation_cursor_offset "$f") || return 1
       lines=$(status_new_lines_since_cursor "$f" "$endpoint") || return 1
+      quiet=0; fm_status_file_is_quiet "$f" && quiet=1
       # Once any informational line in this span is presented fleet-wide, the
       # contiguous cursor may advance through the captured endpoint. Routine
       # lines remain unacknowledged only while they are the sole unread content,
@@ -2014,7 +2015,7 @@ $fully_presented
       while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
           *[![:space:]]*)
-            if status_line_is_unread_surface "$line"; then safe=true; break; fi
+            if status_line_is_unread_surface "$line" "$quiet"; then safe=true; break; fi
             ;;
         esac
       done <<EOF
@@ -2200,12 +2201,142 @@ status_new_lines_since_cursor() {  # <status-file> [<captured-end-offset>]
   return "$rc"
 }
 
+# Quiet secondmates (config/quiet-secondmates, docs/configuration.md).
+#
+# A home may list persistent secondmate ids, one per line ("#" starts a comment),
+# whose ROUTINE status lines stop waking the primary on their own. The primary
+# still reads them: they stay unread for the drain's UNREAD STATUS section, and
+# the heartbeat backstop surfaces the captain-relevant ones at its next scan, so
+# routine mate news is seen later, never dropped. An absent file means nobody is
+# quiet and every rule below is inert.
+#
+# Routine, for a line a listed kind=secondmate task appends to its parent status
+# channel, is exactly one of:
+#   needs-decision  a decision the mate relays as its own captain hold, meaning a
+#                   key beginning captain-hold- (bin/fm-captain-hold.sh); any
+#                   other needs-decision is a question for the primary;
+#   resolved        an answer record, unless its key is reserved (pending-reply-*,
+#                   an escalation the primary owns) or malformed;
+#   done            a line carrying a correlation token before the first colon
+#                   (the mate's acknowledgement of a firstmate steer), unless its
+#                   note names a pull request or says it is ready for review or
+#                   merge, because that is finished work for the captain.
+# Everything else wakes at once, as does anything this classifier cannot place:
+# blocked, failed, a bare done, any other verb, a malformed key, a prefix nobody
+# recognizes, and stuck or dead-mate liveness (a separate wake source). The
+# default is to wake; only a positively matched routine line is deferred.
+#
+# Two callers apply the rule. status_span_first_actionable_record skips routine
+# lines only while FM_SPAN_QUIET=1, which the watcher sets for its signal triage
+# alone, so fm-crew-state, the heartbeat scan, push transitions and the away
+# daemon keep reading every line. And the watcher absorbs a signal outright only
+# when every new line in every signaled file is routine for a listed mate
+# (signal_files_all_quiet_routine); a mixed span falls back to the ordinary
+# busy-proof triage unchanged.
+
+# 0 when <task> is listed in the home's config/quiet-secondmates. The config
+# directory resolves like fm_pause_ceiling_enabled's, then from the state
+# directory's own home when a caller (the wake drain) carries neither override.
+fm_quiet_secondmate_listed() {  # <task> <state-dir>
+  local id=$1 state=$2 config line
+  config=${FM_CONFIG_OVERRIDE:-${FM_HOME:+$FM_HOME/config}}
+  if [ -z "$config" ]; then
+    case "$state" in */*) config=${state%/*}/config ;; *) config=../config ;; esac
+  fi
+  [ -f "$config/quiet-secondmates" ] && [ -r "$config/quiet-secondmates" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%%#*}
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    [ "$line" = "$id" ] && return 0
+  done < "$config/quiet-secondmates"
+  return 1
+}
+
+# 0 when a status file belongs to a listed kind=secondmate task. The cheap list
+# check runs first, so a home without the config file pays one stat.
+fm_status_file_is_quiet() {  # <status-file>
+  local f=$1 task state
+  task=${f##*/}; task=${task%.status}
+  state=${f%/*}; [ "$state" != "$f" ] || state=.
+  fm_quiet_secondmate_listed "$task" "$state" || return 1
+  [ "$(_fm_status_kind "$f")" = secondmate ]
+}
+
+# 0 when a status line is routine under the quiet-secondmate rule above.
+status_line_is_quiet_routine() {  # <status-line>
+  local line=$1 verb key note padded prefix
+  [ -n "$line" ] || return 1
+  verb=$(status_line_verb "$line")
+  case "$verb" in
+    needs-decision|resolved)
+      key=$(_fm_decision_key "$line" "") || return 1
+      for prefix in ${FM_CLASSIFY_RESERVED_KEY_PREFIXES:-$FM_CLASSIFY_RESERVED_KEY_PREFIXES_DEFAULT}; do
+        case "$key" in "$prefix"*) return 1 ;; esac
+      done
+      # A decision is routine only as the mate's own captain hold
+      # (bin/fm-captain-hold.sh); any other keyed or keyless needs-decision is a
+      # question for the primary and wakes.
+      if [ "$verb" = needs-decision ]; then
+        case "$key" in captain-hold-?*) ;; *) return 1 ;; esac
+      fi
+      return 0
+      ;;
+    done)
+      case "${line%%:*}" in *corr=*) ;; *) return 1 ;; esac
+      note=$(status_line_note "$line")
+      padded=" $note "
+      case "$padded" in
+        */pull/*|*[Pp]ull\ [Rr]equest*|*[Mm]erge\ [Rr]equest*|*\ [Pp][Rr][\ :#.,\)]*) return 1 ;;
+        *[Rr]eady\ for\ review*|*[Rr]eady\ to\ merge*|*[Rr]eady\ for\ merge*) return 1 ;;
+      esac
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+# 0 when every new line (from the position the watcher last classified) of every
+# signaled file is routine for a listed secondmate, and at least one such line
+# exists. Any other file kind, unlisted task, unreadable span, or non-routine line
+# returns 1, which leaves the ordinary triage to decide.
+signal_files_all_quiet_routine() {  # <file> ...
+  local f state start size chunk line seen=0
+  for f in "$@"; do
+    case "$f" in *.status) ;; *) return 1 ;; esac
+    fm_status_file_is_quiet "$f" || return 1
+    state=${f%/*}; [ "$state" != "$f" ] || state=.
+    start=0
+    if command -v fm_wake_signal_seen_size >/dev/null 2>&1; then
+      start=$(fm_wake_signal_seen_size "$state" "$f")
+    fi
+    case "$start" in ''|*[!0-9]*) start=0 ;; esac
+    size=$(_fm_status_file_size "$f") || return 1
+    size=${size//[[:space:]]/}
+    case "$size" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$start" -le "$size" ] || start=0
+    [ "$start" -lt "$size" ] || return 1
+    chunk=$(_fm_status_read_span "$f" "$start" "$((size - start))") || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in *[![:space:]]*) ;; *) continue ;; esac
+      status_line_is_quiet_routine "$line" || return 1
+      seen=1
+    done <<EOF
+$chunk
+EOF
+  done
+  [ "$seen" -eq 1 ]
+}
+
 # 0 when a status line is an informational `note:` or a reserved-key
 # pending-reply resolution. Those lines never fold into OPEN DECISIONS, so the
-# drain's unread-status surface is their only guaranteed presentation.
-status_line_is_unread_surface() {  # <status-line>
+# drain's unread-status surface is their only guaranteed presentation. For a
+# quiet secondmate's status file (second argument 1) its routine lines are unread
+# too: a deferred done acknowledgement or answer record appears nowhere else.
+status_line_is_unread_surface() {  # <status-line> [<quiet-file-flag>]
   local line=$1 verb key note resolve held prefix
   [ -n "$line" ] || return 1
+  [ "${2:-0}" = 1 ] && status_line_is_quiet_routine "$line" && return 0
   verb=$(status_line_verb "$line")
   [ "$verb" = note ] && return 0
   resolve=${FM_CLASSIFY_RESOLVE_VERB:-$FM_CLASSIFY_RESOLVE_VERB_DEFAULT}
@@ -2232,7 +2363,7 @@ status_line_is_unread_surface() {  # <status-line>
 # Prints nothing when none are unread. Directory scan rejects status symlinks
 # the same way scan_open_decisions does.
 scan_unread_surface_lines() {  # <state>
-  local state=$1 f task lines line exclude
+  local state=$1 f task lines line exclude quiet
   exclude=$(status_scan_parent_channel_exclude "$state")
   for f in "$state"/*.status; do
     [ -e "$f" ] || continue
@@ -2240,9 +2371,10 @@ scan_unread_surface_lines() {  # <state>
     task=$(basename "$f"); task="${task%.status}"
     lines=$(status_new_lines_since_cursor "$f") || return 1
     [ -n "$lines" ] || continue
+    quiet=0; fm_status_file_is_quiet "$f" && quiet=1
     while IFS= read -r line; do
       [ -n "$line" ] || continue
-      status_line_is_unread_surface "$line" || continue
+      status_line_is_unread_surface "$line" "$quiet" || continue
       printf '%s\t%s\n' "$task" "$line"
     done <<EOF
 $lines
@@ -2252,15 +2384,16 @@ EOF
 }
 
 scan_unread_surface_snapshot() {  # <state> <task-and-endpoint-snapshot>
-  local state=$1 snapshot=$2 task endpoint ident f lines line
+  local state=$1 snapshot=$2 task endpoint ident f lines line quiet
   while IFS=$(printf '\t') read -r task endpoint ident; do
     [ -n "$task" ] || continue
     f="$state/$task.status"
     lines=$(status_new_lines_since_cursor "$f" "$endpoint") || return 1
     [ -n "$lines" ] || continue
+    quiet=0; fm_status_file_is_quiet "$f" && quiet=1
     while IFS= read -r line; do
       [ -n "$line" ] || continue
-      status_line_is_unread_surface "$line" || continue
+      status_line_is_unread_surface "$line" "$quiet" || continue
       printf '%s\t%s\n' "$task" "$line"
     done <<EOF
 $lines
@@ -2611,6 +2744,9 @@ status_span_first_actionable_record() {  # <status-file> <start-offset> [record-
       _fm_span_needs_decision=1
       continue
     fi
+    # Opt-in (the watcher's signal triage sets FM_SPAN_QUIET=1 for a listed quiet
+    # secondmate's file): a routine line is deferred, never actionable here.
+    [ "${FM_SPAN_QUIET:-0}" = 1 ] && status_line_is_quiet_routine "$line" && continue
     status_is_captain_relevant "$line" || continue
     verb=$(status_line_verb "$line")
     case "$verb" in
@@ -2926,7 +3062,8 @@ crew_worktree_written_since() {  # <id> <state> <anchor-file>
 # surface more. An unreadable span surfaces. Scoped to .status files - a mate's
 # bare turn-ended ping always used the ordinary provably-working absorb.
 _fm_secondmate_status_new_lines_routine() {  # <status-file> <state>
-  local f=$1 state=$2 start=0 size chunk line verb
+  local f=$1 state=$2 start=0 size chunk line verb quiet=0
+  fm_status_file_is_quiet "$f" && quiet=1
   if command -v fm_wake_signal_seen_size >/dev/null 2>&1; then
     start=$(fm_wake_signal_seen_size "$state" "$f")
   fi
@@ -2939,6 +3076,8 @@ _fm_secondmate_status_new_lines_routine() {  # <status-file> <state>
   chunk=$(_fm_status_read_span "$f" "$start" "$((size - start))") || return 1
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in *[![:space:]]*) ;; *) continue ;; esac
+    # A quiet secondmate's routine line is as unremarkable as its progress line.
+    [ "$quiet" -eq 1 ] && status_line_is_quiet_routine "$line" && continue
     case "$line" in *corr=*) return 1 ;; esac
     status_line_verb "$line" verb
     case "$verb" in

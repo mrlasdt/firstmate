@@ -12,7 +12,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), and [Calm preference](#calm-preference-configcalm) |
-| Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
+| Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) and [quiet secondmates](#quiet-secondmates-configquiet-secondmates) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
 | Stopping idle workers while a PR awaits review, and cleanup on merge | [Park on review](#park-on-review) |
 | Per-run overrides and tuning | [Environment variables](#environment-variables) |
@@ -1182,6 +1182,28 @@ Teardown removes the task's `state/.paused-overdue-<task>` record.
 With the flag absent no pause is ever overdue, no such decision opens, and declared waits keep the unchanged `FM_PAUSE_RESURFACE_SECS` recheck cadence.
 The flag is a home-local supervision preference and is not inherited by secondmate homes.
 `bin/fm-classify-lib.sh`'s `status_pause_is_overdue` owns the thresholds, and `bin/fm-watch.sh`'s `pause_overdue_reconcile` and `bin/fm-supervise-daemon.sh`'s `reconcile_overdue_pause` own when the decision closes.
+
+## Quiet secondmates (config/quiet-secondmates)
+
+The optional local, gitignored `config/quiet-secondmates` file lists persistent secondmate ids, one per line, whose routine status lines stop waking the primary on their own.
+Blank lines are ignored, and `#` starts a comment.
+With the file absent, or a mate not listed, every line wakes exactly as it did before.
+
+For a listed secondmate, three kinds of line are routine:
+
+- a `needs-decision` line whose key begins `captain-hold-`, which is the mate relaying its own captain hold;
+- a `resolved` line, which records an answer;
+- a `done` line carrying a `corr=` token, which acknowledges a steer, unless its note names a pull request or says the work is ready for review or merge.
+
+Everything else still wakes at once: `blocked`, `failed`, any other `done`, a pull request ready for review or merge, any line the classifier cannot place, and a stuck or dead mate.
+A reserved pending-reply key is never routine.
+
+A routine line is deferred rather than dropped.
+It stays unread and appears in the next drain's unread status section, whatever woke the primary, and the heartbeat surfaces any captain-relevant one within its next scan.
+The cost is that routine mate news reaches the primary later, at the next wake of any kind or at the next heartbeat, instead of immediately.
+
+The file is a home-local supervision-noise preference and is not inherited by secondmate homes.
+`bin/fm-classify-lib.sh`'s "Quiet secondmates" header owns the exact rule, and `bin/fm-watch.sh`'s signal triage owns where it applies.
 
 ## Spawn base from the primary checkout (config/spawn-base-primary-checkout)
 
