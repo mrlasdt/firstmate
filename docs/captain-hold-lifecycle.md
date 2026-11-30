@@ -87,7 +87,8 @@ Repeat and edge cases:
 [`bin/fm-decision-brief-lib.sh`](../bin/fm-decision-brief-lib.sh) owns the field contract, validation, and storage, and `brief <task-id> [--json]` reads the stored record back.
 The record is stored as `captain-briefs/<task-id>.json` beside the backlog in the home's data directory, and a refused write-up changes nothing.
 Holding again with an identical write-up rewrites nothing, and a different one replaces it only after the re-hold of the open call succeeds.
-A hold that starts a new lifecycle drops the previous call's write-up before the hold becomes visible, so a new question never shows the old one, and a re-hold of an open call without a write-up keeps its write-up.
+A hold that starts a new lifecycle drops the previous call's write-up before the hold becomes visible, so a new question never shows the old one.
+A re-hold of an open call without a write-up keeps the old write-up when the reason is the same, such as a `--until` deferral, and drops it when the reason changed.
 Only an open call's write-up is surfaced.
 
 Every surface reads that one record rather than re-summarizing:
