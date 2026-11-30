@@ -1534,6 +1534,50 @@ EOF
   pass "main-home and secondmate-home captain calls remain correctly routed"
 }
 
+# The fleet pane reads a secondmate's open decisions from its published
+# state/home-summary.json. A hold on an in-flight task must republish that
+# summary at the write, so the decision is never missing until some unrelated
+# trigger refreshes it; answering the hold republishes it again.
+test_hold_and_answer_republish_the_home_summary() {
+  local mate parent summary
+  parent=$(make_home summary-parent)
+  mate="$TMP_ROOT/summary-mate-home"
+  mkdir -p "$mate/data" "$mate/state" "$mate/config" "$mate/projects"
+  fm_test_tasks_toml "$mate/.tasks.toml"
+  printf '# Synthetic secondmate home\n' > "$mate/AGENTS.md"
+  printf 'summary-mate\n' > "$mate/.fm-secondmate-home"
+  printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$parent" \
+    > "$mate/.fm-secondmate-parent"
+  printf '## In flight\n\n## Queued\n\n## Done\n' > "$mate/data/backlog.md"
+  fm_fake_exit0 "$(fm_fakebin "$mate")" tmux treehouse no-mistakes gh gh-axi
+  summary="$mate/state/home-summary.json"
+
+  tasks_in "$mate" add summary-inflight "Merge the in-flight sample" --kind ship --repo sample --start >/dev/null \
+    || fail "could not create the in-flight task"
+  printf 'working [at=1787911200]: implementing\n' > "$mate/state/summary-inflight.status"
+  PATH="$mate/fakebin:$PATH" FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$mate" \
+    "$ROOT/bin/fm-home-summary-refresh.sh" || fail "could not publish the baseline summary"
+  jq -e '.decisions_open | any(.id | endswith("summary-inflight")) | not' "$summary" >/dev/null \
+    || fail "baseline summary already lists the decision"
+
+  printf 'captain, merge this?\n' > "$mate/decision.txt"
+  run_captain "$mate" hold summary-inflight --reason "merge decision pending" >/dev/null \
+    || fail "hold on the in-flight task failed"
+  jq -e '.decisions_open | any(.id | endswith("summary-inflight"))' "$summary" >/dev/null \
+    || fail "hold did not republish the summary: $(jq -c .decisions_open "$summary")"
+
+  run_captain "$mate" answer summary-inflight --decision-file "$mate/decision.txt" --release >/dev/null \
+    || fail "answer failed"
+  jq -e '.decisions_open | any(.id | endswith("summary-inflight")) | not' "$summary" >/dev/null \
+    || fail "answer did not republish the summary: $(jq -c .decisions_open "$summary")"
+
+  rm -f -- "$summary"
+  run_captain "$mate" answer summary-inflight --decision-file "$mate/decision.txt" --release >/dev/null \
+    || fail "answer replay failed"
+  [ ! -e "$summary" ] || fail "an answer replay that changed nothing republished the summary"
+  pass "hold and answer republish the home summary at the write"
+}
+
 # Inside a secondmate home a hold and its answer reach the parent channel from
 # the script itself, keyed per hold occurrence, so a re-held task opens and
 # closes a distinct parent decision and a retry never duplicates a line. A main
@@ -5256,6 +5300,7 @@ test_completion_replaces_a_pair_recorded_after_pr
 test_terminal_single_owner_status_decision_does_not_block_empty_inventory
 test_secondmate_hold_stays_in_authoritative_home
 test_secondmate_home_publishes_holds_and_answers
+test_hold_and_answer_republish_the_home_summary
 test_secondmate_reconcile_publishes_before_request_retirement
 test_bound_channel_answers_close_at_answer_time
 test_reconcile_never_closes_through_the_keyed_answer_intake
