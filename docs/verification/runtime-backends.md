@@ -3688,7 +3688,7 @@ Verified live in a named non-default herdr lab (`bin/fm-herdr-lab.sh`):
 - `--source visible` at offset 74 returns rows from the middle of the scrollback, not the composer.
 - `--source recent --lines <scroll.viewport_rows>` returns the same bottom rows at offset 0 and offset 74, supports `--format ansi`, and leaves `offset_from_bottom` unchanged.
 
-The adapter now reads `pane get` for `viewport_rows` and captures `--source recent --lines <rows>` (fallback to `--source visible` when the height is unreadable). Regression: `test_composer_state_ignores_a_scrolled_pane` in `tests/fm-backend-herdr.test.sh`.
+The adapter now reads `pane get` for `viewport_rows` and captures `--source recent --lines <rows>` (when the height is unreadable the read fails and the composer reads `unknown`, with no fallback to `--source visible`; one operation reuses a single height lookup). Regression: `test_composer_state_ignores_a_scrolled_pane` in `tests/fm-backend-herdr.test.sh`.
 
 ## Native Codex supervision park
 
