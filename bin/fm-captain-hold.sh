@@ -69,8 +69,9 @@
 # is refused before anything changes, and a failed hold never replaces the
 # stored write-up), and holding again with the same file is a no-op while a
 # different file replaces the stored write-up. A hold without `--brief-file`
-# keeps the write-up of a call that is already open and discards the previous
-# call's write-up when it starts a new hold lifecycle. `brief`
+# keeps the write-up of a call that is already open with the same reason, and
+# discards the previous call's write-up when it starts a new hold lifecycle or
+# re-holds an open call under a changed reason. `brief`
 # prints the stored write-up as plain text, or as its normalized JSON with
 # `--json`, and exits 1 when the task has none. Every surface that presents the
 # call (the bearings board and chat) shows this one record.
@@ -1138,7 +1139,7 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how> <origi
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
   local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason original_body='' hold_status=0
-  local brief_file=''
+  local brief_file='' reason_changed=0
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
   shift
   while [ "$#" -gt 0 ]; do
@@ -1184,6 +1185,9 @@ command_hold() {
     existing_held=$(show_field_value "$show" held)
     if [ "$existing_hold_kind" = captain ] && [ "$existing_held" = yes ]; then
       preserve_hold_set=1
+      # The same question re-held (a deferral date, say) keeps its write-up; a
+      # changed reason is a different question, so the old write-up goes.
+      [ "$(show_field_value "$show" hold_reason)" = "$stored_reason" ] || reason_changed=1
     fi
     if [ -n "$title" ]; then
       existing_title=$(show_field_value "$show" title)
@@ -1255,6 +1259,8 @@ command_hold() {
   if [ -n "$brief_file" ]; then
     fm_decision_brief_store "$DATA" "$id" "$brief_file" \
       || fail "could not store the decision write-up for task $id"
+  elif [ "$reason_changed" = 1 ]; then
+    rm -f -- "$(fm_decision_brief_path "$DATA" "$id")"
   fi
   occurrence=$(( $(resolution_record_count "$(show_field "$show" body)") + 1 ))
   publish_parent_hold "$id" "$occurrence" needs-decision "$reason" "$until"

@@ -4943,6 +4943,24 @@ EOF
   pass "a failed re-hold leaves the open call's write-up unchanged"
 }
 
+test_open_re_hold_with_a_changed_reason_drops_the_write_up() {
+  local home brief rc=0
+  home=$(make_home hold-changed-reason)
+  brief="$home/brief.json"
+  write_brief "$brief" "Ship today?"
+  run_captain "$home" hold sample-open --title "Ship" --reason "Ship today?" --repo sample     --brief-file "$brief" >/dev/null || fail "could not hold with a write-up"
+  # The same reason with a deferral date is the same question: the write-up stays.
+  run_captain "$home" hold sample-open --reason "Ship today?" --until 2099-01-01 >/dev/null \
+    || fail "deferral re-hold failed"
+  assert_equals "Ship today?" "$(run_captain "$home" brief sample-open --json | jq -r .question)" \
+    "a deferral of the same question dropped its write-up"
+  # A different reason without a write-up is a different question.
+  run_captain "$home" hold sample-open --reason "Pick a registry?" >/dev/null || fail "changed-reason re-hold failed"
+  run_captain "$home" brief sample-open >/dev/null 2>&1 || rc=$?
+  assert_equals "1" "$rc" "an open re-hold under a new reason still shows the old question"
+  pass "an open re-hold under a changed reason drops the old write-up"
+}
+
 test_snapshot_reads_only_open_decisions_write_ups() {
   local home brief real log json
   home=$(make_home snapshot-reads-open-only)
@@ -5310,6 +5328,7 @@ test_snapshot_reads_only_open_decisions_write_ups
 test_hold_without_write_up_is_unchanged
 test_new_hold_does_not_inherit_the_previous_write_up
 test_failed_re_hold_keeps_the_open_calls_write_up
+test_open_re_hold_with_a_changed_reason_drops_the_write_up
 test_invalid_write_up_refuses_the_hold_untouched
 test_hold_reason_round_trips_awkward_characters
 test_hold_origins_follow_backend_holds
