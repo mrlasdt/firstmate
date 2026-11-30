@@ -332,7 +332,8 @@ test_option_values_naming_object_members_keep_their_own_hint() {
   home=$(make_home card-proto-values)
   card='{"key":"sample-release","type":"decision","repo":"sample","title":"Release timing",
     "options":[{"value":"__proto__","label":"Proto","hint":"proto hint"},
-               {"value":"constructor","label":"Ctor","hint":"ctor hint"}]}'
+               {"value":"constructor","label":"Ctor","hint":"ctor hint"},
+               {"value":"ship","label":"Ship today","hint":"ship hint"}]}'
   card=$(jq -c --argjson brief "$(jq -c '.options = [{"value":"ship","label":"Ship","consequence":"c1"}] | .recommend_value = "ship"' <<< "$BRIEF_JSON")" '. + {brief:$brief}' <<< "$card")
   out=$(render_calls "$home" "[$card]")
   printf '%s' "$out" | jq -e '
