@@ -258,7 +258,14 @@ test_stored_write_up_owns_the_recommendation() {
   jq '.captains_call[0].options = [.captains_call[0].options[1]]' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
   run_board "$home" build "$data" >/dev/null 2>&1 || rc=$?
   assert_not_equals "0" "$rc" "a stored recommendation absent from the card options was accepted"
-  pass "the stored write-up owns the card's recommendation"
+  # A composer-supplied write-up with no stored record owns the marker too.
+  rm -f "$home/data/captain-briefs/$key.json"
+  write_valid_payload "$data"
+  jq --slurpfile b "$brief" '.captains_call[0].recommend_value = "no" | .captains_call[0].brief = ($b[0] | .recommend_value = "yes")' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  run_board "$home" build "$data" >/dev/null || fail "build failed with a composer-supplied write-up"
+  extract_payload "$board" | jq -e '.captains_call[0].recommend_value == "yes"' >/dev/null \
+    || fail "the rec marker disagrees with the composer-supplied write-up"
+  pass "the write-up owns the card's recommendation"
 }
 
 test_build_refuses_malformed_write_ups() {

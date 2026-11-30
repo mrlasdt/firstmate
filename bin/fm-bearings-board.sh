@@ -358,14 +358,15 @@ effective_payload() {  # <data.json> <dest.json>
       | . as $card
       | select($card.type != "decision" or (($dropped | index($card.key)) == null))
       | if .type == "decision" and ($briefs[.key] != null)
+        then .brief = $briefs[.key] else . end
+      | if .type == "decision" and (.brief != null)
         then
-          # The stored record owns the recommendation, so the write-up text and
-          # the rec marker on an option can never name different answers.
-          .brief = $briefs[.key]
-          | (.brief.recommend_value) as $rec
+          # The write-up owns the recommendation, so its text and the rec
+          # marker on an option can never name different answers.
+          (.brief.recommend_value) as $rec
           | if $rec == null then del(.recommend_value)
             elif ([.options[].value] | index($rec)) != null then .recommend_value = $rec
-            else error("stored write-up for \(.key) recommends \($rec), which the card does not offer")
+            else error("write-up for \(.key) recommends \($rec), which the card does not offer")
             end
         else . end
       | if .type == "decision"
