@@ -266,6 +266,12 @@
 # The hold or answer is already durable in the backlog, so a channel that
 # cannot be written is reported as `actionable:` on stderr rather than undoing
 # the record; bin/fm-inactive-reconcile.sh's diagnostics name a broken binding.
+#
+# Home summary: the fleet pane reads a secondmate's open decisions from its
+# published state/home-summary.json, so a successful hold, answer, answers,
+# pr-policy, settle-pr, or reconcile close/note republishes this home's summary
+# on exit through bin/fm-home-summary-refresh.sh --best-effort, which never
+# changes the command's result.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -319,7 +325,11 @@ CAPTAIN_META_LOCK=
 CAPTAIN_META_LOCK_HELD=0
 CAPTAIN_CONTROL_LOCK=
 CAPTAIN_CONTROL_LOCK_HELD=0
+# Set by the dispatch below for the subcommands that set or clear a hold or its
+# write-up, so a successful one republishes this home's summary on the way out.
+CAPTAIN_HOLD_REFRESH_SUMMARY=0
 captain_hold_cleanup() {
+  local rc=$?
   if [ "$CAPTAIN_META_LOCK_HELD" = 1 ]; then
     fm_lock_release "$CAPTAIN_META_LOCK" || true
     CAPTAIN_META_LOCK_HELD=0
@@ -329,6 +339,15 @@ captain_hold_cleanup() {
     CAPTAIN_CONTROL_LOCK_HELD=0
   fi
   fm_afk_contract_lock_release || true
+  # The fleet pane reads a secondmate's open decisions from its published
+  # home summary, so a hold change must not wait for another trigger. This
+  # runs after every lock above is released, and best-effort never changes
+  # the command's own result.
+  if [ "$rc" -eq 0 ] && [ "$CAPTAIN_HOLD_REFRESH_SUMMARY" = 1 ]; then
+    CAPTAIN_HOLD_REFRESH_SUMMARY=0
+    "$SCRIPT_DIR/fm-home-summary-refresh.sh" --best-effort || true
+  fi
+  return "$rc"
 }
 trap captain_hold_cleanup EXIT
 
@@ -2462,6 +2481,11 @@ command_open() {  # <task-id> [--identity] [--distinguish-absent]
   printf 'fm-captain-hold: %s\n' "$FM_BACKLOG_ROW_ERROR" >&2
   exit 2
 }
+
+case "${1:-}" in
+  hold|answer|answers|pr-policy|settle-pr) CAPTAIN_HOLD_REFRESH_SUMMARY=1 ;;
+  reconcile) case "${2:-}" in close|note) CAPTAIN_HOLD_REFRESH_SUMMARY=1 ;; esac ;;
+esac
 
 case "${1:-}" in
   hold) shift; command_hold "$@" ;;
