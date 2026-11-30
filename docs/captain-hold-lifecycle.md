@@ -85,14 +85,16 @@ Repeat and edge cases:
 
 `hold --brief-file <path>` attaches the full case for a decision: the question, why it matters, the background, each option with its consequence, and the recommendation with its reason.
 [`bin/fm-decision-brief-lib.sh`](../bin/fm-decision-brief-lib.sh) owns the field contract, validation, and storage, and `brief <task-id> [--json]` reads the stored record back.
-The record is stored as `captain-briefs/<task-id>.json` beside the backlog in the home's data directory, before the hold becomes visible, so a refused write-up changes nothing.
-Holding again with an identical write-up rewrites nothing, a different one replaces it, and a hold without one never touches it.
-The record outlives the hold as the history of what the captain was shown, and only an open call's write-up is surfaced.
+The record is stored as `captain-briefs/<task-id>.json` beside the backlog in the home's data directory, and a refused write-up changes nothing.
+Holding again with an identical write-up rewrites nothing, and a different one replaces it only after the re-hold of the open call succeeds.
+A hold that starts a new lifecycle drops the previous call's write-up before the hold becomes visible, so a new question never shows the old one, and a re-hold of an open call without a write-up keeps its write-up.
+Only an open call's write-up is surfaced.
 
 Every surface reads that one record rather than re-summarizing:
 
 - `bin/fm-bearings-snapshot.sh` lists `decision_briefs{id,path,question}` for shown main-home decisions, and `--fields briefs` adds the full write-up.
 - `bin/fm-bearings-board.sh build` validates an optional `brief` on a `decision` card and fills it from the stored record by task id, replacing any composer copy.
+  The write-up's recommendation replaces the card's `recommend_value`, and `build` refuses a recommendation the card does not offer.
 - The board template renders the sections, a consequence line per option, and a "brief me" full view.
 - Chat reads the same record through `brief`; `/ahoy` derives its decisions from visible session history and does not read it.
 

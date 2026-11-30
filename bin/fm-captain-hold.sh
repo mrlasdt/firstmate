@@ -1221,6 +1221,11 @@ command_hold() {
   if [ -n "$origin" ]; then
     origin=$(task_identity "$origin") || exit $?
   fi
+  # A new hold lifecycle asks a new question, so the previous call's write-up
+  # is dropped before the hold becomes visible and can never be shown for it.
+  if [ "$preserve_hold_set" = 0 ]; then
+    rm -f -- "$(fm_decision_brief_path "$DATA" "$id")"
+  fi
   task_show_or_fail "$id" "task $id disappeared before recording its hold-set stamp"
   original_body=$(show_field "$show" body)
   write_hold_set_stamp "$id" "$(show_field "$show" body)" "$hold_set" "$preserve_hold_set"
@@ -1246,14 +1251,10 @@ command_hold() {
   [ "$hold_kind" = captain ] || fail "task $id did not retain its captain hold"
   [ -n "$(body_hold_set_timestamp "$(show_field_value "$show" body)")" ] \
     || fail "task $id lost its hold-set stamp while being held"
-  # The write-up changes only once the hold has succeeded, so a failed hold
-  # never replaces the open call's write-up. A new hold lifecycle without its
-  # own write-up drops the previous call's, which described another question.
+  # An open call's write-up changes only once the re-hold has succeeded.
   if [ -n "$brief_file" ]; then
     fm_decision_brief_store "$DATA" "$id" "$brief_file" \
       || fail "could not store the decision write-up for task $id"
-  elif [ "$preserve_hold_set" = 0 ]; then
-    rm -f -- "$(fm_decision_brief_path "$DATA" "$id")"
   fi
   occurrence=$(( $(resolution_record_count "$(show_field "$show" body)") + 1 ))
   publish_parent_hold "$id" "$occurrence" needs-decision "$reason" "$until"

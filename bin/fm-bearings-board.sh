@@ -61,9 +61,10 @@
 # view, and a card without one renders as before. The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
 # decision card from that stored record by task id, replacing any copy the
-# composer attached, and its recommendation replaces the card's `recommend_value`
-# (a stored recommendation the card does not offer refuses the build): every
-# surface shows the one record, and the composer need not carry it. A card with no stored write-up keeps whatever valid `brief` the
+# composer attached. Whichever write-up a card ends up with, its recommendation
+# replaces the card's `recommend_value` (no recommendation clears it, and one the
+# card does not offer refuses the build): every surface shows the one record, and
+# the composer need not carry it. A card with no stored write-up keeps whatever valid `brief` the
 # payload gave it. Only `decision` cards carry one.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
