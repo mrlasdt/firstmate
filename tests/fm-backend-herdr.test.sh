@@ -73,11 +73,13 @@ fi
 # lookup out of band, without consuming a numbered slot, unless the test
 # scripted this exact slot as a `pane get` reply (JSON, error, or exit code):
 # then it is the test's own pane get and is served in order. FM_HERDR_FAKE_SCROLL
-# (<offset>:<rows>) makes the lookup report a scrolled pane for the regression.
+# (<offset>:<rows>) makes the lookup report a scrolled pane for the regression;
+# the value `fail` makes the lookup itself exit 1.
 if [ "${1:-}" = pane ] && [ "${2:-}" = get ] \
    && [ ! -f "$RESP/$next.err" ] && [ ! -f "$RESP/$next.exit" ] \
    && ! grep -qs '"result"\|"error"' "$RESP/$next.out" 2>/dev/null; then
   scroll=${FM_HERDR_FAKE_SCROLL:-0:40}
+  [ "$scroll" != fail ] || exit 1
   printf '{"result":{"pane":{"pane_id":"%s","scroll":{"offset_from_bottom":%s,"max_offset_from_bottom":200,"viewport_rows":%s}}}}\n' \
     "${3:-w1:p1}" "${scroll%%:*}" "${scroll##*:}"
   exit 0
@@ -5663,6 +5665,37 @@ test_composer_state_ignores_a_scrolled_pane() {
   pass "fm_backend_herdr_composer_state: a scrolled-up pane still reads the bottom composer without moving the scroll"
 }
 
+# When the viewport height cannot be read, the old code fell back to
+# `--source visible`, which follows the captain's scroll offset. The composer
+# must read unknown instead, and the failed lookup is made once, not per capture.
+test_composer_state_unknown_when_viewport_lookup_fails() {
+  local dir log resp fb out
+  dir="$TMP_ROOT/composer-viewport-fail"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
+  printf '  ╭────────────────────────╮\n  │ ❯                      │\n  ╰──────── Composer ──────╯\n' > "$resp/1.out"
+  fb=$(make_herdr_fakebin "$dir")
+  out=$( PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" FM_HERDR_FAKE_SCROLL=fail \
+    bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_composer_state default:w1:p2' "$ROOT" )
+  [ "$out" = unknown ] || fail "a failed viewport lookup must read unknown, got '$out'"
+  assert_not_contains "$(cat "$log")" $'\x1f''--source'$'\x1f''visible' "a failed viewport lookup must not fall back to the scroll-following source"
+  assert_not_contains "$(cat "$log")" $'\x1f''pane'$'\x1f''read' "no read may run without a viewport height"
+  [ "$(grep -c $'\x1f''pane'$'\x1f''get'$'\x1f''w1:p2' "$log")" -eq 1 ] \
+    || fail "one composer state read must look up the viewport once, not once per capture"
+  pass "fm_backend_herdr_composer_state: an unreadable viewport reads unknown after a single lookup"
+}
+
+test_composer_state_looks_up_the_viewport_once() {
+  local dir log resp fb out
+  dir="$TMP_ROOT/composer-viewport-once"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
+  printf '  ╭────────────────────────╮\n  │ ❯                      │\n  ╰──────── Composer ──────╯\n' > "$resp/1.out"
+  fb=$(make_herdr_fakebin "$dir")
+  out=$( PATH="$fb:$PATH" FM_HERDR_LOG="$log" FM_HERDR_RESPONSES="$resp" \
+    bash -c '. "$0/bin/backends/herdr.sh"; fm_backend_herdr_composer_state default:w1:p2' "$ROOT" )
+  [ "$out" = empty ] || fail "expected empty, got '$out'"
+  [ "$(grep -c $'\x1f''pane'$'\x1f''get'$'\x1f''w1:p2' "$log")" -eq 1 ] \
+    || fail "a composer state read must look up the viewport once"
+  pass "fm_backend_herdr_composer_state: the viewport is looked up once per read"
+}
+
 test_send_text_submit_claude_slash_popup_composer_is_still_proven_and_submitted() {
   local dir log resp fb out enter_count text
   dir="$TMP_ROOT/submit-claude-slash-popup"; mkdir -p "$dir/responses"; log="$dir/log"; resp="$dir/responses"; : > "$log"
@@ -6790,6 +6823,8 @@ test_send_text_submit_accepts_marked_payloads_whose_read_back_drops_u2063
 test_send_text_submit_refuses_marked_digest_missing_its_head
 test_composer_state_claude_slash_popup_pushes_composer_above_tail_window
 test_composer_state_ignores_a_scrolled_pane
+test_composer_state_unknown_when_viewport_lookup_fails
+test_composer_state_looks_up_the_viewport_once
 test_send_text_submit_claude_slash_popup_composer_is_still_proven_and_submitted
 test_composer_content_claude_2_1_291_marked_popup_row_is_not_the_composer
 test_send_text_submit_claude_2_1_291_marked_popup_row_is_proven_and_submitted

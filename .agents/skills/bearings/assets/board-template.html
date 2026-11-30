@@ -568,7 +568,8 @@ __FM_BEARINGS_BOARD_DATA__
 
   data.captains_call.forEach(function (item) {
     var brief = item.type !== "merge" && item.brief && typeof item.brief === "object" ? item.brief : null;
-    var consequences = {};
+    /* no prototype: an option value like "__proto__" must not read an Object member */
+    var consequences = Object.create(null);
     if (brief) (brief.options || []).forEach(function (o) {
       if (o && typeof o.value === "string" && o.consequence) consequences[o.value] = briefText(o.consequence);
     });

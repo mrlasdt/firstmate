@@ -855,8 +855,10 @@ EOF
   # own counters) inherits and captures them, turning a publication failure
   # into an arithmetic abort that skips the catch-up gate.
   brief=$(mktemp "$STATE/.afk-return-brief.XXXXXX") || { rm -f "$evidence" "$blockers" "$drain_err"; return 1; }
-  render_return_brief "$evidence" "$blockers" "$since" "$drain_ok" > "$brief"
   brief_published=1
+  # A render that fails part way leaves a partial brief: it is still shown, but
+  # the catch-up gate stays closed so the next return renders it again.
+  render_return_brief "$evidence" "$blockers" "$since" "$drain_ok" > "$brief" || brief_published=0
   cat "$brief" || brief_published=0
   rm -f "$brief"
   if [ "$HELD_READ_FAILED" -eq 1 ]; then

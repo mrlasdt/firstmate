@@ -61,8 +61,9 @@
 # view, and a card without one renders as before. The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
 # decision card from that stored record by task id, replacing any copy the
-# composer attached: every surface shows the one record, and the composer need
-# not carry it. A card with no stored write-up keeps whatever valid `brief` the
+# composer attached, and its recommendation replaces the card's `recommend_value`
+# (a stored recommendation the card does not offer refuses the build): every
+# surface shows the one record, and the composer need not carry it. A card with no stored write-up keeps whatever valid `brief` the
 # payload gave it. Only `decision` cards carry one.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
@@ -356,7 +357,17 @@ effective_payload() {  # <data.json> <dest.json>
       .captains_call[]
       | . as $card
       | select($card.type != "decision" or (($dropped | index($card.key)) == null))
-      | if .type == "decision" and ($briefs[.key] != null) then .brief = $briefs[.key] else . end
+      | if .type == "decision" and ($briefs[.key] != null)
+        then
+          # The stored record owns the recommendation, so the write-up text and
+          # the rec marker on an option can never name different answers.
+          .brief = $briefs[.key]
+          | (.brief.recommend_value) as $rec
+          | if $rec == null then del(.recommend_value)
+            elif ([.options[].value] | index($rec)) != null then .recommend_value = $rec
+            else error("stored write-up for \(.key) recommends \($rec), which the card does not offer")
+            end
+        else . end
       | if .type == "decision"
         then .options += [{
           value: "reconcile",

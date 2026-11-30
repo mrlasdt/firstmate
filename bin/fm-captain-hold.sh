@@ -65,10 +65,12 @@
 # matters, background, each option with its consequence, the recommendation and
 # its reason) as a JSON file whose fields bin/fm-decision-brief-lib.sh owns. It
 # is validated and stored durably beside the data directory as
-# captain-briefs/<task-id>.json before the task is held (an invalid write-up is
-# refused before anything changes, and a held task never lacks its write-up), and holding again with the same file is a
-# no-op while a different file replaces the stored write-up. A hold without
-# `--brief-file` is unchanged and never touches a stored write-up. `brief`
+# captain-briefs/<task-id>.json once the hold has succeeded (an invalid write-up
+# is refused before anything changes, and a failed hold never replaces the
+# stored write-up), and holding again with the same file is a no-op while a
+# different file replaces the stored write-up. A hold without `--brief-file`
+# keeps the write-up of a call that is already open and discards the previous
+# call's write-up when it starts a new hold lifecycle. `brief`
 # prints the stored write-up as plain text, or as its normalized JSON with
 # `--json`, and exits 1 when the task has none. Every surface that presents the
 # call (the bearings board and chat) shows this one record.
@@ -1211,12 +1213,6 @@ command_hold() {
   fi
   # A repeated hold may ask a different question even if it keeps its timestamp.
   rm -f -- "$DATA/$id/hold-pr-policy.json"
-  # The write-up lands before the hold becomes visible, so no surface can show
-  # the call without it. Storing is idempotent for an identical write-up.
-  if [ -n "$brief_file" ]; then
-    fm_decision_brief_store "$DATA" "$id" "$brief_file" \
-      || fail "could not store the decision write-up for task $id"
-  fi
   # Publish the timestamp before the captain-hold annotation. A concurrent
   # snapshot may see the harmless stamp by itself, but can never see a newly
   # held task without the timestamp that defines this hold lifecycle's age.
@@ -1250,6 +1246,15 @@ command_hold() {
   [ "$hold_kind" = captain ] || fail "task $id did not retain its captain hold"
   [ -n "$(body_hold_set_timestamp "$(show_field_value "$show" body)")" ] \
     || fail "task $id lost its hold-set stamp while being held"
+  # The write-up changes only once the hold has succeeded, so a failed hold
+  # never replaces the open call's write-up. A new hold lifecycle without its
+  # own write-up drops the previous call's, which described another question.
+  if [ -n "$brief_file" ]; then
+    fm_decision_brief_store "$DATA" "$id" "$brief_file" \
+      || fail "could not store the decision write-up for task $id"
+  elif [ "$preserve_hold_set" = 0 ]; then
+    rm -f -- "$(fm_decision_brief_path "$DATA" "$id")"
+  fi
   occurrence=$(( $(resolution_record_count "$(show_field "$show" body)") + 1 ))
   publish_parent_hold "$id" "$occurrence" needs-decision "$reason" "$until"
   if [ -n "$origin" ]; then

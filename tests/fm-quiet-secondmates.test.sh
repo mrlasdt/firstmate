@@ -206,6 +206,27 @@ test_listing_does_not_quiet_an_ordinary_crewmate() {
   pass "a listed id whose record is not a secondmate keeps its wake"
 }
 
+test_relative_state_dir_finds_its_own_home_config() {
+  local home="$TMP_ROOT/relative-state/home"
+  mkdir -p "$home/state" "$home/config"
+  printf 'mate\n' > "$home/config/quiet-secondmates"
+  # A bare relative state dir (the caller's cwd is the home) must resolve to the
+  # home's own config, not to the home's parent.
+  mkdir -p "$TMP_ROOT/relative-state/config"
+  : > "$TMP_ROOT/relative-state/config/quiet-secondmates"
+  (
+    cd "$home" || exit 2
+    unset FM_HOME FM_CONFIG_OVERRIDE
+    fm_quiet_secondmate_listed mate state
+  ) || fail "a relative state dir did not find its own home's quiet-secondmates"
+  (
+    cd "$home" || exit 2
+    unset FM_HOME FM_CONFIG_OVERRIDE
+    ! fm_quiet_secondmate_listed other state
+  ) || fail "a relative state dir listed an id its home does not list"
+  pass "a relative state dir resolves its own home's config"
+}
+
 test_quiet_lines_surface_at_the_next_heartbeat() {
   local pid drain
   setup_case heartbeat-backstop 'mate'
@@ -216,9 +237,11 @@ test_quiet_lines_surface_at_the_next_heartbeat() {
   # below reports its own heartbeat rather than a recovery wake.
   rm -f "$CASE_STATE/.watcher-down"
   # Age the heartbeat marker so the very next watcher run is due its backstop scan.
+  # A fixed epoch far in the past is older than any backed-off interval whatever
+  # the real clock reads, so the test never races a tick of the wall clock.
   printf '3\n' > "$CASE_STATE/.heartbeat-streak"
   touch "$CASE_STATE/.last-heartbeat"
-  set_mtime "$(( $(date +%s) - 30 ))" "$CASE_STATE/.last-heartbeat"
+  set_mtime 1000000000 "$CASE_STATE/.last-heartbeat"
   PATH="$CASE_FAKEBIN:$PATH" FM_STATE_OVERRIDE="$CASE_STATE" FM_POLL=1 FM_SIGNAL_GRACE=1 \
     FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=1 FM_SECONDMATE_LIVENESS_SECS=99999999 \
     FM_CREW_STATE_BIN="$CASE_FAKEBIN/fm-crew-state.sh" "$WATCH" > "$CASE_OUT" &
@@ -243,4 +266,5 @@ fm_test_run \
   test_listed_routine_line_mixed_with_a_blocker_wakes \
   test_unlisted_mate_unchanged \
   test_listing_does_not_quiet_an_ordinary_crewmate \
+  test_relative_state_dir_finds_its_own_home_config \
   test_quiet_lines_surface_at_the_next_heartbeat

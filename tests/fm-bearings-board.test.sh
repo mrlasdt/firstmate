@@ -232,6 +232,35 @@ test_build_validates_and_injects_decision_write_ups() {
   pass "build validates a card write-up and fills it from the stored record"
 }
 
+test_stored_write_up_owns_the_recommendation() {
+  local home data board brief key rc=0
+  key=sample-instruction-layer-refinement-review-decision-perishable-first-admission-choice
+  home=$(make_home write-up-rec)
+  data="$home/payload.json"
+  board="$home/.lavish/bearings-board.html"
+  brief="$home/brief.json"
+  write_valid_payload "$data"
+  write_brief_json "$brief"
+  mkdir -p "$home/data/captain-briefs"
+  # The composer's card recommends "no" while the stored write-up recommends "yes".
+  jq '.captains_call[0].recommend_value = "no"' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  jq '.recommend_value = "yes"' "$brief" > "$home/data/captain-briefs/$key.json"
+  run_board "$home" build "$data" >/dev/null || fail "build failed with a stored recommendation"
+  extract_payload "$board" | jq -e '.captains_call[0].recommend_value == "yes"' >/dev/null \
+    || fail "the card's rec marker disagrees with the stored write-up"
+  # A stored write-up with no recommendation clears the card's marker.
+  jq '.recommend_value = null' "$brief" > "$home/data/captain-briefs/$key.json"
+  run_board "$home" build "$data" >/dev/null || fail "build failed with a recommendation-free write-up"
+  extract_payload "$board" | jq -e '.captains_call[0] | has("recommend_value") | not' >/dev/null \
+    || fail "a stale composer recommendation survived a write-up without one"
+  # A stored recommendation the card does not offer refuses the build.
+  jq '.options = [.options[0]] | .recommend_value = "yes"' "$brief" > "$home/data/captain-briefs/$key.json"
+  jq '.captains_call[0].options = [.captains_call[0].options[1]]' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  run_board "$home" build "$data" >/dev/null 2>&1 || rc=$?
+  assert_not_equals "0" "$rc" "a stored recommendation absent from the card options was accepted"
+  pass "the stored write-up owns the card's recommendation"
+}
+
 test_build_refuses_malformed_write_ups() {
   local home data brief filter
   home=$(make_home write-up-bad)
@@ -880,5 +909,6 @@ test_every_decision_card_carries_the_reconcile_choice
 test_build_refuses_a_payload_that_occupies_the_reconcile_value
 test_build_refuses_a_nondecision_reconcile_value
 test_build_validates_and_injects_decision_write_ups
+test_stored_write_up_owns_the_recommendation
 test_build_refuses_malformed_write_ups
 test_payloads_without_write_ups_still_build
