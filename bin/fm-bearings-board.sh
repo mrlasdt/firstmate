@@ -367,7 +367,7 @@ effective_payload() {  # <data.json> <dest.json>
           (.brief.recommend_value) as $rec
           | if $rec == null then del(.recommend_value)
             elif ([.options[].value] | index($rec)) != null then .recommend_value = $rec
-            else error("write-up for \(.key) recommends \($rec), which the card does not offer")
+            else del(.recommend_value) | ._rec_mismatch = $rec
             end
         else . end
       | if .type == "decision"
@@ -378,6 +378,11 @@ effective_payload() {  # <data.json> <dest.json>
         }]
         else . end
     ]' "$data" > "$dest" || return 1
+  # A write-up recommending an option its card does not offer leaves that card
+  # without a rec badge; the mismatch is reported for that card only.
+  jq -r '.captains_call[]? | select(._rec_mismatch != null)
+    | "rec-mismatch: \(.key) (write-up recommends \(._rec_mismatch), which the card does not offer; drawn without a rec badge)"' "$dest" >&2 || return 1
+  jq 'del(.captains_call[]?._rec_mismatch)' "$dest" > "$dest.clean" && mv -f -- "$dest.clean" "$dest" || return 1
 }
 
 # The OWNER column bin/fm-procevent.sh already publishes: live, none,

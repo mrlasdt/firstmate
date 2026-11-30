@@ -233,7 +233,7 @@ test_build_validates_and_injects_decision_write_ups() {
 }
 
 test_stored_write_up_owns_the_recommendation() {
-  local home data board brief key rc=0
+  local home data board brief key err
   key=sample-instruction-layer-refinement-review-decision-perishable-first-admission-choice
   home=$(make_home write-up-rec)
   data="$home/payload.json"
@@ -253,11 +253,15 @@ test_stored_write_up_owns_the_recommendation() {
   run_board "$home" build "$data" >/dev/null || fail "build failed with a recommendation-free write-up"
   extract_payload "$board" | jq -e '.captains_call[0] | has("recommend_value") | not' >/dev/null \
     || fail "a stale composer recommendation survived a write-up without one"
-  # A stored recommendation the card does not offer refuses the build.
+  # A stored recommendation the card does not offer drops that card's rec badge
+  # and is reported for that card only; the rest of the board still builds.
   jq '.options = [.options[0]] | .recommend_value = "yes"' "$brief" > "$home/data/captain-briefs/$key.json"
   jq '.captains_call[0].options = [.captains_call[0].options[1]]' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
-  run_board "$home" build "$data" >/dev/null 2>&1 || rc=$?
-  assert_not_equals "0" "$rc" "a stored recommendation absent from the card options was accepted"
+  err="$home/build.err"
+  run_board "$home" build "$data" >/dev/null 2>"$err" || fail "a stored recommendation the card does not offer refused the whole board"
+  grep -q "rec-mismatch: $key" "$err" || fail "the mismatched card was not reported"
+  extract_payload "$board" | jq -e '(.captains_call[0] | has("recommend_value") | not) and (.captains_call[0] | has("_rec_mismatch") | not)' >/dev/null \
+    || fail "the mismatched card still carries a rec badge or a leftover marker"
   # A composer-supplied write-up with no stored record owns the marker too.
   rm -f "$home/data/captain-briefs/$key.json"
   write_valid_payload "$data"
