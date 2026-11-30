@@ -1570,6 +1570,11 @@ test_hold_and_answer_republish_the_home_summary() {
     || fail "answer failed"
   jq -e '.decisions_open | any(.id | endswith("summary-inflight")) | not' "$summary" >/dev/null \
     || fail "answer did not republish the summary: $(jq -c .decisions_open "$summary")"
+
+  rm -f -- "$summary"
+  run_captain "$mate" answer summary-inflight --decision-file "$mate/decision.txt" --release >/dev/null \
+    || fail "answer replay failed"
+  [ ! -e "$summary" ] || fail "an answer replay that changed nothing republished the summary"
   pass "hold and answer republish the home summary at the write"
 }
 

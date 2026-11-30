@@ -325,8 +325,9 @@ CAPTAIN_META_LOCK=
 CAPTAIN_META_LOCK_HELD=0
 CAPTAIN_CONTROL_LOCK=
 CAPTAIN_CONTROL_LOCK_HELD=0
-# Set by the dispatch below for the subcommands that set or clear a hold or its
-# write-up, so a successful one republishes this home's summary on the way out.
+# Set by a command once it has durably set or cleared a hold, so a successful
+# run republishes this home's summary on the way out. A run that changed
+# nothing leaves it unset and pays no refresh.
 CAPTAIN_HOLD_REFRESH_SUMMARY=0
 captain_hold_cleanup() {
   local rc=$?
@@ -1274,6 +1275,7 @@ command_hold() {
   if [ -n "$origin" ]; then
     write_hold_origin "$id" "$(show_field "$show" body)" "$origin" || exit $?
   fi
+  CAPTAIN_HOLD_REFRESH_SUMMARY=1
   printf '%s\n' "$id"
 }
 
@@ -1463,6 +1465,7 @@ command_answer() {
     [ "$hold_kind" = captain ] \
       || fail "task $id was never held for the captain; nothing to record an answer on"
     write_resolution_record "$id" repaired "$body"
+    CAPTAIN_HOLD_REFRESH_SUMMARY=1
     remove_interrupted_answer_stamp "$id"
     task_show "$id" || fail "task $id disappeared while recording the answer"
     show=$TASK_SHOW_OUTPUT
@@ -1492,6 +1495,7 @@ command_answer() {
       if ! close_answered "$id" "$release"; then
         fail "could not close answered captain-held task $id"
       fi
+      CAPTAIN_HOLD_REFRESH_SUMMARY=1
       remove_interrupted_answer_stamp "$id"
       publish_parent_resolution_then_retire "$id" $((occurrence - 1)) "$outcome"
       printf '%s: %s\n' "$outcome" "$id"
@@ -1501,6 +1505,7 @@ command_answer() {
     if ! close_answered "$id" "$release"; then
       fail "could not close answered captain-held task $id"
     fi
+    CAPTAIN_HOLD_REFRESH_SUMMARY=1
     remove_interrupted_answer_stamp "$id"
     task_show "$id" || fail "task $id disappeared after closing"
     show=$TASK_SHOW_OUTPUT
@@ -2008,6 +2013,7 @@ Settlement policy: $(jq -r .on "$policy") -> $action"
   [ "$PARENT_HOLD_PUBLISHED" = 1 ] || fail "could not publish PR settlement for $id"
   reconcile_request_retire "$id"
   rm -f -- "$policy"
+  CAPTAIN_HOLD_REFRESH_SUMMARY=1
   printf 'pr-settled: %s %s %s %s\n' "$id" "$url" "$event" "$action"
 }
 
@@ -2094,6 +2100,7 @@ reconcile_close() {
     write_resolution_record "$id" reconciled "$body"
   fi
   close_answered "$id" 0 || fail "could not close reconciled captain-held task $id"
+  CAPTAIN_HOLD_REFRESH_SUMMARY=1
   remove_interrupted_answer_stamp "$id"
   task_show_or_fail "$id" "task $id disappeared after closing"
   body_has_resolution_record "$(show_field "$show" body)" \
@@ -2157,6 +2164,7 @@ reconcile_note() {
     fail "could not record the reconcile note on $id"
   fi
   rm -f -- "$tmp"
+  CAPTAIN_HOLD_REFRESH_SUMMARY=1
   reconcile_request_retire "$id" \
     || fail "could not retire the applied reconcile request for $id"
   command_open "$id" || fail "recording the reconcile note released captain-held task $id"
@@ -2481,11 +2489,6 @@ command_open() {  # <task-id> [--identity] [--distinguish-absent]
   printf 'fm-captain-hold: %s\n' "$FM_BACKLOG_ROW_ERROR" >&2
   exit 2
 }
-
-case "${1:-}" in
-  hold|answer|answers|pr-policy|settle-pr) CAPTAIN_HOLD_REFRESH_SUMMARY=1 ;;
-  reconcile) case "${2:-}" in close|note) CAPTAIN_HOLD_REFRESH_SUMMARY=1 ;; esac ;;
-esac
 
 case "${1:-}" in
   hold) shift; command_hold "$@" ;;
