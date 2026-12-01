@@ -3314,18 +3314,24 @@ fm_backend_herdr_viewport_rows() {  # <session> <pane>
 # and does not move the captain's scroll position, so it is read with
 # `--lines` equal to the viewport rows from `pane get`, which is exactly the
 # unscrolled viewport (verified live at offsets 0 and 74). When the rows
-# cannot be read, fall back to `--source visible` rather than guessing a bound.
+# cannot be read, the capture fails (the composer reads as unknown) rather than
+# falling back to `--source visible`, which follows the scroll offset and would
+# hand the classifier a window that may not contain the composer.
+# The viewport lookup is one `pane get`. A caller that makes several captures
+# in one operation (composer_state tries styled, then plain) looks the rows up
+# once itself, in its own shell because a lookup inside `$(...)` cannot hand a
+# value back, and declares FM_BACKEND_HERDR_VIEWPORT_ROWS as a local holding
+# them (or `unknown`); each capture then reuses it. A bare capture has no such
+# local, so it looks the rows up fresh and a resized pane is never read stale.
 # The small-N empty-read quirk above does not bite here: N is the viewport
 # height, the floor that quirk names.
 fm_backend_herdr_visible_capture_with_format() {  # <target> [format-args...]
   fm_backend_herdr_target_observable "$1" || return 1
   shift
-  local rows
-  if rows=$(fm_backend_herdr_viewport_rows "$FM_BACKEND_HERDR_SESSION" "$FM_BACKEND_HERDR_PANE"); then
-    fm_backend_herdr_cli "$FM_BACKEND_HERDR_SESSION" pane read "$FM_BACKEND_HERDR_PANE" --source recent --lines "$rows" "$@" 2>/dev/null
-  else
-    fm_backend_herdr_cli "$FM_BACKEND_HERDR_SESSION" pane read "$FM_BACKEND_HERDR_PANE" --source visible "$@" 2>/dev/null
-  fi
+  local rows=${FM_BACKEND_HERDR_VIEWPORT_ROWS:-}
+  [ -n "$rows" ] || rows=$(fm_backend_herdr_viewport_rows "$FM_BACKEND_HERDR_SESSION" "$FM_BACKEND_HERDR_PANE") || rows=unknown
+  [ "$rows" != unknown ] || return 1
+  fm_backend_herdr_cli "$FM_BACKEND_HERDR_SESSION" pane read "$FM_BACKEND_HERDR_PANE" --source recent --lines "$rows" "$@" 2>/dev/null
 }
 
 fm_backend_herdr_visible_capture() {  # <target>
@@ -3382,7 +3388,11 @@ fm_backend_herdr_composer_identity() {  # <target> -> "<agent>\t<status>"
 # (fm_backend_herdr_visible_capture) so a captain scrolling up cannot move it.
 fm_backend_herdr_composer_state() {  # <target> -> empty|pending|pending-unproven|unknown
   local target=$1 cap caps verdict identity
+  local FM_BACKEND_HERDR_VIEWPORT_ROWS=
   fm_backend_herdr_parse_target "$target" || { printf 'unknown'; return 0; }
+  fm_backend_herdr_target_observable "$target" \
+    && FM_BACKEND_HERDR_VIEWPORT_ROWS=$(fm_backend_herdr_viewport_rows "$FM_BACKEND_HERDR_SESSION" "$FM_BACKEND_HERDR_PANE") \
+    || FM_BACKEND_HERDR_VIEWPORT_ROWS=unknown
   # cortex=ask: a titled rounded composer box is the one shape a Cortex agent
   # identity changes, so the classifier answers need-identity for it and the
   # lazy probe below runs; no other verdict pays for it.
@@ -3563,6 +3573,11 @@ fm_backend_herdr_proof_lines() {  # <text>
 # ghost suggestion is SGR-2 dim and is still stripped.
 fm_backend_herdr_composer_content() {  # <target>
   local target=$1 cap caps
+  local FM_BACKEND_HERDR_VIEWPORT_ROWS=
+  fm_backend_herdr_parse_target "$target" || return 1
+  fm_backend_herdr_target_observable "$target" \
+    && FM_BACKEND_HERDR_VIEWPORT_ROWS=$(fm_backend_herdr_viewport_rows "$FM_BACKEND_HERDR_SESSION" "$FM_BACKEND_HERDR_PANE") \
+    || FM_BACKEND_HERDR_VIEWPORT_ROWS=unknown
   if cap=$(fm_backend_herdr_visible_capture_ansi "$target" 2>/dev/null) && [ -n "$cap" ]; then
     caps=$(printf 'styled=1\ncursor=0\nidentity=0')
   elif cap=$(fm_backend_herdr_visible_capture "$target") && [ -n "$cap" ]; then

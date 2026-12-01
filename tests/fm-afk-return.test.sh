@@ -298,6 +298,37 @@ test_evidence_publication_failure_preserves_wake_for_redrain() {
   pass "AFK return re-drains published wakes until handling acknowledges"
 }
 
+# A failed render must not be published as a whole brief. Here the brief file
+# is created read-only, so every write of the render fails and its exit status
+# is 1, while the later cat of the (empty) file still succeeds: the old code
+# marked that publication complete and closed the catch-up gate with nothing
+# shown. The gate must stay closed so the next return renders the brief again.
+test_failed_render_keeps_the_catch_up_gate_closed() {
+  local dir rc gate
+  dir="$TMP_ROOT/render-failure"
+  install_runner "$dir"
+  gate="$dir/home/state/.afk-return-catchup"
+  mkdir -p "$dir/shim"
+  cat > "$dir/shim/mktemp" <<'SH'
+#!/bin/sh
+f=$(/usr/bin/mktemp "$@") || exit 1
+case "$f" in *.afk-return-brief.*) chmod 0444 "$f" ;; esac
+printf '%s\n' "$f"
+SH
+  chmod +x "$dir/shim/mktemp"
+  printf '1784074271\t7\tsignal\trecovery-task.status\tsignal: recover after render failure\n' \
+    > "$dir/home/state/.fake-drain"
+  set +e
+  PATH="$dir/shim:$PATH" FM_HOME="$dir/home" FM_STATE_OVERRIDE="$dir/home/state" \
+    "$dir/bin/fm-afk-return.sh" begin > "$dir/failed.out" 2> "$dir/failed.err"
+  rc=$?
+  set -e
+  [ "$rc" -eq 3 ] || fail "a failed render should retain catch-up (rc=$rc)"
+  [ -s "$gate" ] || fail "a failed render was marked published and closed the catch-up gate"
+  [ -s "$dir/home/state/.fake-drain" ] || fail "a failed render removed the unhandled durable wake"
+  pass "a failed brief render keeps the catch-up gate closed"
+}
+
 test_away_reentry_refuses_pending_return_gate() {
   local dir out rc
   dir="$TMP_ROOT/reentry"
@@ -1357,6 +1388,7 @@ test_return_gate_owns_remediation_and_reports_catchup_to_bearings
 test_explicit_reclassification_requires_durable_reason
 test_captain_decision_does_not_masquerade_as_firstmate_blocker
 test_evidence_publication_failure_preserves_wake_for_redrain
+test_failed_render_keeps_the_catch_up_gate_closed
 test_away_reentry_refuses_pending_return_gate
 test_return_is_mode_agnostic_for_quiet_mode
 test_check_retries_recorded_terminal_teardown

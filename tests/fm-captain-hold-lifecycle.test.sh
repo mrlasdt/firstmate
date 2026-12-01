@@ -4940,6 +4940,102 @@ test_hold_write_up_round_trips_and_surfaces() {
   pass "a hold write-up round-trips through the store, the brief reader, and the bearings snapshot"
 }
 
+test_new_hold_does_not_inherit_the_previous_write_up() {
+  local home brief json rc=0
+  home=$(make_home hold-stale-write-up)
+  brief="$home/brief.json"
+  write_brief "$brief" "Ship today?"
+  run_captain "$home" hold sample-rehold --title "Ship" --reason "captain must decide" --repo sample \
+    --brief-file "$brief" >/dev/null || fail "could not hold with a write-up"
+  printf 'later\n' > "$home/decision.txt"
+  run_captain "$home" answer sample-rehold --decision-file "$home/decision.txt" --release >/dev/null \
+    || fail "release answer failed"
+  run_captain "$home" hold sample-rehold --reason "Ship next week?" >/dev/null || fail "re-hold failed"
+  run_captain "$home" brief sample-rehold >/dev/null 2>&1 || rc=$?
+  assert_equals "1" "$rc" "a new hold without a write-up still shows the previous question"
+  json=$(run_bearings "$home") || fail "bearings snapshot failed"
+  assert_equals "false" "$(printf '%s' "$json" | jq 'has("decision_briefs")')" "snapshot surfaces a write-up from an earlier hold"
+  # Re-holding the same still-open hold without a write-up keeps its write-up.
+  write_brief "$brief" "Ship next week?"
+  run_captain "$home" hold sample-rehold --reason "Ship next week?" --brief-file "$brief" >/dev/null || fail "re-hold with write-up failed"
+  run_captain "$home" hold sample-rehold --reason "Ship next week?" >/dev/null || fail "open re-hold failed"
+  assert_equals "Ship next week?" "$(run_captain "$home" brief sample-rehold --json | jq -r .question)" \
+    "an open re-hold without a write-up dropped the write-up"
+  pass "a new hold lifecycle never inherits the previous call's write-up"
+}
+
+test_failed_re_hold_keeps_the_open_calls_write_up() {
+  local home brief rc=0
+  home=$(make_home hold-failed-rehold)
+  brief="$home/brief.json"
+  write_brief "$brief" "Ship today?"
+  run_captain "$home" hold sample-open --title "Ship" --reason "Ship today?" --repo sample \
+    --brief-file "$brief" >/dev/null || fail "could not hold with a write-up"
+  cat > "$home/fakebin/tasks-axi" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = hold ]; then
+  exit 92
+fi
+exec "$REAL_TASKS_AXI" "$@"
+EOF
+  chmod +x "$home/fakebin/tasks-axi"
+  write_brief "$brief" "Pick a registry?"
+  run_captain "$home" hold sample-open --reason "Pick a registry?" --brief-file "$brief" >/dev/null 2>&1 || rc=$?
+  assert_not_equals "0" "$rc" "a re-hold whose hold step failed was reported as success"
+  assert_equals "Ship today?" "$(run_captain "$home" brief sample-open --json | jq -r .question)" \
+    "a failed re-hold replaced the open call's write-up"
+  pass "a failed re-hold leaves the open call's write-up unchanged"
+}
+
+test_open_re_hold_with_a_changed_reason_drops_the_write_up() {
+  local home brief rc=0
+  home=$(make_home hold-changed-reason)
+  brief="$home/brief.json"
+  write_brief "$brief" "Ship today?"
+  run_captain "$home" hold sample-open --title "Ship" --reason "Ship today?" --repo sample     --brief-file "$brief" >/dev/null || fail "could not hold with a write-up"
+  # The same reason with a deferral date is the same question: the write-up stays.
+  run_captain "$home" hold sample-open --reason "Ship today?" --until 2099-01-01 >/dev/null \
+    || fail "deferral re-hold failed"
+  assert_equals "Ship today?" "$(run_captain "$home" brief sample-open --json | jq -r .question)" \
+    "a deferral of the same question dropped its write-up"
+  # A different reason without a write-up is a different question.
+  run_captain "$home" hold sample-open --reason "Pick a registry?" >/dev/null || fail "changed-reason re-hold failed"
+  run_captain "$home" brief sample-open >/dev/null 2>&1 || rc=$?
+  assert_equals "1" "$rc" "an open re-hold under a new reason still shows the old question"
+  pass "an open re-hold under a changed reason drops the old write-up"
+}
+
+test_snapshot_reads_only_open_decisions_write_ups() {
+  local home brief real log json
+  home=$(make_home snapshot-reads-open-only)
+  brief="$home/brief.json"
+  write_brief "$brief" "Closed question?"
+  run_captain "$home" hold sample-closed --title "Closed" --reason "captain must decide" --repo sample \
+    --brief-file "$brief" >/dev/null || fail "could not hold the call that will close"
+  write_brief "$brief" "Open question?"
+  run_captain "$home" hold sample-open --title "Open" --reason "captain must decide" --repo sample \
+    --brief-file "$brief" >/dev/null || fail "could not hold the open call"
+  printf 'ship it\n' > "$home/decision.txt"
+  run_captain "$home" answer sample-closed --decision-file "$home/decision.txt" >/dev/null || fail "answer failed"
+  # A jq shim records every invocation that names a stored write-up file.
+  real=$(command -v jq)
+  log="$home/jq-briefs.log"
+  : > "$log"
+  cat > "$home/fakebin/jq" <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do
+  case "\$a" in */captain-briefs/*.json) printf '%s\n' "\$a" >> "$log" ;; esac
+done
+exec "$real" "\$@"
+SH
+  chmod +x "$home/fakebin/jq"
+  json=$(run_bearings "$home") || fail "bearings snapshot failed"
+  assert_equals "sample-open" "$(printf '%s' "$json" | jq -r '.decision_briefs[0].id')" "open decision lost its write-up"
+  assert_contains "$(cat "$log")" "sample-open.json" "the open decision's write-up was not read"
+  assert_not_contains "$(cat "$log")" "sample-closed.json" "a closed decision's write-up was read"
+  pass "the bearings snapshot reads only open decisions' write-ups"
+}
+
 test_hold_without_write_up_is_unchanged() {
   local home json out rc=0
   home=$(make_home hold-no-write-up)
@@ -5272,7 +5368,11 @@ EOF
 }
 
 test_hold_write_up_round_trips_and_surfaces
+test_snapshot_reads_only_open_decisions_write_ups
 test_hold_without_write_up_is_unchanged
+test_new_hold_does_not_inherit_the_previous_write_up
+test_failed_re_hold_keeps_the_open_calls_write_up
+test_open_re_hold_with_a_changed_reason_drops_the_write_up
 test_invalid_write_up_refuses_the_hold_untouched
 test_hold_reason_round_trips_awkward_characters
 test_hold_origins_follow_backend_holds

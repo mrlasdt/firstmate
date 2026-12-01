@@ -51,7 +51,7 @@ The T3 Code backend suites carry the slowest successful Ubuntu samples from CI r
 
 The new `tests/fm-remote-herdr-identity.test.sh` serial hint is provisionally 6158 ms, from a successful local macOS arm64 `bin/fm-test-run.sh` sample on 2026-11-08. Replace it with an Ubuntu timing-artifact maximum at the next CI refresh; this is not whole-shard CI timing evidence.
 
-The new `tests/fm-quiet-secondmates.test.sh` serial hint is provisionally 100000 ms, above the 96000-132000 ms local macOS arm64 `bin/fm-test-run.sh` samples (it drives real watcher polls), until the next CI refresh replaces it with an Ubuntu timing-artifact maximum.
+The new `tests/fm-quiet-secondmates.test.sh` serial hint is provisionally 150000 ms, between the 139000 ms and 167000 ms wall-clock times of two full local runs on 2026-11-30 under concurrent load (it drives real watcher polls, and its heartbeat test now ages its marker from an injected epoch rather than the real clock), until the next CI refresh replaces it with an Ubuntu timing-artifact maximum.
 Adding it overran the 1200000 ms shard budget, which had under 200 ms of headroom, so the serial lane gained a twelfth shard.
 
 ## Parallel lanes

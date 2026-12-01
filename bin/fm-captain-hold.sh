@@ -65,10 +65,13 @@
 # matters, background, each option with its consequence, the recommendation and
 # its reason) as a JSON file whose fields bin/fm-decision-brief-lib.sh owns. It
 # is validated and stored durably beside the data directory as
-# captain-briefs/<task-id>.json before the task is held (an invalid write-up is
-# refused before anything changes, and a held task never lacks its write-up), and holding again with the same file is a
-# no-op while a different file replaces the stored write-up. A hold without
-# `--brief-file` is unchanged and never touches a stored write-up. `brief`
+# captain-briefs/<task-id>.json once the hold has succeeded (an invalid write-up
+# is refused before anything changes, and a failed hold never replaces the
+# stored write-up), and holding again with the same file is a no-op while a
+# different file replaces the stored write-up. A hold without `--brief-file`
+# keeps the write-up of a call that is already open with the same reason, and
+# discards the previous call's write-up when it starts a new hold lifecycle or
+# re-holds an open call under a changed reason. `brief`
 # prints the stored write-up as plain text, or as its normalized JSON with
 # `--json`, and exits 1 when the task has none. Every surface that presents the
 # call (the bearings board and chat) shows this one record.
@@ -1156,7 +1159,7 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how> <origi
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
   local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason original_body='' hold_status=0
-  local brief_file=''
+  local brief_file='' reason_changed=0
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
   shift
   while [ "$#" -gt 0 ]; do
@@ -1202,6 +1205,9 @@ command_hold() {
     existing_held=$(show_field_value "$show" held)
     if [ "$existing_hold_kind" = captain ] && [ "$existing_held" = yes ]; then
       preserve_hold_set=1
+      # The same question re-held (a deferral date, say) keeps its write-up; a
+      # changed reason is a different question, so the old write-up goes.
+      [ "$(show_field_value "$show" hold_reason)" = "$stored_reason" ] || reason_changed=1
     fi
     if [ -n "$title" ]; then
       existing_title=$(show_field_value "$show" title)
@@ -1231,12 +1237,6 @@ command_hold() {
   fi
   # A repeated hold may ask a different question even if it keeps its timestamp.
   rm -f -- "$DATA/$id/hold-pr-policy.json"
-  # The write-up lands before the hold becomes visible, so no surface can show
-  # the call without it. Storing is idempotent for an identical write-up.
-  if [ -n "$brief_file" ]; then
-    fm_decision_brief_store "$DATA" "$id" "$brief_file" \
-      || fail "could not store the decision write-up for task $id"
-  fi
   # Publish the timestamp before the captain-hold annotation. A concurrent
   # snapshot may see the harmless stamp by itself, but can never see a newly
   # held task without the timestamp that defines this hold lifecycle's age.
@@ -1244,6 +1244,11 @@ command_hold() {
   # leaves an existing task untouched, but a missing row was already created.
   if [ -n "$origin" ]; then
     origin=$(task_identity "$origin") || exit $?
+  fi
+  # A new hold lifecycle asks a new question, so the previous call's write-up
+  # is dropped before the hold becomes visible and can never be shown for it.
+  if [ "$preserve_hold_set" = 0 ]; then
+    rm -f -- "$(fm_decision_brief_path "$DATA" "$id")"
   fi
   task_show_or_fail "$id" "task $id disappeared before recording its hold-set stamp"
   original_body=$(show_field "$show" body)
@@ -1270,6 +1275,13 @@ command_hold() {
   [ "$hold_kind" = captain ] || fail "task $id did not retain its captain hold"
   [ -n "$(body_hold_set_timestamp "$(show_field_value "$show" body)")" ] \
     || fail "task $id lost its hold-set stamp while being held"
+  # An open call's write-up changes only once the re-hold has succeeded.
+  if [ -n "$brief_file" ]; then
+    fm_decision_brief_store "$DATA" "$id" "$brief_file" \
+      || fail "could not store the decision write-up for task $id"
+  elif [ "$reason_changed" = 1 ]; then
+    rm -f -- "$(fm_decision_brief_path "$DATA" "$id")"
+  fi
   occurrence=$(( $(resolution_record_count "$(show_field "$show" body)") + 1 ))
   publish_parent_hold "$id" "$occurrence" needs-decision "$reason" "$until"
   if [ -n "$origin" ]; then

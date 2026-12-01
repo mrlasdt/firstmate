@@ -684,7 +684,8 @@ When native `agent get` identity is Claude, the adapter types only into an empty
 A Claude composer that already holds text, or cannot be read, before the send is refused with nothing typed.
 Before that Enter, the adapter continues only when the selected composer shows the typed payload, or only Claude paste placeholders with no literal remainder.
 Every herdr adapter composer read (`fm_backend_herdr_composer_state`, `fm_backend_herdr_composer_content`) captures the full viewport-height of the pane's bottom rows, never a bounded tail and never the scrolled view.
-The capture asks `pane get` for `scroll.viewport_rows` and reads `pane read --source recent --lines <rows>` (bottom-anchored, so a captain scrolled up in the pane cannot hide the composer from doorbells, submit confirmation, or `fm-control`); if the height cannot be read it falls back to `--source visible`.
+The capture asks `pane get` for `scroll.viewport_rows` and reads `pane read --source recent --lines <rows>` (bottom-anchored, so a captain scrolled up in the pane cannot hide the composer from doorbells, submit confirmation, or `fm-control`); if the height cannot be read the capture fails and the composer reads `unknown`, because `--source visible` follows the scroll offset and could hand the classifier a window without the composer.
+One operation looks the height up once and reuses it across its styled and plain reads.
 The read never scrolls the pane.
 An overlay Claude renders between the composer and the pane bottom - the slash-command popup is the verified shape - pushes the composer outside a tail window, and the composer is by definition inside the viewport.
 [`bin/fm-task-inbox-lib.sh`](../bin/fm-task-inbox-lib.sh) owns the separate shared inbox pending-line confirmation read.

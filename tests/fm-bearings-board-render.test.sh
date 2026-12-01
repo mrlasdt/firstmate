@@ -327,6 +327,21 @@ test_the_stored_write_up_fills_a_card_that_carries_none() {
   pass "build fills a decision card from the write-up stored with its hold"
 }
 
+test_option_values_naming_object_members_keep_their_own_hint() {
+  local home out card
+  home=$(make_home card-proto-values)
+  card='{"key":"sample-release","type":"decision","repo":"sample","title":"Release timing",
+    "options":[{"value":"__proto__","label":"Proto","hint":"proto hint"},
+               {"value":"constructor","label":"Ctor","hint":"ctor hint"},
+               {"value":"ship","label":"Ship today","hint":"ship hint"}]}'
+  card=$(jq -c --argjson brief "$(jq -c '.options = [{"value":"ship","label":"Ship","consequence":"c1"}] | .recommend_value = "ship"' <<< "$BRIEF_JSON")" '. + {brief:$brief}' <<< "$card")
+  out=$(render_calls "$home" "[$card]")
+  printf '%s' "$out" | jq -e '
+    .error == "" and (.cards[0].options[0].hint == "proto hint") and (.cards[0].options[1].hint == "ctor hint")
+  ' >/dev/null || fail "an option value naming an Object member lost its own hint: $out"
+  pass "option values that name Object.prototype members keep their own hint"
+}
+
 test_a_card_without_a_write_up_renders_as_before() {
   local home out
   home=$(make_home card-no-write-up)
@@ -382,3 +397,4 @@ test_an_omitted_kind_keeps_the_existing_queued_rendering
 test_a_decision_card_renders_its_write_up_as_sections_with_a_brief_me_view
 test_the_stored_write_up_fills_a_card_that_carries_none
 test_a_card_without_a_write_up_renders_as_before
+test_option_values_naming_object_members_keep_their_own_hint

@@ -183,6 +183,10 @@ case "${1:-}" in
         fi
         printf '{"result":{"type":"pane_process_info","process_info":{"pane_id":"%s","shell_pid":%s,"foreground_process_group_id":%s,"foreground_processes":[{"pid":%s,"name":"claude","argv0":"claude"}]}}}\n' \
           "$pane" "$shell_pid" "$fg" "$(lock_pid)" ;;
+      get)
+        # The composer read sizes its capture from the pane's viewport height;
+        # a pane whose viewport cannot be read is reported unknown, not empty.
+        printf '{"result":{"pane":{"scroll":{"viewport_rows":24}}}}\n' ;;
       read) cat "$FM_HOME/screen" ;;
       send-text)
         # pane send-text <pane> <text> --session <s>

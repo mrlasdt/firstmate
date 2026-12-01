@@ -2241,7 +2241,10 @@ fm_quiet_secondmate_listed() {  # <task> <state-dir>
   local id=$1 state=$2 config line
   config=${FM_CONFIG_OVERRIDE:-${FM_HOME:+$FM_HOME/config}}
   if [ -z "$config" ]; then
-    case "$state" in */*) config=${state%/*}/config ;; *) config=../config ;; esac
+    # Resolve first: a bare relative state dir ("state") has no slash, and its
+    # sibling config is the cwd's, not the parent's.
+    state=$(cd "$state" 2>/dev/null && pwd) || return 1
+    config=${state%/*}/config
   fi
   [ -f "$config/quiet-secondmates" ] && [ -r "$config/quiet-secondmates" ] || return 1
   while IFS= read -r line || [ -n "$line" ]; do
