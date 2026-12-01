@@ -269,6 +269,12 @@
 # The hold or answer is already durable in the backlog, so a channel that
 # cannot be written is reported as `actionable:` on stderr rather than undoing
 # the record; bin/fm-inactive-reconcile.sh's diagnostics name a broken binding.
+#
+# Home summary: the fleet pane reads a secondmate's open decisions from its
+# published state/home-summary.json, so a successful hold, answer, answers,
+# pr-policy, settle-pr, or reconcile close/note republishes this home's summary
+# on exit through bin/fm-home-summary-refresh.sh --best-effort, which never
+# changes the command's result.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -322,7 +328,12 @@ CAPTAIN_META_LOCK=
 CAPTAIN_META_LOCK_HELD=0
 CAPTAIN_CONTROL_LOCK=
 CAPTAIN_CONTROL_LOCK_HELD=0
+# Set by a command once it has durably set or cleared a hold, so a successful
+# run republishes this home's summary on the way out. A run that changed
+# nothing leaves it unset and pays no refresh.
+CAPTAIN_HOLD_REFRESH_SUMMARY=0
 captain_hold_cleanup() {
+  local rc=$?
   if [ "$CAPTAIN_META_LOCK_HELD" = 1 ]; then
     fm_lock_release "$CAPTAIN_META_LOCK" || true
     CAPTAIN_META_LOCK_HELD=0
@@ -332,6 +343,15 @@ captain_hold_cleanup() {
     CAPTAIN_CONTROL_LOCK_HELD=0
   fi
   fm_afk_contract_lock_release || true
+  # The fleet pane reads a secondmate's open decisions from its published
+  # home summary, so a hold change must not wait for another trigger. This
+  # runs after every lock above is released, and best-effort never changes
+  # the command's own result.
+  if [ "$rc" -eq 0 ] && [ "$CAPTAIN_HOLD_REFRESH_SUMMARY" = 1 ]; then
+    CAPTAIN_HOLD_REFRESH_SUMMARY=0
+    "$SCRIPT_DIR/fm-home-summary-refresh.sh" --best-effort || true
+  fi
+  return "$rc"
 }
 trap captain_hold_cleanup EXIT
 
@@ -1267,6 +1287,7 @@ command_hold() {
   if [ -n "$origin" ]; then
     write_hold_origin "$id" "$(show_field "$show" body)" "$origin" || exit $?
   fi
+  CAPTAIN_HOLD_REFRESH_SUMMARY=1
   printf '%s\n' "$id"
 }
 
@@ -1456,6 +1477,7 @@ command_answer() {
     [ "$hold_kind" = captain ] \
       || fail "task $id was never held for the captain; nothing to record an answer on"
     write_resolution_record "$id" repaired "$body"
+    CAPTAIN_HOLD_REFRESH_SUMMARY=1
     remove_interrupted_answer_stamp "$id"
     task_show "$id" || fail "task $id disappeared while recording the answer"
     show=$TASK_SHOW_OUTPUT
@@ -1485,6 +1507,7 @@ command_answer() {
       if ! close_answered "$id" "$release"; then
         fail "could not close answered captain-held task $id"
       fi
+      CAPTAIN_HOLD_REFRESH_SUMMARY=1
       remove_interrupted_answer_stamp "$id"
       publish_parent_resolution_then_retire "$id" $((occurrence - 1)) "$outcome"
       printf '%s: %s\n' "$outcome" "$id"
@@ -1494,6 +1517,7 @@ command_answer() {
     if ! close_answered "$id" "$release"; then
       fail "could not close answered captain-held task $id"
     fi
+    CAPTAIN_HOLD_REFRESH_SUMMARY=1
     remove_interrupted_answer_stamp "$id"
     task_show "$id" || fail "task $id disappeared after closing"
     show=$TASK_SHOW_OUTPUT
@@ -2001,6 +2025,7 @@ Settlement policy: $(jq -r .on "$policy") -> $action"
   [ "$PARENT_HOLD_PUBLISHED" = 1 ] || fail "could not publish PR settlement for $id"
   reconcile_request_retire "$id"
   rm -f -- "$policy"
+  CAPTAIN_HOLD_REFRESH_SUMMARY=1
   printf 'pr-settled: %s %s %s %s\n' "$id" "$url" "$event" "$action"
 }
 
@@ -2087,6 +2112,7 @@ reconcile_close() {
     write_resolution_record "$id" reconciled "$body"
   fi
   close_answered "$id" 0 || fail "could not close reconciled captain-held task $id"
+  CAPTAIN_HOLD_REFRESH_SUMMARY=1
   remove_interrupted_answer_stamp "$id"
   task_show_or_fail "$id" "task $id disappeared after closing"
   body_has_resolution_record "$(show_field "$show" body)" \
@@ -2150,6 +2176,7 @@ reconcile_note() {
     fail "could not record the reconcile note on $id"
   fi
   rm -f -- "$tmp"
+  CAPTAIN_HOLD_REFRESH_SUMMARY=1
   reconcile_request_retire "$id" \
     || fail "could not retire the applied reconcile request for $id"
   command_open "$id" || fail "recording the reconcile note released captain-held task $id"
