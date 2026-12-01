@@ -261,18 +261,23 @@ fi
 HOME_LABEL=$(printf '%s' "$SNAP" | jq -er '.fm_home | strings | split("/") | (.[-2:] | join("/"))') \
   || { echo "fm-bearings-snapshot: invalid canonical snapshot" >&2; exit 1; }
 
-# Stored decision write-ups by task id (main home only), read once. A record
-# that no longer satisfies the contract is skipped rather than shown.
-BRIEFS_DIR=$(fm_decision_brief_dir "${FM_DATA_OVERRIDE:-$(printf '%s' "$SNAP" | jq -r '.fm_home')/data}")
+# Stored decision write-ups by task id (main home only). Only a task still held
+# for the captain can surface one, so only those ids are read and the store's
+# closed-decision files cost nothing. A record that no longer satisfies the
+# contract is skipped rather than shown.
+BRIEFS_DATA=${FM_DATA_OVERRIDE:-$(printf '%s' "$SNAP" | jq -r '.fm_home')/data}
+BRIEFS_DIR=$(fm_decision_brief_dir "$BRIEFS_DATA")
+BRIEFS_DIR_NAME=$(basename "$BRIEFS_DIR")
 BRIEFS='{}'
 if [ -d "$BRIEFS_DIR" ]; then
-  for brief_file in "$BRIEFS_DIR"/*.json; do
+  while IFS= read -r brief_id; do
+    [ -n "$brief_id" ] || continue
+    brief_file=$(fm_decision_brief_path "$BRIEFS_DATA" "$brief_id")
     [ -f "$brief_file" ] || continue
-    brief_id=$(basename "$brief_file" .json)
     brief_json=$(jq -c "$FM_DECISION_BRIEF_JQ_DEFS"'select(brief_valid) | brief_normalized' "$brief_file" 2>/dev/null) || continue
     [ -n "$brief_json" ] || continue
     BRIEFS=$(printf '%s' "$BRIEFS" | jq -c --arg id "$brief_id" --argjson brief "$brief_json" '. + {($id): $brief}')
-  done
+  done < <(printf '%s' "$SNAP" | jq -r '.backlog.records[]? | select(.structured and .hold_bucket != null) | .id')
 fi
 
 # --- optional live GitHub PR enrichment -------------------------------------
@@ -413,7 +418,7 @@ MODEL=$(printf '%s' "$SNAP" | jq \
   --argjson pr_rows_min_total "$PR_ROWS_MIN_TOTAL" \
   --argjson return_catchup "$RETURN_CATCHUP" \
   --argjson briefs "$BRIEFS" \
-  --arg briefs_dir_name "captain-briefs" \
+  --arg briefs_dir_name "$BRIEFS_DIR_NAME" \
   --argjson candidate_prs "$CANDIDATE_PRS" "$FM_LANDED_JQ_DEFS"'
   def trunc($n): if . == null then null else
     (tostring | gsub("\\s+"; " ") | if (length > $n) then (.[:$n] + "…") else . end) end;

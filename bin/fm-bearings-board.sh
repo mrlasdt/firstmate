@@ -61,8 +61,10 @@
 # view, and a card without one renders as before. The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
 # decision card from that stored record by task id, replacing any copy the
-# composer attached: every surface shows the one record, and the composer need
-# not carry it. A card with no stored write-up keeps whatever valid `brief` the
+# composer attached. Whichever write-up a card ends up with, its recommendation
+# replaces the card's `recommend_value` (no recommendation clears it, and one the
+# card does not offer draws that card without a rec badge): every surface shows the one record, and
+# the composer need not carry it. A card with no stored write-up keeps whatever valid `brief` the
 # payload gave it. Only `decision` cards carry one.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
@@ -356,7 +358,18 @@ effective_payload() {  # <data.json> <dest.json>
       .captains_call[]
       | . as $card
       | select($card.type != "decision" or (($dropped | index($card.key)) == null))
-      | if .type == "decision" and ($briefs[.key] != null) then .brief = $briefs[.key] else . end
+      | if .type == "decision" and ($briefs[.key] != null)
+        then .brief = $briefs[.key] else . end
+      | if .type == "decision" and (.brief != null)
+        then
+          # The write-up owns the recommendation, so its text and the rec
+          # marker on an option can never name different answers.
+          (.brief.recommend_value) as $rec
+          | if $rec == null then del(.recommend_value)
+            elif ([.options[].value] | index($rec)) != null then .recommend_value = $rec
+            else del(.recommend_value) | ._rec_mismatch = $rec
+            end
+        else . end
       | if .type == "decision"
         then .options += [{
           value: "reconcile",
@@ -365,6 +378,11 @@ effective_payload() {  # <data.json> <dest.json>
         }]
         else . end
     ]' "$data" > "$dest" || return 1
+  # A write-up recommending an option its card does not offer leaves that card
+  # without a rec badge; the mismatch is reported for that card only.
+  jq -r '.captains_call[]? | select(._rec_mismatch != null)
+    | "rec-mismatch: \(.key) (write-up recommends \(._rec_mismatch), which the card does not offer; drawn without a rec badge)"' "$dest" >&2 || return 1
+  jq 'del(.captains_call[]?._rec_mismatch)' "$dest" > "$dest.clean" && mv -f -- "$dest.clean" "$dest" || return 1
 }
 
 # The OWNER column bin/fm-procevent.sh already publishes: live, none,
