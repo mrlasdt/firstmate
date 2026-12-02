@@ -863,7 +863,7 @@ EOF
 test_parent_captain_hold_matches_home_hold_by_task() {
   local home fakebin canonical name mate
   home=$(make_home hold-by-task)
-  for name in held gone ids; do
+  for name in held gone ids other; do
     mate="$TMP_ROOT/hold-by-task-$name-home"
     make_valid_secondmate_home "$name" "$mate"
     append_secondmate_registry "$home" "$name" "$mate"
@@ -907,6 +907,21 @@ EOF
     printf 'needs-decision [key=captain-hold-build-1]: build, a different task\n'
     printf 'needs-decision [key=captain-hold-deploy-prod-1]: deploy-prod, a different task\n'
   } > "$home/state/ids.status"
+  # other: the home holds the tasks for another reason (a non-captain hold kind,
+  # only a blocker), which is not a captain hold.
+  cat > "$TMP_ROOT/hold-by-task-other-home/data/backlog.md" <<'EOF'
+## In flight
+
+## Queued
+- [ ] parked-work - Parked work (repo: sample) (kind: ship) (hold: parked for later) (hold-kind: other)
+- [ ] blocked-work - Blocked work blocked-by: external-dep - waiting (repo: sample) (kind: ship)
+
+## Done
+EOF
+  {
+    printf 'needs-decision [key=captain-hold-parked-work-1]: parked\n'
+    printf 'needs-decision [key=captain-hold-blocked-work-1]: blocked\n'
+  } > "$home/state/other.status"
   fakebin=$(make_fakebin "$home")
   refresh_local_secondmate_ledgers "$home"
   canonical=$(PATH="$fakebin:$PATH" FM_HOME="$home" FM_SNAPSHOT_NOW=2026-07-11T18:00:00Z \
@@ -926,6 +941,10 @@ EOF
         and verdict($r; "captain-hold-deploy-1") == ["corroborates"]
         and verdict($r; "captain-hold-build-1") == ["contradicts"]
         and verdict($r; "captain-hold-deploy-prod-1") == ["contradicts"])
+    and (.secondmate_current.records[] | select(.id == "other") as $r
+      | $r.contradiction == true
+        and verdict($r; "captain-hold-parked-work-1") == ["contradicts"]
+        and verdict($r; "captain-hold-blocked-work-1") == ["contradicts"])
   ' >/dev/null || fail "a parent captain-hold line was not matched to the home hold by task: $canonical"
   pass "a parent captain-hold line matches the home's held task by exact task id"
 }

@@ -1721,16 +1721,12 @@ parent_evidence_reconciliation_json() {  # <summary-json-file> <activities-json>
                   | select(.verb == "captain-hold" and .id == $task)
                   | {surface:"decisions_open",id,key,verb}]
                 + [ $summary.queued[]
-                    | select(.id == $task and .hold_kind != null)
-                    | {surface:"queued",id,key:null,verb:"captain-hold"}]
-                + [ $summary.holds[]
-                    | select(.id == $task)
-                    | {surface:"holds",id,key:(.blocked_by // null),verb:"captain-hold"}]) as $matches
+                    | select(.id == $task and .hold_kind == "captain")
+                    | {surface:"queued",id,key:null,verb:"captain-hold"}]) as $matches
              | result($e; $matches;
                  ($summary.counts.decisions_open == ($summary.decisions_open | length)
-                  and $summary.counts.queued == ($summary.queued | length)
-                  and $summary.counts.holds == ($summary.holds | length));
-                 "decisions_open_queued_or_holds")
+                  and $summary.counts.queued == ($summary.queued | length));
+                 "decisions_open_or_queued")
            elif $e.verb == "needs-decision" then
              ([ $summary.decisions_open[]
                 | select(.verb == "needs-decision")
