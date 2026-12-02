@@ -4,7 +4,8 @@
 # A secondmate home whose .fm-secondmate-parent record is a local route has no
 # backlog of its own. Every backlog read and write it makes lands in its parent
 # home's data/ (the primary, following a chain of nested mates to the top), and
-# the mate sees only the tasks it owns. The primary sees every task.
+# the mate sees only the tasks it owns, plus, read-only, the tasks they are
+# blocked by. The primary sees every task.
 #
 # Owner rule (the one rule; the fleet pane's --filter reads the same file):
 #   - the owner of a task is recorded in <primary data>/backlog-owners.tsv,
@@ -137,40 +138,76 @@ fm_shared_backlog_owner_set() {  # <effective-data-dir> <id> <owner>
   mv -f "$tmp" "$owners"
 }
 
+# Awk helpers shared by the readers below: rowid() names the task a line opens,
+# blockers() lists the ids in a row's trailing blocked-by tokens, and BEGIN loads
+# the owners file (awk variable `owners`) into own[].
+FM_SHARED_BACKLOG_AWK_ROWS='
+  function rowid(s,   t) {
+    if (match(s, /^- \[[ xX]\] [^ ]+ - /)) {
+      t = substr(s, 1, RLENGTH); sub(/^- \[[ xX]\] /, "", t); sub(/ - $/, "", t); return t
+    }
+    if (match(s, /^- \*\*[^*]+\*\* - /)) {
+      t = substr(s, 1, RLENGTH); sub(/^- \*\*/, "", t); sub(/\*\* - $/, "", t); return t
+    }
+    return ""
+  }
+  function blockers(s,   out) {
+    out = ""
+    while (match(s, / \([^()]*\)$/)) s = substr(s, 1, RSTART - 1)
+    while (match(s, / blocked-by: [^ ]+$/)) {
+      out = out " " substr(s, RSTART + 13)
+      s = substr(s, 1, RSTART - 1)
+    }
+    return out
+  }
+  BEGIN {
+    FS = "\001"
+    while ((getline line < owners) > 0) {
+      n = index(line, "\t")
+      if (n > 0) own[substr(line, 1, n - 1)] = substr(line, n + 1)
+    }
+  }
+'
+
 # Build in <out> the view of <backlog> an owner may see: headings and free text
-# stay, and a task row (with its indented body) stays only when <owner> owns it.
-fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out>
+# stay, and a task row (with its indented body) stays when <owner> owns it. The
+# default `readable` scope also keeps every row another owner holds that a kept
+# row is blocked by, directly or through other blockers, so blocked work never
+# reads as ready; writes to those rows are still refused by the owner check.
+# The `owned` scope keeps only <owner>'s own rows.
+fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out> [readable|owned]
   local owners=$2
   [ -f "$owners" ] || owners=/dev/null
   if [ ! -f "$1" ]; then
     : > "$4"
     return 0
   fi
-  awk -v owner="$3" -v owners="$owners" '
-    function rowid(s,   t) {
-      if (match(s, /^- \[[ xX]\] [^ ]+ - /)) {
-        t = substr(s, 1, RLENGTH); sub(/^- \[[ xX]\] /, "", t); sub(/ - $/, "", t); return t
+  awk -v owner="$3" -v owners="$owners" -v scope="${5:-readable}" "$FM_SHARED_BACKLOG_AWK_ROWS"'
+    NR == FNR {
+      id = rowid($0)
+      if (id != "") {
+        rows[id] = 1
+        by[id] = blockers($0)
+        if (((id in own) ? own[id] : "main") == owner) { kept[id] = 1; todo[++ntodo] = id }
       }
-      if (match(s, /^- \*\*[^*]+\*\* - /)) {
-        t = substr(s, 1, RLENGTH); sub(/^- \*\*/, "", t); sub(/\*\* - $/, "", t); return t
-      }
-      return ""
+      next
     }
-    BEGIN {
-      FS = "\001"
-      while ((getline line < owners) > 0) {
-        n = index(line, "\t")
-        if (n > 0) own[substr(line, 1, n - 1)] = substr(line, n + 1)
+    FNR == 1 && scope == "readable" {
+      for (i = 1; i <= ntodo; i++) {
+        n = split(by[todo[i]], ids, " ")
+        for (j = 1; j <= n; j++) {
+          if ((ids[j] in rows) && !(ids[j] in kept)) { kept[ids[j]] = 1; todo[++ntodo] = ids[j] }
+        }
       }
-      keep = 1; inrow = 0
     }
+    FNR == 1 { keep = 1; inrow = 0 }
     {
       line = $0
       if (line ~ /^#/) { inrow = 0; keep = 1; print line; next }
       id = rowid(line)
       if (id != "") {
         inrow = 1
-        keep = (((id in own) ? own[id] : "main") == owner)
+        keep = (id in kept)
         if (keep) print line
         next
       }
@@ -178,7 +215,42 @@ fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out>
       if (inrow && line ~ /^[ \t]/) { if (keep) print line; next }
       inrow = 0; keep = 1; print line
     }
-  ' "$1" > "$4"
+  ' "$1" "$1" > "$4"
+}
+
+# Print, one per line, every open task outside <owner>'s rows that is linked to
+# one of <id>... by a blocked-by edge in either direction, followed transitively:
+# the rest of the connected set a handoff of <id>... to <owner> would strand.
+# Done rows block nothing and are not followed. Empty output means the named ids
+# carry their whole connected set.
+fm_shared_backlog_handoff_strays() {  # <effective-data-dir> <owner> <id>...
+  local data=${1%/} owner=$2 owners
+  shift 2
+  [ -f "$data/backlog.md" ] || return 0
+  owners=$(fm_shared_backlog_owners_file "$data")
+  [ -f "$owners" ] || owners=/dev/null
+  awk -v owner="$owner" -v owners="$owners" -v named="$*" "$FM_SHARED_BACKLOG_AWK_ROWS"'
+    /^## / { done = ($0 ~ /^## +Done[ \t]*$/); next }
+    {
+      id = rowid($0)
+      if (id == "" || done || $0 ~ /^- \[[xX]\] /) next
+      open[id] = 1
+      n = split(blockers($0), ids, " ")
+      for (j = 1; j <= n; j++) { nb[id] = nb[id] " " ids[j]; nb[ids[j]] = nb[ids[j]] " " id }
+    }
+    END {
+      n = split(named, todo, " ")
+      for (i = 1; i <= n; i++) seen[todo[i]] = 1
+      for (i = 1; i <= n; i++) {
+        m = split(nb[todo[i]], ids, " ")
+        for (j = 1; j <= m; j++) {
+          o = ids[j]
+          if ((o in seen) || !(o in open) || ((o in own) ? own[o] : "main") == owner) continue
+          seen[o] = 1; todo[++n] = o; print o
+        }
+      }
+    }
+  ' "$data/backlog.md"
 }
 
 # Print the path of a temporary file holding <owner>'s view of the shared list;
@@ -315,7 +387,7 @@ fm_shared_backlog_prune_owner() {  # <effective-data-dir> <root> <owner> <state>
   tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/fm-backlog-prune.XXXXXX") || return 1
   [ -z "$keep" ] || keep_args=(--keep "$keep")
   sum_before=$(cksum < "$file")
-  fm_shared_backlog_view "$file" "$owners" "$owner" "$tmpdir/view.md"
+  fm_shared_backlog_view "$file" "$owners" "$owner" "$tmpdir/view.md" owned
   fm_shared_backlog_row_ids "$tmpdir/view.md" | sort > "$tmpdir/before.ids"
   if ! (cd "$root" && TASKS_AXI_FILE="$tmpdir/view.md" tasks-axi prune --state "$state" "${keep_args[@]+"${keep_args[@]}"}") > "$tmpdir/prune.out" 2>&1; then
     FM_BACKLOG_TRANSITION_ERROR=$(sed -n '1p' "$tmpdir/prune.out")
@@ -351,15 +423,18 @@ fm_shared_backlog_prune_owner() {  # <effective-data-dir> <root> <owner> <state>
       if (match(s, /^- \*\*[^*]+\*\* - /)) { t = substr(s, 1, RLENGTH); sub(/^- \*\*/, "", t); sub(/\*\* - $/, "", t); return t }
       return ""
     }
-    BEGIN { FS = "\001"; while ((getline l < ids) > 0) gone[l] = 1; drop = 0 }
+    BEGIN { FS = "\001"; while ((getline l < ids) > 0) gone[l] = 1; drop = 0; held = 0 }
     {
+      if (drop && $0 == "") { held++; next }
+      if (drop && $0 ~ /^[ \t]/) { held = 0; next }
+      for (; held > 0; held--) print ""
       if ($0 ~ /^#/) { drop = 0; print; next }
       id = rowid($0)
       if (id != "") { drop = (id in gone); if (!drop) print; next }
-      if (drop && $0 ~ /^[ \t]/) next
-      if ($0 == "") { drop = 0 }
+      drop = 0
       print
     }
+    END { for (; held > 0; held--) print "" }
   ' "$file" > "$tmpdir/new.md" || { rm -rf "$tmpdir"; return 1; }
   if ! mv -f "$tmpdir/new.md" "$file"; then
     FM_BACKLOG_TRANSITION_ERROR="cannot rewrite $file after archiving"

@@ -161,6 +161,34 @@ test_foreign_writes_are_refused() {
   pass "a mate's write on a task it does not own is refused and main may change any task"
 }
 
+test_mate_sees_its_foreign_blockers_read_only() {
+  local primary mate out rc before cmd
+  primary=$(mk_primary blockview-main)
+  mate=$(mk_mate "$primary" blockview-mate bv1)
+  add_task "$primary" deep-blk "Deep blocker" || fail "main add failed"
+  tx "$primary" add near-blk "Near blocker" --kind ship --repo alpha --blocked-by deep-blk >/dev/null 2>&1 || fail "main blocked add failed"
+  add_task "$primary" unrelated "Unrelated main work" || fail "main add failed"
+  tx "$mate" add mate-dep "Mate dependent" --kind ship --repo alpha --blocked-by near-blk >/dev/null 2>&1 || fail "mate blocked add failed"
+  add_task "$mate" mate-free "Mate free work" || fail "mate add failed"
+  out=$(tx "$mate" ready 2>&1) || fail "the mate cannot list ready work: $out"
+  assert_contains "$out" mate-free "the mate's unblocked task is not ready"
+  assert_not_contains "$out" mate-dep "the mate's blocked task reads as ready"
+  out=$(tx "$mate" list 2>&1) || fail "the mate cannot list: $out"
+  assert_contains "$out" near-blk "the mate cannot see the task blocking its work"
+  assert_contains "$out" deep-blk "the mate cannot see the blocker's own blocker"
+  assert_not_contains "$out" unrelated "the mate sees main work that blocks nothing of its own"
+  tx "$mate" show near-blk >/dev/null 2>&1 || fail "the mate cannot show the task blocking its work"
+  before=$(cat "$primary/data/backlog.md")
+  for cmd in "start near-blk" "update near-blk --title Hijack" "done deep-blk"; do
+    rc=0
+    # shellcheck disable=SC2086
+    out=$(tx "$mate" $cmd 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "the mate ran '$cmd' on a blocker it does not own: $out"
+  done
+  assert_equals "$before" "$(cat "$primary/data/backlog.md")" "a refused write on a visible blocker changed the shared list"
+  pass "a mate sees the foreign tasks its work is blocked by, read-only, and blocked work is not ready"
+}
+
 test_minted_add_is_owned_under_its_real_id() {
   local primary mate out minted
   primary=$(mk_primary mint-main)
@@ -323,6 +351,25 @@ test_done_pruning_is_per_owner() {
   pass "done pruning counts each owner's tasks separately"
 }
 
+test_pruning_removes_a_multi_paragraph_body_whole() {
+  local primary mate body out
+  primary=$(mk_primary prune-body-main)
+  mate=$(mk_mate "$primary" prune-body-mate pb1)
+  finish_task "$primary" main-done "Main done" || fail "main task did not complete"
+  body="$TMP_ROOT/prune-body.txt"
+  printf 'first paragraph of old work\n\nsecond paragraph of old work\n' > "$body"
+  tx "$mate" add old-work "Old work" --kind ship --repo alpha --body-file "$body" >/dev/null 2>&1 || fail "mate add with a body failed"
+  tx "$mate" start old-work >/dev/null 2>&1 || fail "mate start failed"
+  tx "$mate" 'done' old-work >/dev/null 2>&1 || fail "mate done failed"
+  assert_grep "second paragraph of old work" "$primary/data/backlog.md" "the fixture body lost its second paragraph"
+  out=$(tx "$mate" prune --keep 0 2>&1) || fail "the mate's prune failed: $out"
+  assert_not_contains "$(ids_in "$primary/data/backlog.md")" old-work "the pruned task stayed in the list"
+  assert_not_contains "$(cat "$primary/data/backlog.md")" "paragraph of old work" "a paragraph of the pruned task stayed in the list"
+  assert_grep "second paragraph of old work" "$primary/data/done-archive.md" "the pruned body was not archived whole"
+  assert_contains "$(ids_in "$primary/data/backlog.md")" main-done "pruning the mate's task removed main's"
+  pass "pruning a task removes every paragraph of its body"
+}
+
 test_captain_hold_from_a_mate_is_one_record() {
   local primary mate out
   primary=$(mk_primary hold-main)
@@ -383,6 +430,40 @@ EOF
 }
 
 # ---- migration ------------------------------------------------------------
+
+test_handoff_to_a_shared_mate_moves_whole_connected_sets() {
+  local primary mate out rc
+  primary=$(mk_primary set-main)
+  mate=$(mk_mate "$primary" set-mate st1)
+  add_task "$primary" blk "Blocker" || fail "add failed"
+  tx "$primary" add dep "Dependent" --kind ship --repo alpha --blocked-by blk >/dev/null 2>&1 || fail "blocked add failed"
+  finish_task "$primary" old "Finished blocker" || fail "finish failed"
+  tx "$primary" add after-old "After old" --kind ship --repo alpha --blocked-by old >/dev/null 2>&1 || fail "blocked add failed"
+  cat > "$primary/state/st1.meta" <<EOF
+window=firstmate:fm-st1
+kind=secondmate
+harness=claude
+backend=tmux
+home=$mate
+worktree=$mate
+EOF
+  for key in dep blk; do
+    rc=0
+    out=$(FM_HOME="$primary" FM_ROOT_OVERRIDE="$ROOT" FM_FAKE_TMUX_WINDOW='firstmate:fm-st1' \
+      "$ROOT/bin/fm-backlog-handoff.sh" st1 "$key" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "handing off $key without the rest of its connected set succeeded: $out"
+    assert_contains "$out" "also hand off" "the refusal does not name the rest of the set: $out"
+    assert_equals "" "$(owner_line "$primary" blk)$(owner_line "$primary" dep)" "a refused handoff of $key changed an owner"
+  done
+  out=$(FM_HOME="$primary" FM_ROOT_OVERRIDE="$ROOT" FM_FAKE_TMUX_WINDOW='firstmate:fm-st1' \
+    "$ROOT/bin/fm-backlog-handoff.sh" st1 blk dep 2>&1) || fail "handing off the whole set failed: $out"
+  assert_equals "st1" "$(owner_line "$primary" blk)" "the blocker of the set was not handed off"
+  assert_equals "st1" "$(owner_line "$primary" dep)" "the dependent of the set was not handed off"
+  out=$(FM_HOME="$primary" FM_ROOT_OVERRIDE="$ROOT" FM_FAKE_TMUX_WINDOW='firstmate:fm-st1' \
+    "$ROOT/bin/fm-backlog-handoff.sh" st1 after-old 2>&1) || fail "a task blocked only by Done work could not be handed off: $out"
+  assert_equals "st1" "$(owner_line "$primary" after-old)" "the task blocked only by Done work was not handed off"
+  pass "a handoff to a shared mate takes a whole connected set or changes nothing"
+}
 
 merge_run() {  # <primary> [args]
   local primary=$1
@@ -704,15 +785,18 @@ fm_test_run \
   test_remote_legacy_and_broken_records \
   test_owner_is_recorded_and_filters_reads \
   test_foreign_writes_are_refused \
+  test_mate_sees_its_foreign_blockers_read_only \
   test_minted_add_is_owned_under_its_real_id \
   test_every_moved_id_is_checked_and_whole_list_verbs_are_refused \
   test_untrusted_parent_or_backend_refuses_every_backlog_path \
   test_concurrent_writers_lose_nothing \
   test_stale_lock_is_recovered \
   test_done_pruning_is_per_owner \
+  test_pruning_removes_a_multi_paragraph_body_whole \
   test_captain_hold_from_a_mate_is_one_record \
   test_session_start_reads_the_filtered_list \
   test_handoff_to_a_shared_mate_changes_the_owner \
+  test_handoff_to_a_shared_mate_moves_whole_connected_sets \
   test_merge_dry_run_reports_and_changes_nothing \
   test_merge_apply_keeps_every_task \
   test_merge_apply_is_idempotent \

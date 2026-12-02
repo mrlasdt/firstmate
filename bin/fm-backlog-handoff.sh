@@ -1112,8 +1112,9 @@ fi
 # cleanup is a scaffold we just created. tasks-axi writes both its success and
 # error output to stdout, so capture it and surface it only on failure.
 if [ "$SHARED_MATE" = 1 ]; then
-  # One locked pass: re-check every key is still unowned, then record the owner
-  # for all of them, or for none.
+  # One locked pass: re-check every key is still unowned and carries its whole
+  # connected set, as tasks-axi mv requires, then record the owner for all of
+  # them, or for none.
   MV_OUT=$(
     fm_shared_backlog_lock_acquire "$DATA" || { printf '%s\n' "${FM_BACKLOG_TRANSITION_ERROR:-the shared backlog is locked}"; exit 1; }
     for key in "${TO_MOVE[@]}"; do
@@ -1123,6 +1124,16 @@ if [ "$SHARED_MATE" = 1 ]; then
         exit 1
       fi
     done
+    if ! strays=$(fm_shared_backlog_handoff_strays "$DATA" "$ID" "${TO_MOVE[@]}"); then
+      printf 'cannot read the blocked-by links of the shared backlog\n'
+      fm_shared_backlog_lock_release
+      exit 1
+    fi
+    if [ -n "$strays" ]; then
+      printf 'Cannot hand off %s alone: its connected set (blockers and dependents) must move together; also hand off: %s\n' "${TO_MOVE[*]}" "$(printf '%s\n' "$strays" | paste -sd' ' -)"
+      fm_shared_backlog_lock_release
+      exit 1
+    fi
     done_keys=()
     for key in "${TO_MOVE[@]}"; do
       if ! fm_shared_backlog_owner_set "$DATA" "$key" "$ID"; then

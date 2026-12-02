@@ -527,12 +527,14 @@ A local-route secondmate whose primary uses a backlog backend other than markdow
 Each task has an owner, either main or a secondmate id, kept in the sidecar `data/backlog-owners.tsv` beside the shared list (`<id>`, a tab, `<owner>`; a task with no line is owned by main).
 `bin/fm-tasks-axi.sh add` records the home that adds the task as owner of the row it created, under that row's real id, so a minted id (`add "<title>" --mint`) is owned too.
 In a secondmate home every read through `bin/fm-tasks-axi.sh`, the session-start digest, the fleet snapshot, and the inbox status shows only that owner's tasks, and every write on another owner's task is refused; `mv` checks every id it names.
+Those reads also show, read-only, every task of another owner that one of the secondmate's tasks is blocked by, directly or through other blockers, so blocked work never reads as ready.
 The primary home sees every task and may change any of them, which is why a decision held in a secondmate home and answered in main is one record.
 `render`, `--file`, and whole-list verbs such as `public-followup` are refused in a secondmate home because they would bypass the filter.
 
 Every write takes one lock, `data/.backlog.lock` beside the shared list, so concurrent writers from different homes serialize; a lock left by a dead process is recovered, and the wait is bounded by `FM_SHARED_BACKLOG_LOCK_WAIT` (default 120 seconds).
 The `done_keep` window prunes per owner, so one home's completions never archive another's recent Done entries.
 Handing a queued task to a local-route secondmate with `bin/fm-backlog-handoff.sh` changes its owner in the sidecar instead of moving a row.
+As with `tasks-axi mv`, the handoff must name the task's whole open connected set (its blockers and dependents, followed through blocked-by links), or it refuses, names the missing tasks, and changes no owner.
 
 To fold the per-home lists into the shared one, update every secondmate first so each resolves to the shared list, then run [`bin/fm-backlog-merge.sh`](../bin/fm-backlog-merge.sh) from the primary home.
 It defaults to `--dry-run`, which prints every task it would move, every id it would map onto an existing record, every same-id conflict it leaves alone, and every near-duplicate (same title or a similar id) it keeps and only reports, and it writes nothing.
