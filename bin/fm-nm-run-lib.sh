@@ -58,7 +58,7 @@ fm_nm_home_resolver_home() {  # <worktree>
   cfg=${FM_CONFIG_OVERRIDE:-${FM_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/config}/nm-home-resolver
   [ -f "$cfg" ] || return 0
   IFS= read -r cmd < "$cfg" || [ -n "$cmd" ] || return 0
-  cmd=$(fm_nm_trim "$cmd")
+  fm_nm_trim "$cmd" cmd
   case "$cmd" in /*) ;; *) return 0 ;; esac
   [ -f "$cmd" ] && [ -x "$cmd" ] || return 0
   out=$(fm_nm_bounded "$wt" 5 "$cmd" "$wt" 2>/dev/null </dev/null) || return 0
@@ -111,20 +111,23 @@ fm_nm_run() {  # <dir> <timeout_secs> <args...>
   fm_nm_run_checked "$@" || true
 }
 
-fm_nm_trim() {
-  local s=${1:-}
-  s="${s#"${s%%[![:space:]]*}"}"
-  s="${s%"${s##*[![:space:]]}"}"
-  printf '%s' "$s"
+# The scalar helpers below print their result, or, given an out-var name, set
+# it without a subshell. The out-var form exists for hot readers: every
+# `$(...)` is a fork, and one crew-state read calls these dozens of times.
+fm_nm_trim() {  # <string> [<out-var>]
+  local __fm_nm_t=${1:-}
+  __fm_nm_t="${__fm_nm_t#"${__fm_nm_t%%[![:space:]]*}"}"
+  __fm_nm_t="${__fm_nm_t%"${__fm_nm_t##*[![:space:]]}"}"
+  if [ "$#" -gt 1 ]; then printf -v "$2" '%s' "$__fm_nm_t"; else printf '%s' "$__fm_nm_t"; fi
 }
 
-fm_nm_strip_quotes() {
-  local s
-  s=$(fm_nm_trim "${1:-}")
-  case "$s" in
-    \"*\") s=${s#\"}; s=${s%\"} ;;
+fm_nm_strip_quotes() {  # <string> [<out-var>]
+  local __fm_nm_q
+  fm_nm_trim "${1:-}" __fm_nm_q
+  case "$__fm_nm_q" in
+    \"*\") __fm_nm_q=${__fm_nm_q#\"}; __fm_nm_q=${__fm_nm_q%\"} ;;
   esac
-  fm_nm_trim "$s"
+  if [ "$#" -gt 1 ]; then fm_nm_trim "$__fm_nm_q" "$2"; else fm_nm_trim "$__fm_nm_q"; fi
 }
 
 # Path of no-mistakes' local state database as the CLI would see it from
@@ -143,9 +146,34 @@ fm_nm_state_db() {  # <worktree>
   printf '%s/state.sqlite\n' "$root"
 }
 
-# Scalar value of a TOON key in captured `axi status` output $1.
-fm_nm_field() {  # <toon-output> <key>
-  printf '%s\n' "$1" | sed -n "s/^[[:space:]]*$2:[[:space:]]*\(.*\)/\1/p" | head -1
+# Scalar value of a TOON key in captured `axi status` output $1: the rest of
+# the first line that reads `<key>:` after any indentation, with leading
+# whitespace dropped. Prints it with a newline, or nothing when absent; given
+# an out-var, sets it (empty when absent) instead.
+fm_nm_field() {  # <toon-output> <key> [<out-var>]
+  local __fm_nm_line __fm_nm_val='' __fm_nm_found='' __fm_nm_glob=1 IFS=$'\n'
+  local -a __fm_nm_lines
+  case $- in *f*) __fm_nm_glob= ;; esac
+  set -f
+  # shellcheck disable=SC2206 # Splitting on newlines, with globbing off, is the point.
+  __fm_nm_lines=($1)
+  [ -z "$__fm_nm_glob" ] || set +f
+  for __fm_nm_line in ${__fm_nm_lines[@]+"${__fm_nm_lines[@]}"}; do
+    __fm_nm_line=${__fm_nm_line#"${__fm_nm_line%%[![:space:]]*}"}
+    case "$__fm_nm_line" in
+      "$2:"*)
+        __fm_nm_val=${__fm_nm_line#"$2:"}
+        __fm_nm_val=${__fm_nm_val#"${__fm_nm_val%%[![:space:]]*}"}
+        __fm_nm_found=1
+        break
+        ;;
+    esac
+  done
+  if [ "$#" -gt 2 ]; then
+    printf -v "$3" '%s' "$__fm_nm_val"
+  elif [ -n "$__fm_nm_found" ]; then
+    printf '%s\n' "$__fm_nm_val"
+  fi
 }
 
 # Full commit sha for sha-ish $2 as seen from worktree $1's own object store;
@@ -439,8 +467,10 @@ fm_nm_branch_sync_nested() {  # <toon-output> <sub-block> <key>
 # terminal outcome and no terminal status.
 fm_nm_run_is_active() {  # <toon-output>
   local status outcome
-  status=$(fm_nm_strip_quotes "$(fm_nm_field "$1" status)")
-  outcome=$(fm_nm_strip_quotes "$(fm_nm_field "$1" outcome)")
+  fm_nm_field "$1" status status
+  fm_nm_strip_quotes "$status" status
+  fm_nm_field "$1" outcome outcome
+  fm_nm_strip_quotes "$outcome" outcome
   [ -z "$outcome" ] || return 1
   case "$status" in completed|failed|cancelled) return 1 ;; esac
 }
@@ -502,9 +532,12 @@ fm_nm_run_is_parked() {  # <toon-output>
 # Dropping them would report a fix round or a ci wait as idle, which is the
 # misreport this predicate exists to prevent.
 fm_nm_run_is_executing() {  # <toon-output>
+  local status
   fm_nm_run_is_active "$1" || return 1
   fm_nm_run_is_parked "$1" && return 1
-  case "$(fm_nm_strip_quotes "$(fm_nm_field "$1" status)")" in
+  fm_nm_field "$1" status status
+  fm_nm_strip_quotes "$status" status
+  case "$status" in
     pending|running|fixing|ci) return 0 ;;
   esac
   return 1
@@ -582,7 +615,7 @@ fm_nm_runs_status_for_worktree() {  # <worktree> <branch> <runs-list-output> [ex
   local_full=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || return 0
   [ -n "$list" ] || return 0
   while IFS= read -r row; do
-    row=$(fm_nm_trim "$row")
+    fm_nm_trim "$row" row
     [ -n "$row" ] || continue
     IFS=$' \t' read -r st br sha day clock pr extra <<< "$row"
     fm_nm_runs_row_valid "$st" "$br" "$sha" "$day" "$clock" "$pr" "$extra" || break
@@ -704,7 +737,7 @@ fm_nm_runs_newest_for_branch() {  # <branch> <runs-list-output>
   local branch=$1 list=$2 row st br sha day clock pr extra
   [ -n "$list" ] || return 0
   while IFS= read -r row; do
-    row=$(fm_nm_trim "$row")
+    fm_nm_trim "$row" row
     [ -n "$row" ] || continue
     IFS=$' \t' read -r st br sha day clock pr extra <<< "$row"
     fm_nm_runs_row_valid "$st" "$br" "$sha" "$day" "$clock" "$pr" "$extra" || break

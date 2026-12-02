@@ -1,0 +1,2208 @@
+{
+  "backlog": {
+    "path": "<HOME>/data/backlog.md",
+    "present": true,
+    "records": [
+      {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "worker",
+        "done": null,
+        "hold_age_days": 0,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "ship-task",
+        "kind": "ship",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 1,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] ship-task - Ship the thing (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": true,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "structured": true,
+        "title": "Ship the thing",
+        "unresolved_blocker_ids": []
+      },
+      {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "worker",
+        "done": null,
+        "hold_age_days": 0,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "scout-x",
+        "kind": "scout",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 2,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] scout-x - Investigate the thing data/scout-x/report.md (repo: firstmate) (kind: scout) (since 2026-07-11)",
+        "repo": "firstmate",
+        "report_path": "data/scout-x/report.md",
+        "reported": null,
+        "requires_child_metadata": true,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "structured": true,
+        "title": "Investigate the thing",
+        "unresolved_blocker_ids": []
+      },
+      {
+        "blocked_by": "ship-task",
+        "blocked_by_ids": [
+          "ship-task"
+        ],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "queued",
+        "done": null,
+        "hold_age_days": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "live-gate",
+        "kind": "ship",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 3,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] live-gate - Real queued work blocked-by: ship-task (repo: firstmate) (kind: ship)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": false,
+        "since": null,
+        "state": "queued",
+        "structured": true,
+        "title": "Real queued work",
+        "unresolved_blocker_ids": [
+          "ship-task"
+        ]
+      },
+      {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": "NOT REQUIRED - superseded 2026-07-11; kept as reference only.",
+        "body_lines": [
+          "NOT REQUIRED - superseded 2026-07-11; kept as reference only."
+        ],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "queued",
+        "done": null,
+        "hold_age_days": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "dead-gate",
+        "kind": "scout",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 4,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] dead-gate - Old conditional work (repo: firstmate) (kind: scout)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": false,
+        "since": null,
+        "state": "queued",
+        "structured": true,
+        "title": "Old conditional work",
+        "unresolved_blocker_ids": []
+      },
+      {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": true,
+        "completion": {
+          "date": "2026-07-10",
+          "verb": "merged"
+        },
+        "current_role": "done",
+        "done": null,
+        "hold_age_days": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "done-a",
+        "kind": "ship",
+        "links": [
+          "https://github.com/kunchenguid/firstmate/pull/7"
+        ],
+        "local_note": null,
+        "merged": "2026-07-10",
+        "order": 5,
+        "pr_url": "https://github.com/kunchenguid/firstmate/pull/7",
+        "priority": null,
+        "raw": "- [x] done-a - Landed thing https://github.com/kunchenguid/firstmate/pull/7 (repo: firstmate) (kind: ship) (merged 2026-07-10)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": false,
+        "since": null,
+        "state": "done",
+        "structured": true,
+        "title": "Landed thing",
+        "unresolved_blocker_ids": []
+      }
+    ]
+  },
+  "contributions": {
+    "captain": [],
+    "captain_omitted": 0,
+    "checked": 0,
+    "complete": false,
+    "counts": {
+      "captain": 0,
+      "fleet": 2,
+      "maintainer": 0,
+      "nobody": 0
+    },
+    "known": 2,
+    "missing_verdicts": 0,
+    "proven_clear": false,
+    "stale_verdicts": 0,
+    "unmeasured": 0,
+    "unreadable_records": 0,
+    "valid_until": 900
+  },
+  "fm_home": "<HOME>",
+  "generated": "2026-07-11T18:00:00Z",
+  "main_inventory": {
+    "orphan_in_flight": [],
+    "reason": null,
+    "unstructured_current_count": 0,
+    "valid": true
+  },
+  "roots": {
+    "config": "<HOME>/config",
+    "data": "<HOME>/data",
+    "fm_root": "<TMP>/fixture-root",
+    "projects": "<HOME>/projects",
+    "state": "<HOME>/state"
+  },
+  "schema": "fm-fleet-snapshot.v1",
+  "scout_reports": [
+    {
+      "id": "scout-x",
+      "kind": "scout",
+      "path": "<HOME>/data/scout-x/report.md"
+    }
+  ],
+  "secondmate_current": {
+    "records": [
+      {
+        "active_children": [],
+        "contradiction": true,
+        "contributions": {
+          "captain": [],
+          "captain_omitted": 0,
+          "checked": 0,
+          "complete": true,
+          "counts": {
+            "captain": 0,
+            "fleet": 0,
+            "maintainer": 0,
+            "nobody": 0
+          },
+          "known": 0,
+          "missing_verdicts": 0,
+          "proven_clear": true,
+          "stale_verdicts": 0,
+          "unmeasured": 0,
+          "unreadable_records": 0,
+          "valid_until": 900
+        },
+        "counts": {
+          "active_children": 0,
+          "decisions_open": 0,
+          "endpoints": 0,
+          "holds": 1,
+          "landed": 7,
+          "queued": 1
+        },
+        "current": {
+          "reason": null,
+          "state": "externally_held"
+        },
+        "decisions_open": [],
+        "endpoints": [],
+        "freshness": {
+          "age_seconds": 0,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "status": "fresh"
+        },
+        "holds": [
+          {
+            "blocked_by": "external-legal",
+            "blocked_by_ids": [
+              "external-legal"
+            ],
+            "id": "legal-release",
+            "reason": "external legal dependency",
+            "source": "backlog",
+            "title": "Release approval",
+            "unresolved_blocker_ids": [
+              "external-legal"
+            ]
+          }
+        ],
+        "home": "<ALPHA>",
+        "host": null,
+        "id": "domain-alpha",
+        "invalidity": {
+          "ids": [],
+          "kind": null
+        },
+        "landed": [
+          {
+            "completion": {
+              "date": "2026-07-07",
+              "verb": "done"
+            },
+            "hold_kind": null,
+            "id": "phase7",
+            "kind": "ship",
+            "local_note": null,
+            "pr_url": null,
+            "report_path": null,
+            "title": "Sample rollout Phase 7"
+          },
+          {
+            "completion": {
+              "date": "2026-07-06",
+              "verb": "done"
+            },
+            "hold_kind": null,
+            "id": "phase6",
+            "kind": "ship",
+            "local_note": null,
+            "pr_url": null,
+            "report_path": null,
+            "title": "Sample rollout Phase 6"
+          },
+          {
+            "completion": {
+              "date": "2026-07-05",
+              "verb": "done"
+            },
+            "hold_kind": null,
+            "id": "phase5",
+            "kind": "ship",
+            "local_note": null,
+            "pr_url": null,
+            "report_path": null,
+            "title": "Sample rollout Phase 5"
+          },
+          {
+            "completion": {
+              "date": "2026-07-04",
+              "verb": "done"
+            },
+            "hold_kind": null,
+            "id": "phase4",
+            "kind": "ship",
+            "local_note": null,
+            "pr_url": null,
+            "report_path": null,
+            "title": "Sample rollout Phase 4"
+          },
+          {
+            "completion": {
+              "date": "2026-07-03",
+              "verb": "done"
+            },
+            "hold_kind": null,
+            "id": "phase3",
+            "kind": "ship",
+            "local_note": null,
+            "pr_url": null,
+            "report_path": null,
+            "title": "Sample rollout Phase 3"
+          },
+          {
+            "completion": {
+              "date": "2026-07-02",
+              "verb": "done"
+            },
+            "hold_kind": null,
+            "id": "phase2",
+            "kind": "ship",
+            "local_note": null,
+            "pr_url": null,
+            "report_path": null,
+            "title": "Sample rollout Phase 2"
+          },
+          {
+            "completion": {
+              "date": "2026-07-01",
+              "verb": "done"
+            },
+            "hold_kind": null,
+            "id": "phase1",
+            "kind": "ship",
+            "local_note": null,
+            "pr_url": null,
+            "report_path": null,
+            "title": "Sample rollout Phase 1"
+          }
+        ],
+        "omitted": [],
+        "parent_event": {
+          "activity_scan": {
+            "available": true,
+            "input_truncated": false,
+            "lines_in_window": 1,
+            "reasons": [],
+            "records": [
+              {
+                "key": "phase7",
+                "summary": "Phase 7 started",
+                "verb": "working"
+              }
+            ],
+            "records_in_window": 1,
+            "retained_truncated": false
+          },
+          "age_seconds": null,
+          "note": "Phase 7 started",
+          "open_activities": [
+            {
+              "key": "phase7",
+              "summary": "Phase 7 started",
+              "verb": "working"
+            }
+          ],
+          "open_decisions": [],
+          "raw": "working [key=phase7]: Phase 7 started",
+          "reconciliation": {
+            "activities": [
+              {
+                "compared_to": "active_children",
+                "key": "phase7",
+                "matched": null,
+                "summary": "Phase 7 started",
+                "verb": "working",
+                "verdict": "contradicts"
+              }
+            ],
+            "contradiction": true,
+            "decisions": [],
+            "inconclusive": false,
+            "provenance": "parent-status-keyed-fold",
+            "trust": "untrusted-supplement"
+          }
+        },
+        "provenance": {
+          "parent_event_role": "historical-only",
+          "selected": "structured-home",
+          "structured_home": "<ALPHA>",
+          "summary_source": "local-ledger",
+          "summary_valid": true,
+          "trust": "complete"
+        },
+        "queued": [
+          {
+            "blocked_by": "external-legal",
+            "blocked_by_ids": [
+              "external-legal"
+            ],
+            "blocked_reason": "external legal dependency",
+            "captain_actionable": false,
+            "hold_age_days": null,
+            "hold_bucket": null,
+            "hold_kind": null,
+            "hold_reason": null,
+            "hold_until": null,
+            "id": "legal-release",
+            "kind": "ship",
+            "question": null,
+            "repo": "sample",
+            "since": null,
+            "title": "Release approval",
+            "unresolved_blocker_ids": [
+              "external-legal"
+            ]
+          }
+        ],
+        "reconcile_inventory": {
+          "ids": [],
+          "kind": null
+        },
+        "registered": true,
+        "remote": false,
+        "spawn_gen": null,
+        "terminal_evidence": {
+          "bytes": 42,
+          "captured": true,
+          "contradiction": true,
+          "event_note_seen": true,
+          "freshness": "fresh",
+          "lines": 2,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "provenance": "parent-direct-report-terminal",
+          "reason": null,
+          "trust": "untrusted-supplement"
+        }
+      },
+      {
+        "active_children": [],
+        "contradiction": true,
+        "contributions": {
+          "captain": [],
+          "captain_omitted": 0,
+          "checked": 0,
+          "complete": false,
+          "counts": {
+            "captain": 0,
+            "fleet": 1,
+            "maintainer": 0,
+            "nobody": 0
+          },
+          "known": 1,
+          "missing_verdicts": 0,
+          "proven_clear": false,
+          "stale_verdicts": 0,
+          "unmeasured": 0,
+          "unreadable_records": 0,
+          "valid_until": 900
+        },
+        "counts": {
+          "active_children": 0,
+          "decisions_open": 2,
+          "endpoints": 1,
+          "holds": 1,
+          "landed": 1,
+          "queued": 1
+        },
+        "current": {
+          "reason": "structured home state invalid: child current state unavailable: mate",
+          "state": "unknown"
+        },
+        "decisions_open": [
+          {
+            "hold_age_days": null,
+            "hold_bucket": "live",
+            "hold_until": null,
+            "id": "mate-decision-race",
+            "key": "mate-decision-race",
+            "question": "Choose subscription order: captain choice pending",
+            "reason": "captain choice pending",
+            "source": "backlog",
+            "summary": "Choose subscription order",
+            "verb": "captain-hold"
+          },
+          {
+            "id": "mate",
+            "key": "race",
+            "reason": null,
+            "source": "status",
+            "summary": "pick subscribe order",
+            "verb": "needs-decision"
+          }
+        ],
+        "endpoints": [
+          {
+            "endpoint": {
+              "agent_alive": "not_checked",
+              "exists": false,
+              "freshness": "fresh",
+              "observed_at": "2026-07-11T18:00:00Z",
+              "status": "absent",
+              "target": "firstmate:fm-mate"
+            },
+            "id": "mate",
+            "source": "none",
+            "state": "unknown"
+          }
+        ],
+        "freshness": {
+          "age_seconds": 0,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "status": "fresh"
+        },
+        "holds": [
+          {
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "id": "mate-decision-race",
+            "reason": "captain choice pending",
+            "source": "backlog",
+            "title": "Choose subscription order",
+            "unresolved_blocker_ids": []
+          }
+        ],
+        "home": "<MATE>",
+        "host": null,
+        "id": "mate",
+        "invalidity": {
+          "ids": [
+            "mate"
+          ],
+          "kind": "child_current_unavailable"
+        },
+        "landed": [
+          {
+            "completion": {
+              "date": "2026-07-11",
+              "verb": "merged"
+            },
+            "hold_kind": null,
+            "id": "mate-landed",
+            "kind": "ship",
+            "local_note": null,
+            "pr_url": "https://github.com/kunchenguid/firstmate/pull/50",
+            "report_path": null,
+            "title": "Secondmate-managed fix"
+          }
+        ],
+        "omitted": [],
+        "parent_event": {
+          "activity_scan": {
+            "available": true,
+            "input_truncated": false,
+            "lines_in_window": 8,
+            "reasons": [],
+            "records": [
+              {
+                "key": "sub-a",
+                "summary": "started the subscription audit",
+                "verb": "working"
+              },
+              {
+                "key": "sub-c",
+                "summary": "resolved the registry token",
+                "verb": "working"
+              }
+            ],
+            "records_in_window": 2,
+            "retained_truncated": false
+          },
+          "age_seconds": 2300,
+          "note": "unrelated audit chunk finished",
+          "open_activities": [
+            {
+              "key": "sub-a",
+              "summary": "started the subscription audit",
+              "verb": "working"
+            },
+            {
+              "key": "sub-c",
+              "summary": "resolved the registry token",
+              "verb": "working"
+            }
+          ],
+          "open_decisions": [
+            {
+              "key": "race",
+              "summary": "pick subscribe order",
+              "verb": "needs-decision"
+            },
+            {
+              "key": "sub-c",
+              "summary": "waiting on the registry token",
+              "verb": "blocked"
+            },
+            {
+              "key": "sub-b",
+              "summary": "still need the retry budget",
+              "verb": "needs-decision"
+            }
+          ],
+          "raw": "done [at=1783790500]: unrelated audit chunk finished",
+          "reconciliation": {
+            "activities": [
+              {
+                "compared_to": "active_children",
+                "key": "sub-a",
+                "matched": null,
+                "summary": "started the subscription audit",
+                "verb": "working",
+                "verdict": "contradicts"
+              },
+              {
+                "compared_to": "active_children",
+                "key": "sub-c",
+                "matched": null,
+                "summary": "resolved the registry token",
+                "verb": "working",
+                "verdict": "contradicts"
+              }
+            ],
+            "contradiction": true,
+            "decisions": [
+              {
+                "compared_to": "decisions_open",
+                "key": "race",
+                "matched": {
+                  "id": "mate",
+                  "key": "race",
+                  "surface": "decisions_open",
+                  "verb": "needs-decision"
+                },
+                "summary": "pick subscribe order",
+                "verb": "needs-decision",
+                "verdict": "corroborates"
+              },
+              {
+                "compared_to": "decisions_open_or_holds",
+                "key": "sub-c",
+                "matched": null,
+                "summary": "waiting on the registry token",
+                "verb": "blocked",
+                "verdict": "contradicts"
+              },
+              {
+                "compared_to": "decisions_open",
+                "key": "sub-b",
+                "matched": null,
+                "summary": "still need the retry budget",
+                "verb": "needs-decision",
+                "verdict": "contradicts"
+              }
+            ],
+            "inconclusive": false,
+            "provenance": "parent-status-keyed-fold",
+            "trust": "untrusted-supplement"
+          }
+        },
+        "provenance": {
+          "parent_event_role": "historical-only",
+          "selected": "structured-home",
+          "structured_home": "<MATE>",
+          "summary_source": "local-ledger",
+          "summary_valid": false,
+          "trust": "partial-structured"
+        },
+        "queued": [
+          {
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "blocked_reason": null,
+            "captain_actionable": true,
+            "hold_age_days": null,
+            "hold_bucket": "live",
+            "hold_kind": "captain",
+            "hold_reason": "captain choice pending",
+            "hold_until": null,
+            "id": "mate-decision-race",
+            "kind": "captain",
+            "question": "Choose subscription order: captain choice pending",
+            "repo": "firstmate",
+            "since": null,
+            "title": "Choose subscription order",
+            "unresolved_blocker_ids": []
+          }
+        ],
+        "reconcile_inventory": {
+          "ids": [
+            "mate"
+          ],
+          "kind": "child_current_unavailable"
+        },
+        "registered": true,
+        "remote": false,
+        "spawn_gen": null,
+        "terminal_evidence": {
+          "bytes": 0,
+          "captured": false,
+          "contradiction": false,
+          "event_note_seen": false,
+          "freshness": "not-collected",
+          "lines": 0,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "provenance": "parent-direct-report-terminal",
+          "reason": "no useful contradiction check",
+          "trust": "untrusted-supplement"
+        }
+      }
+    ],
+    "registry": {
+      "available": true,
+      "complete": true,
+      "freshness": {
+        "observed_at": "2026-07-11T18:00:00Z",
+        "status": "fresh"
+      },
+      "input_truncated": false,
+      "lines_in_window": 2,
+      "path": "<HOME>/data/secondmates.md",
+      "present": true,
+      "provenance": "registered-table",
+      "reason": null,
+      "reasons": [],
+      "records": [
+        {
+          "home": "<ALPHA>",
+          "host": null,
+          "id": "domain-alpha",
+          "registered": true,
+          "registry_error": null,
+          "remote": false,
+          "root": null
+        },
+        {
+          "home": "<MATE>",
+          "host": null,
+          "id": "mate",
+          "registered": true,
+          "registry_error": null,
+          "remote": false,
+          "root": null
+        }
+      ],
+      "records_in_window": 2,
+      "records_truncated": false
+    },
+    "shown": 2,
+    "total": 2,
+    "total_registered": 2,
+    "truncated": 0
+  },
+  "secondmate_guidance": {
+    "note": "For kind=secondmate, bearings selects validated structured state from that registered home; parent events and bounded terminal evidence are fallback-only supplements and never current-state authority."
+  },
+  "secondmate_landed": {
+    "partial": [
+      "<MATE>"
+    ],
+    "records": [
+      {
+        "completion": {
+          "date": "2026-07-11",
+          "verb": "merged"
+        },
+        "hold_kind": null,
+        "home": "<MATE>",
+        "home_id": "mate",
+        "id": "mate-landed",
+        "kind": "ship",
+        "local_note": null,
+        "pr_url": "https://github.com/kunchenguid/firstmate/pull/50",
+        "report_path": null,
+        "title": "Secondmate-managed fix"
+      },
+      {
+        "completion": {
+          "date": "2026-07-07",
+          "verb": "done"
+        },
+        "hold_kind": null,
+        "home": "<ALPHA>",
+        "home_id": "domain-alpha",
+        "id": "phase7",
+        "kind": "ship",
+        "local_note": null,
+        "pr_url": null,
+        "report_path": null,
+        "title": "Sample rollout Phase 7"
+      },
+      {
+        "completion": {
+          "date": "2026-07-06",
+          "verb": "done"
+        },
+        "hold_kind": null,
+        "home": "<ALPHA>",
+        "home_id": "domain-alpha",
+        "id": "phase6",
+        "kind": "ship",
+        "local_note": null,
+        "pr_url": null,
+        "report_path": null,
+        "title": "Sample rollout Phase 6"
+      },
+      {
+        "completion": {
+          "date": "2026-07-05",
+          "verb": "done"
+        },
+        "hold_kind": null,
+        "home": "<ALPHA>",
+        "home_id": "domain-alpha",
+        "id": "phase5",
+        "kind": "ship",
+        "local_note": null,
+        "pr_url": null,
+        "report_path": null,
+        "title": "Sample rollout Phase 5"
+      },
+      {
+        "completion": {
+          "date": "2026-07-04",
+          "verb": "done"
+        },
+        "hold_kind": null,
+        "home": "<ALPHA>",
+        "home_id": "domain-alpha",
+        "id": "phase4",
+        "kind": "ship",
+        "local_note": null,
+        "pr_url": null,
+        "report_path": null,
+        "title": "Sample rollout Phase 4"
+      },
+      {
+        "completion": {
+          "date": "2026-07-03",
+          "verb": "done"
+        },
+        "hold_kind": null,
+        "home": "<ALPHA>",
+        "home_id": "domain-alpha",
+        "id": "phase3",
+        "kind": "ship",
+        "local_note": null,
+        "pr_url": null,
+        "report_path": null,
+        "title": "Sample rollout Phase 3"
+      },
+      {
+        "completion": {
+          "date": "2026-07-02",
+          "verb": "done"
+        },
+        "hold_kind": null,
+        "home": "<ALPHA>",
+        "home_id": "domain-alpha",
+        "id": "phase2",
+        "kind": "ship",
+        "local_note": null,
+        "pr_url": null,
+        "report_path": null,
+        "title": "Sample rollout Phase 2"
+      },
+      {
+        "completion": {
+          "date": "2026-07-01",
+          "verb": "done"
+        },
+        "hold_kind": null,
+        "home": "<ALPHA>",
+        "home_id": "domain-alpha",
+        "id": "phase1",
+        "kind": "ship",
+        "local_note": null,
+        "pr_url": null,
+        "report_path": null,
+        "title": "Sample rollout Phase 1"
+      }
+    ],
+    "truncated": [],
+    "unreadable": []
+  },
+  "tasks": [
+    {
+      "actions": {
+        "return_channel_note": "Secondmate answers come back through status/doc paths after a marked fm-send request.",
+        "send": "bin/fm-send.sh fm-domain-alpha '<request>'",
+        "watch": "read status/doc return channel; do not routinely fm-peek a secondmate for answers"
+      },
+      "backend": "tmux",
+      "backlog": null,
+      "branch": null,
+      "current_state": {
+        "detail": "Phase 7 started",
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "raw": "state: working · source: status-log · Phase 7 started",
+        "source": "status-log",
+        "state": "working"
+      },
+      "endpoint": {
+        "agent_alive": "unknown",
+        "exists": true,
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "status": "unknown",
+        "target": "firstmate:fm-domain-alpha"
+      },
+      "harness": "echo",
+      "hints": {
+        "blocked_event": false,
+        "last_event_text": "working [key=phase7]: Phase 7 started",
+        "open_decisions": [],
+        "pending_decision": false,
+        "scout_report_present": false
+      },
+      "id": "domain-alpha",
+      "kind": "secondmate",
+      "mode": "secondmate",
+      "paths": {
+        "home": {
+          "path": "<ALPHA>",
+          "present": true
+        },
+        "meta": {
+          "path": "<HOME>/state/domain-alpha.meta",
+          "present": true
+        },
+        "report": {
+          "path": "<HOME>/data/domain-alpha/report.md",
+          "present": false
+        },
+        "status_log": {
+          "kind": "event_history",
+          "last_event": {
+            "age_seconds": null,
+            "note": "Phase 7 started",
+            "raw": "working [key=phase7]: Phase 7 started",
+            "state": "working"
+          },
+          "path": "<HOME>/state/domain-alpha.status",
+          "present": true
+        },
+        "worktree": {
+          "path": "<ALPHA>",
+          "present": true
+        }
+      },
+      "pr": {
+        "head": null,
+        "source": "absent",
+        "url": null
+      },
+      "project": "<ALPHA>",
+      "remote": null,
+      "secondmate_projects": [
+        "sample"
+      ],
+      "spawn_gen": null,
+      "yolo": "off"
+    },
+    {
+      "actions": {
+        "return_channel_note": null,
+        "steer": "bin/fm-send.sh fm-external-wait '<instruction>'",
+        "watch": "bin/fm-peek.sh fm-external-wait"
+      },
+      "backend": "tmux",
+      "backlog": null,
+      "branch": null,
+      "current_state": {
+        "detail": "declared external-wait for upstream release",
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "raw": "state: paused · source: status-log · declared external-wait for upstream release",
+        "source": "status-log",
+        "state": "paused"
+      },
+      "endpoint": {
+        "agent_alive": "not_checked",
+        "exists": true,
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "status": "unknown",
+        "target": "firstmate:fm-external-wait"
+      },
+      "harness": "claude",
+      "hints": {
+        "blocked_event": false,
+        "last_event_text": "paused: declared external-wait for upstream release",
+        "open_decisions": [],
+        "pending_decision": false,
+        "scout_report_present": false
+      },
+      "id": "external-wait",
+      "kind": "ship",
+      "mode": "no-mistakes",
+      "paths": {
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "meta": {
+          "path": "<HOME>/state/external-wait.meta",
+          "present": true
+        },
+        "report": {
+          "path": "<HOME>/data/external-wait/report.md",
+          "present": false
+        },
+        "status_log": {
+          "kind": "event_history",
+          "last_event": {
+            "age_seconds": null,
+            "note": "declared external-wait for upstream release",
+            "raw": "paused: declared external-wait for upstream release",
+            "state": "paused"
+          },
+          "path": "<HOME>/state/external-wait.status",
+          "present": true
+        },
+        "worktree": {
+          "path": "<HOME>/projects/ship-wt",
+          "present": true
+        }
+      },
+      "pr": {
+        "head": null,
+        "source": "absent",
+        "url": null
+      },
+      "project": "firstmate",
+      "remote": null,
+      "secondmate_projects": [],
+      "spawn_gen": null,
+      "yolo": ""
+    },
+    {
+      "actions": {
+        "return_channel_note": "Secondmate answers come back through status/doc paths after a marked fm-send request.",
+        "send": "bin/fm-send.sh fm-mate '<request>'",
+        "watch": "read status/doc return channel; do not routinely fm-peek a secondmate for answers"
+      },
+      "backend": "tmux",
+      "backlog": null,
+      "branch": null,
+      "current_state": {
+        "detail": "still need the retry budget",
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "raw": "state: parked · source: status-log · still need the retry budget",
+        "source": "status-log",
+        "state": "parked"
+      },
+      "endpoint": {
+        "agent_alive": "unknown",
+        "exists": true,
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "status": "unknown",
+        "target": "firstmate:fm-mate"
+      },
+      "harness": "codex",
+      "hints": {
+        "blocked_event": true,
+        "last_event_text": "done [at=1783790500]: unrelated audit chunk finished",
+        "open_decisions": [
+          {
+            "key": "race",
+            "summary": "pick subscribe order",
+            "verb": "needs-decision"
+          },
+          {
+            "key": "sub-c",
+            "summary": "waiting on the registry token",
+            "verb": "blocked"
+          },
+          {
+            "key": "sub-b",
+            "summary": "still need the retry budget",
+            "verb": "needs-decision"
+          }
+        ],
+        "pending_decision": true,
+        "scout_report_present": false
+      },
+      "id": "mate",
+      "kind": "secondmate",
+      "mode": "secondmate",
+      "paths": {
+        "home": {
+          "path": "<MATE>",
+          "present": true
+        },
+        "meta": {
+          "path": "<HOME>/state/mate.meta",
+          "present": true
+        },
+        "report": {
+          "path": "<HOME>/data/mate/report.md",
+          "present": false
+        },
+        "status_log": {
+          "kind": "event_history",
+          "last_event": {
+            "age_seconds": 2300,
+            "note": "unrelated audit chunk finished",
+            "raw": "done [at=1783790500]: unrelated audit chunk finished",
+            "state": "done"
+          },
+          "path": "<HOME>/state/mate.status",
+          "present": true
+        },
+        "worktree": {
+          "path": "<MATE>",
+          "present": true
+        }
+      },
+      "pr": {
+        "head": null,
+        "source": "absent",
+        "url": null
+      },
+      "project": "<MATE>",
+      "remote": null,
+      "secondmate_projects": [
+        "firstmate"
+      ],
+      "spawn_gen": null,
+      "yolo": ""
+    },
+    {
+      "actions": {
+        "return_channel_note": null,
+        "steer": "bin/fm-send.sh fm-scout-x '<instruction>'",
+        "watch": "bin/fm-peek.sh fm-scout-x"
+      },
+      "backend": "tmux",
+      "backlog": {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "worker",
+        "done": null,
+        "hold_age_days": 0,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "scout-x",
+        "kind": "scout",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 2,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] scout-x - Investigate the thing data/scout-x/report.md (repo: firstmate) (kind: scout) (since 2026-07-11)",
+        "repo": "firstmate",
+        "report_path": "data/scout-x/report.md",
+        "reported": null,
+        "requires_child_metadata": true,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "structured": true,
+        "title": "Investigate the thing",
+        "unresolved_blocker_ids": []
+      },
+      "branch": null,
+      "current_state": {
+        "detail": "report ready",
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "raw": "state: done · source: status-log · report ready",
+        "source": "status-log",
+        "state": "done"
+      },
+      "endpoint": {
+        "agent_alive": "not_checked",
+        "exists": true,
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "status": "unknown",
+        "target": "firstmate:fm-scout-x"
+      },
+      "harness": "claude",
+      "hints": {
+        "blocked_event": false,
+        "last_event_text": "done: report ready",
+        "open_decisions": [],
+        "pending_decision": false,
+        "scout_report_present": true
+      },
+      "id": "scout-x",
+      "kind": "scout",
+      "mode": "scout",
+      "paths": {
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "meta": {
+          "path": "<HOME>/state/scout-x.meta",
+          "present": true
+        },
+        "report": {
+          "path": "<HOME>/data/scout-x/report.md",
+          "present": true
+        },
+        "status_log": {
+          "kind": "event_history",
+          "last_event": {
+            "age_seconds": null,
+            "note": "report ready",
+            "raw": "done: report ready",
+            "state": "done"
+          },
+          "path": "<HOME>/state/scout-x.status",
+          "present": true
+        },
+        "worktree": {
+          "path": "<HOME>/projects/ship-wt",
+          "present": true
+        }
+      },
+      "pr": {
+        "head": null,
+        "source": "absent",
+        "url": null
+      },
+      "project": "firstmate",
+      "remote": null,
+      "secondmate_projects": [],
+      "spawn_gen": null,
+      "yolo": ""
+    },
+    {
+      "actions": {
+        "return_channel_note": null,
+        "steer": "bin/fm-send.sh fm-ship-task '<instruction>'",
+        "watch": "bin/fm-peek.sh fm-ship-task"
+      },
+      "backend": "tmux",
+      "backlog": {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "worker",
+        "done": null,
+        "hold_age_days": 0,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "ship-task",
+        "kind": "ship",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 1,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] ship-task - Ship the thing (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": true,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "structured": true,
+        "title": "Ship the thing",
+        "unresolved_blocker_ids": []
+      },
+      "branch": null,
+      "current_state": {
+        "detail": "harness busy (claude-hook)",
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "raw": "state: working · source: pane · harness busy (claude-hook)",
+        "source": "pane",
+        "state": "working"
+      },
+      "endpoint": {
+        "agent_alive": "not_checked",
+        "exists": true,
+        "freshness": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "status": "unknown",
+        "target": "firstmate:fm-ship-task"
+      },
+      "harness": "claude",
+      "hints": {
+        "blocked_event": false,
+        "last_event_text": "needs-decision [key=api]: choose an API shape",
+        "open_decisions": [],
+        "pending_decision": false,
+        "scout_report_present": false
+      },
+      "id": "ship-task",
+      "kind": "ship",
+      "mode": "no-mistakes",
+      "paths": {
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "meta": {
+          "path": "<HOME>/state/ship-task.meta",
+          "present": true
+        },
+        "report": {
+          "path": "<HOME>/data/ship-task/report.md",
+          "present": false
+        },
+        "status_log": {
+          "kind": "event_history",
+          "last_event": {
+            "age_seconds": null,
+            "note": "choose an API shape",
+            "raw": "needs-decision [key=api]: choose an API shape",
+            "state": "needs-decision"
+          },
+          "path": "<HOME>/state/ship-task.status",
+          "present": true
+        },
+        "worktree": {
+          "path": "<HOME>/projects/ship-wt",
+          "present": true
+        }
+      },
+      "pr": {
+        "head": null,
+        "source": "meta",
+        "url": "https://github.com/kunchenguid/firstmate/pull/9"
+      },
+      "project": "firstmate",
+      "remote": null,
+      "secondmate_projects": [],
+      "spawn_gen": null,
+      "yolo": ""
+    }
+  ]
+}
+{
+  "backlog": {
+    "path": "<HOME>/data/backlog.md",
+    "present": true,
+    "records": [
+      {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "worker",
+        "done": null,
+        "hold_age_days": 0,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "ship-task",
+        "kind": "ship",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 1,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] ship-task - Ship the thing (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": true,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "structured": true,
+        "title": "Ship the thing",
+        "unresolved_blocker_ids": []
+      },
+      {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "worker",
+        "done": null,
+        "hold_age_days": 0,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "scout-x",
+        "kind": "scout",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 2,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] scout-x - Investigate the thing data/scout-x/report.md (repo: firstmate) (kind: scout) (since 2026-07-11)",
+        "repo": "firstmate",
+        "report_path": "data/scout-x/report.md",
+        "reported": null,
+        "requires_child_metadata": true,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "structured": true,
+        "title": "Investigate the thing",
+        "unresolved_blocker_ids": []
+      },
+      {
+        "blocked_by": "ship-task",
+        "blocked_by_ids": [
+          "ship-task"
+        ],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "queued",
+        "done": null,
+        "hold_age_days": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "live-gate",
+        "kind": "ship",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 3,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] live-gate - Real queued work blocked-by: ship-task (repo: firstmate) (kind: ship)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": false,
+        "since": null,
+        "state": "queued",
+        "structured": true,
+        "title": "Real queued work",
+        "unresolved_blocker_ids": [
+          "ship-task"
+        ]
+      },
+      {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": "NOT REQUIRED - superseded 2026-07-11; kept as reference only.",
+        "body_lines": [
+          "NOT REQUIRED - superseded 2026-07-11; kept as reference only."
+        ],
+        "captain_actionable": false,
+        "checked": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "current_role": "queued",
+        "done": null,
+        "hold_age_days": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "dead-gate",
+        "kind": "scout",
+        "links": [],
+        "local_note": null,
+        "merged": null,
+        "order": 4,
+        "pr_url": null,
+        "priority": null,
+        "raw": "- [ ] dead-gate - Old conditional work (repo: firstmate) (kind: scout)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": false,
+        "since": null,
+        "state": "queued",
+        "structured": true,
+        "title": "Old conditional work",
+        "unresolved_blocker_ids": []
+      },
+      {
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "blocked_reason": null,
+        "body_excerpt": null,
+        "body_lines": [],
+        "captain_actionable": false,
+        "checked": true,
+        "completion": {
+          "date": "2026-07-10",
+          "verb": "merged"
+        },
+        "current_role": "done",
+        "done": null,
+        "hold_age_days": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "hold_reason": null,
+        "hold_set": null,
+        "hold_until": null,
+        "id": "done-a",
+        "kind": "ship",
+        "links": [
+          "https://github.com/kunchenguid/firstmate/pull/7"
+        ],
+        "local_note": null,
+        "merged": "2026-07-10",
+        "order": 5,
+        "pr_url": "https://github.com/kunchenguid/firstmate/pull/7",
+        "priority": null,
+        "raw": "- [x] done-a - Landed thing https://github.com/kunchenguid/firstmate/pull/7 (repo: firstmate) (kind: ship) (merged 2026-07-10)",
+        "repo": "firstmate",
+        "report_path": null,
+        "reported": null,
+        "requires_child_metadata": false,
+        "since": null,
+        "state": "done",
+        "structured": true,
+        "title": "Landed thing",
+        "unresolved_blocker_ids": []
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "domain-alpha",
+      "kind": "secondmate",
+      "merge_authority": "attended",
+      "pr": {
+        "head": "",
+        "url": ""
+      }
+    },
+    {
+      "id": "external-wait",
+      "kind": "ship",
+      "merge_authority": "attended",
+      "pr": {
+        "head": "",
+        "url": ""
+      }
+    },
+    {
+      "id": "mate",
+      "kind": "secondmate",
+      "merge_authority": "attended",
+      "pr": {
+        "head": "",
+        "url": ""
+      }
+    },
+    {
+      "id": "scout-x",
+      "kind": "scout",
+      "merge_authority": "attended",
+      "pr": {
+        "head": "",
+        "url": ""
+      }
+    },
+    {
+      "id": "ship-task",
+      "kind": "ship",
+      "merge_authority": "attended",
+      "pr": {
+        "head": "",
+        "url": "https://github.com/kunchenguid/firstmate/pull/9"
+      }
+    }
+  ]
+}
+[
+  {
+    "contradiction": true,
+    "id": "domain-alpha",
+    "parent_event": {
+      "activity_scan": {
+        "available": true,
+        "input_truncated": false,
+        "lines_in_window": 1,
+        "reasons": [],
+        "records": [
+          {
+            "key": "phase7",
+            "summary": "Phase 7 started",
+            "verb": "working"
+          }
+        ],
+        "records_in_window": 1,
+        "retained_truncated": false
+      },
+      "age_seconds": null,
+      "note": "Phase 7 started",
+      "open_activities": [
+        {
+          "key": "phase7",
+          "summary": "Phase 7 started",
+          "verb": "working"
+        }
+      ],
+      "open_decisions": [],
+      "raw": "working [key=phase7]: Phase 7 started",
+      "reconciliation": {
+        "activities": [
+          {
+            "compared_to": "active_children",
+            "key": "phase7",
+            "matched": null,
+            "summary": "Phase 7 started",
+            "verb": "working",
+            "verdict": "contradicts"
+          }
+        ],
+        "contradiction": true,
+        "decisions": [],
+        "inconclusive": false,
+        "provenance": "parent-status-keyed-fold",
+        "trust": "untrusted-supplement"
+      }
+    }
+  },
+  {
+    "contradiction": true,
+    "id": "mate",
+    "parent_event": {
+      "activity_scan": {
+        "available": true,
+        "input_truncated": true,
+        "lines_in_window": 4,
+        "reasons": [
+          "byte_limit"
+        ],
+        "records": [
+          {
+            "key": "sub-c",
+            "summary": "resolved the registry token",
+            "verb": "working"
+          }
+        ],
+        "records_in_window": 1,
+        "retained_truncated": false
+      },
+      "age_seconds": 2300,
+      "note": "unrelated audit chunk finished",
+      "open_activities": [
+        {
+          "key": "sub-c",
+          "summary": "resolved the registry token",
+          "verb": "working"
+        }
+      ],
+      "open_decisions": [
+        {
+          "key": "race",
+          "summary": "pick subscribe order",
+          "verb": "needs-decision"
+        },
+        {
+          "key": "sub-c",
+          "summary": "waiting on the registry token",
+          "verb": "blocked"
+        },
+        {
+          "key": "sub-b",
+          "summary": "still need the retry budget",
+          "verb": "needs-decision"
+        }
+      ],
+      "raw": "done [at=1783790500]: unrelated audit chunk finished",
+      "reconciliation": {
+        "activities": [
+          {
+            "compared_to": "active_children",
+            "key": "sub-c",
+            "matched": null,
+            "summary": "resolved the registry token",
+            "verb": "working",
+            "verdict": "contradicts"
+          }
+        ],
+        "contradiction": true,
+        "decisions": [
+          {
+            "compared_to": "decisions_open",
+            "key": "race",
+            "matched": {
+              "id": "mate",
+              "key": "race",
+              "surface": "decisions_open",
+              "verb": "needs-decision"
+            },
+            "summary": "pick subscribe order",
+            "verb": "needs-decision",
+            "verdict": "corroborates"
+          },
+          {
+            "compared_to": "decisions_open_or_holds",
+            "key": "sub-c",
+            "matched": null,
+            "summary": "waiting on the registry token",
+            "verb": "blocked",
+            "verdict": "contradicts"
+          },
+          {
+            "compared_to": "decisions_open",
+            "key": "sub-b",
+            "matched": null,
+            "summary": "still need the retry budget",
+            "verb": "needs-decision",
+            "verdict": "contradicts"
+          }
+        ],
+        "inconclusive": false,
+        "provenance": "parent-status-keyed-fold",
+        "trust": "untrusted-supplement"
+      }
+    }
+  }
+]
+[
+  {
+    "contradiction": true,
+    "id": "domain-alpha",
+    "parent_event": {
+      "activity_scan": {
+        "available": true,
+        "input_truncated": false,
+        "lines_in_window": 1,
+        "reasons": [],
+        "records": [
+          {
+            "key": "phase7",
+            "summary": "Phase 7 started",
+            "verb": "working"
+          }
+        ],
+        "records_in_window": 1,
+        "retained_truncated": false
+      },
+      "age_seconds": null,
+      "note": "Phase 7 started",
+      "open_activities": [
+        {
+          "key": "phase7",
+          "summary": "Phase 7 started",
+          "verb": "working"
+        }
+      ],
+      "open_decisions": [],
+      "raw": "working [key=phase7]: Phase 7 started",
+      "reconciliation": {
+        "activities": [
+          {
+            "compared_to": "active_children",
+            "key": "phase7",
+            "matched": null,
+            "summary": "Phase 7 started",
+            "verb": "working",
+            "verdict": "contradicts"
+          }
+        ],
+        "contradiction": true,
+        "decisions": [],
+        "inconclusive": false,
+        "provenance": "parent-status-keyed-fold",
+        "trust": "untrusted-supplement"
+      }
+    }
+  },
+  {
+    "contradiction": true,
+    "id": "mate",
+    "parent_event": {
+      "activity_scan": {
+        "available": true,
+        "input_truncated": true,
+        "lines_in_window": 4,
+        "reasons": [
+          "line_limit"
+        ],
+        "records": [
+          {
+            "key": "sub-c",
+            "summary": "resolved the registry token",
+            "verb": "working"
+          }
+        ],
+        "records_in_window": 1,
+        "retained_truncated": false
+      },
+      "age_seconds": 2300,
+      "note": "unrelated audit chunk finished",
+      "open_activities": [
+        {
+          "key": "sub-c",
+          "summary": "resolved the registry token",
+          "verb": "working"
+        }
+      ],
+      "open_decisions": [
+        {
+          "key": "race",
+          "summary": "pick subscribe order",
+          "verb": "needs-decision"
+        },
+        {
+          "key": "sub-c",
+          "summary": "waiting on the registry token",
+          "verb": "blocked"
+        },
+        {
+          "key": "sub-b",
+          "summary": "still need the retry budget",
+          "verb": "needs-decision"
+        }
+      ],
+      "raw": "done [at=1783790500]: unrelated audit chunk finished",
+      "reconciliation": {
+        "activities": [
+          {
+            "compared_to": "active_children",
+            "key": "sub-c",
+            "matched": null,
+            "summary": "resolved the registry token",
+            "verb": "working",
+            "verdict": "contradicts"
+          }
+        ],
+        "contradiction": true,
+        "decisions": [
+          {
+            "compared_to": "decisions_open",
+            "key": "race",
+            "matched": {
+              "id": "mate",
+              "key": "race",
+              "surface": "decisions_open",
+              "verb": "needs-decision"
+            },
+            "summary": "pick subscribe order",
+            "verb": "needs-decision",
+            "verdict": "corroborates"
+          },
+          {
+            "compared_to": "decisions_open_or_holds",
+            "key": "sub-c",
+            "matched": null,
+            "summary": "waiting on the registry token",
+            "verb": "blocked",
+            "verdict": "contradicts"
+          },
+          {
+            "compared_to": "decisions_open",
+            "key": "sub-b",
+            "matched": null,
+            "summary": "still need the retry budget",
+            "verb": "needs-decision",
+            "verdict": "contradicts"
+          }
+        ],
+        "inconclusive": false,
+        "provenance": "parent-status-keyed-fold",
+        "trust": "untrusted-supplement"
+      }
+    }
+  }
+]
+{
+  "contributions": {
+    "captain": [],
+    "captain_omitted": 0,
+    "checked": 0,
+    "complete": false,
+    "counts": {
+      "captain": 0,
+      "fleet": 3,
+      "maintainer": 0,
+      "nobody": 0
+    },
+    "known": 3,
+    "missing_verdicts": 0,
+    "proven_clear": false,
+    "scope": "owned contributions per home",
+    "stale_verdicts": 0,
+    "unmeasured": 0,
+    "unmeasured_homes": 0,
+    "unreadable_records": 0
+  },
+  "decisions_open": [
+    {
+      "id": "mate/mate-decision-race",
+      "key": "mate-decision-race",
+      "owner": "mate",
+      "question": "Choose subscription order: captain choice pending",
+      "summary": "Choose subscription order: captain choice pending",
+      "verb": "captain-hold"
+    }
+  ],
+  "gates": [
+    {
+      "blocked_by": "ship-task",
+      "filed": null,
+      "id": "live-gate",
+      "owner": "(main)",
+      "reason": "-",
+      "title": "Real queued work"
+    },
+    {
+      "blocked_by": "-",
+      "filed": null,
+      "id": "dead-gate",
+      "owner": "(main)",
+      "reason": "-",
+      "title": "Old conditional work"
+    },
+    {
+      "blocked_by": "external-legal",
+      "filed": null,
+      "id": "legal-release",
+      "owner": "domain-alpha",
+      "reason": "external legal dependency",
+      "title": "Release approval"
+    }
+  ],
+  "generated": "2026-07-11T18:00:00Z",
+  "home": "<TMP>/recorded-parent",
+  "in_flight": [
+    {
+      "doing": "declared external-wait for upstream release",
+      "id": "external-wait",
+      "kind": "ship",
+      "name": "external-wait",
+      "repo": "firstmate",
+      "state": "paused"
+    },
+    {
+      "doing": "report ready",
+      "id": "scout-x",
+      "kind": "scout",
+      "name": "Investigate the thing",
+      "repo": "firstmate",
+      "state": "done"
+    },
+    {
+      "doing": "harness busy (claude-hook)",
+      "id": "ship-task",
+      "kind": "ship",
+      "name": "Ship the thing",
+      "repo": "firstmate",
+      "state": "working"
+    }
+  ],
+  "landed": [
+    {
+      "artifact": "https://github.com/kunchenguid/firstmate/pull/7",
+      "id": "done-a",
+      "owner": "(main)",
+      "what": "Landed thing"
+    },
+    {
+      "artifact": "-",
+      "id": "phase7",
+      "owner": "domain-alpha",
+      "what": "Sample rollout Phase 7"
+    },
+    {
+      "artifact": "https://github.com/kunchenguid/firstmate/pull/50",
+      "id": "mate-landed",
+      "owner": "mate",
+      "what": "Secondmate-managed fix"
+    },
+    {
+      "artifact": "-",
+      "id": "phase6",
+      "owner": "domain-alpha",
+      "what": "Sample rollout Phase 6"
+    },
+    {
+      "artifact": "-",
+      "id": "phase5",
+      "owner": "domain-alpha",
+      "what": "Sample rollout Phase 5"
+    },
+    {
+      "artifact": "-",
+      "id": "phase4",
+      "owner": "domain-alpha",
+      "what": "Sample rollout Phase 4"
+    }
+  ],
+  "omitted": [
+    {
+      "reveal": "--fields bodies",
+      "surface": "backlog item bodies"
+    },
+    {
+      "reveal": "--fields paths",
+      "surface": "task paths"
+    },
+    {
+      "reveal": "--fields actions",
+      "surface": "watch/steer actions"
+    },
+    {
+      "reveal": "--fields endpoints",
+      "surface": "healthy endpoint detail"
+    },
+    {
+      "reveal": "--all-reports",
+      "surface": "full scout-report inventory"
+    },
+    {
+      "reveal": "--all-landed",
+      "surface": "landed showing 6 of 8 (incl. 2 secondmate home(s))"
+    },
+    {
+      "reveal": "--all-landed",
+      "surface": "landed per-home capped at 6 for 1 home(s)"
+    },
+    {
+      "reveal": "--include-prs",
+      "surface": "live PR discovery + checks"
+    }
+  ],
+  "prs": "not_requested (run: /bearings include PRs)",
+  "recorded_prs": [
+    {
+      "id": "ship-task",
+      "url": "https://github.com/kunchenguid/firstmate/pull/9"
+    }
+  ],
+  "reports": [
+    {
+      "id": "scout-x",
+      "path": "<HOME>/data/scout-x/report.md"
+    }
+  ],
+  "schema": "fm-bearings.v1",
+  "secondmate_reconcile": [
+    {
+      "host": null,
+      "id": "domain-alpha",
+      "ids": [],
+      "kind": null,
+      "spawn_gen": null
+    },
+    {
+      "host": null,
+      "id": "mate",
+      "ids": [
+        "mate"
+      ],
+      "kind": "child_current_unavailable",
+      "spawn_gen": null
+    }
+  ],
+  "secondmates": [
+    {
+      "age_seconds": 0,
+      "contradiction": true,
+      "doing": "legal-release: external legal dependency",
+      "freshness": "fresh",
+      "id": "domain-alpha",
+      "provenance": "structured-home",
+      "reason": "-",
+      "state": "externally_held"
+    },
+    {
+      "age_seconds": 0,
+      "contradiction": true,
+      "doing": "structured home state invalid: child current state unavailable: mate",
+      "freshness": "fresh",
+      "id": "mate",
+      "provenance": "structured-home",
+      "reason": "structured home state invalid: child current state unavailable: mate",
+      "state": "unknown"
+    }
+  ],
+  "unhealthy_endpoints": [
+    {
+      "agent": "not_checked",
+      "backend": "secondmate-home",
+      "exists": false,
+      "id": "mate/mate",
+      "target": "firstmate:fm-mate"
+    }
+  ]
+}

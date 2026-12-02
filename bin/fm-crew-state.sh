@@ -266,6 +266,16 @@ case ${FM_CREW_STATE_STATUS_OVERRIDE:-} in
   "$ID.status"|*/"$ID.status") LOG=$FM_CREW_STATE_STATUS_OVERRIDE ;;
   *) LOG=$STATE/$ID.status ;;
 esac
+# The snapshot has already folded its captured log into open decisions, under
+# the kind its captured metadata records, so it hands that fold over rather than
+# having it repeated here. The hand-over counts only when this read also takes
+# both captured files from the same snapshot.
+OPEN_DECISIONS=
+if [ "$META" = "${FM_CREW_STATE_META_OVERRIDE:-}" ] && [ "$LOG" = "${FM_CREW_STATE_STATUS_OVERRIDE:-}" ]; then
+  case ${FM_CREW_STATE_OPEN_DECISIONS_OVERRIDE:-} in
+    "$ID.open-decisions"|*/"$ID.open-decisions") OPEN_DECISIONS=$FM_CREW_STATE_OPEN_DECISIONS_OVERRIDE ;;
+  esac
+fi
 NM_TIMEOUT=${FM_CREW_STATE_NM_TIMEOUT:-10}
 case "$NM_TIMEOUT" in ''|*[!0-9]*) NM_TIMEOUT=10 ;; esac
 # How many of the most recent `no-mistakes runs` rows each ledger read
@@ -371,7 +381,7 @@ map_log_state() {  # <line>
   esac
 }
 
-LOG_LINE=$(status_current_line "$LOG" "$KIND")
+LOG_LINE=$(status_current_line "$LOG" "$KIND" "$OPEN_DECISIONS")
 LOG_VERB=$(status_line_verb "$LOG_LINE")
 
 # --- remote secondmate: the true source is the remote endpoint ---------------
@@ -461,10 +471,15 @@ nm_run() {  # <args...>
   fm_nm_run "$WT" "$NM_TIMEOUT" "$@"
 }
 
-# Scalar value of a TOON key in the captured run output ($RUN_OUT).
+# Scalar value of a TOON key in the captured run output ($RUN_OUT), printed or
+# set into an out-var; nm_value sets the unquoted value, without a subshell.
 RUN_OUT=""
-nm_field() {  # <key>
-  fm_nm_field "$RUN_OUT" "$1"
+nm_field() {  # <key> [<out-var>]
+  fm_nm_field "$RUN_OUT" "$@"
+}
+nm_value() {  # <key> <out-var>
+  fm_nm_field "$RUN_OUT" "$1" "$2"
+  fm_nm_strip_quotes "${!2}" "$2"
 }
 
 pr_read_record_bounded() {  # <host> <owner> <repo> <number>
@@ -541,7 +556,7 @@ change_read_record_bounded() {  # <host> <number>
 
 passed_pr_detail() {
   local provider url host path number owner repo raw_pr state_lc
-  raw_pr=$(strip_quotes "$(nm_field pr)")
+  nm_value pr raw_pr
   if fm_pr_url_parse "$raw_pr"; then
     provider=$FM_PR_PROVIDER
     url=$FM_PR_URL
@@ -655,19 +670,19 @@ nm_gate_step_row() {
   local row step rest status findings
   row=$(printf '%s\n' "$RUN_OUT" | grep -E "$FM_NM_GATE_ROW_RE" | head -1)
   [ -n "$row" ] || return 0
-  row=$(trim "$row")
-  step=$(trim "${row%%,*}")
+  trim "$row" row
+  trim "${row%%,*}" step
   rest=${row#*,}
-  status=$(strip_quotes "$(trim "${rest%%,*}")")
+  strip_quotes "${rest%%,*}" status
   rest=${rest#*,}
-  findings=$(trim "${rest%%,*}")
+  trim "${rest%%,*}" findings
   printf '%s|%s|%s' "$step" "$status" "$findings"
 }
 nm_gate_status() {
   local s row
   s=$(printf '%s\n' "$RUN_OUT" | grep -E "$FM_NM_GATE_SCALAR_RE" | head -1)
   if [ -n "$s" ]; then
-    s=$(strip_quotes "$(trim "${s#*:}")")
+    strip_quotes "${s#*:}" s
     printf '%s' "$s"
     return
   fi
@@ -679,10 +694,10 @@ nm_has_gate() {
 }
 nm_gate_line_name() {
   local gate step
-  gate=$(strip_quotes "$(nm_field gate)")
+  nm_value gate gate
   [ -n "$gate" ] && { printf '%s' "$gate"; return; }
   step=$(printf '%s\n' "$RUN_OUT" | sed -n '/^[[:space:]]*gate:[[:space:]]*$/,/^[^[:space:]][^:]*:/s/^[[:space:]]*step:[[:space:]]*\(.*\)/\1/p' | head -1)
-  step=$(strip_quotes "$step")
+  strip_quotes "$step" step
   [ -n "$step" ] && printf '%s' "$step"
 }
 nm_gate_name() {
@@ -755,7 +770,7 @@ nm_gate_awaits_human_decision() {
   i=0
   while [ -n "$cols" ]; do
     i=$((i + 1))
-    name=$(strip_quotes "$(trim "${cols%%,*}")")
+    strip_quotes "${cols%%,*}" name
     if [ "$name" = action ]; then idx=$i; break; fi
     case "$name" in
       id|severity|file|line) ;;
@@ -775,7 +790,7 @@ nm_gate_awaits_human_decision() {
       i=$((i + 1))
     done
     [ -n "$rest" ] || continue
-    field=$(strip_quotes "$(trim "${rest%%,*}")")
+    strip_quotes "${rest%%,*}" field
     [ "$field" = ask-user ] && return 0
   done <<EOF
 $rows
@@ -876,10 +891,10 @@ nm_failed_run_is_green_held_ci() {
   [ -n "$rows" ] || return 1
   saw_ci_failed=0
   while IFS= read -r row; do
-    row=$(trim "$row")
-    step=$(trim "${row%%,*}")
+    trim "$row" row
+    trim "${row%%,*}" step
     rest=${row#*,}
-    status=$(strip_quotes "$(trim "${rest%%,*}")")
+    strip_quotes "${rest%%,*}" status
     case "$status" in
       completed) continue ;;
       skipped)
@@ -912,7 +927,7 @@ nm_reclassify_failed_run_as_held_green() {
     *) return 1 ;;
   esac
   RUN_STATE="done"
-  pr_url=$(strip_quotes "$(nm_field pr)")
+  nm_value pr pr_url
   [ -n "$pr_url" ] && RUN_DETAIL="$RUN_DETAIL: $pr_url"
   return 0
 }
@@ -970,9 +985,9 @@ nm_ci_step_status() {
   local row rest
   row=$(printf '%s\n' "$RUN_OUT" | grep -E '^[[:space:]]*ci,[[:space:]]*"?(running|fixing)"?[[:space:]]*,' | head -1)
   [ -n "$row" ] || return 0
-  row=$(trim "$row")
+  trim "$row" row
   rest=${row#*,}
-  strip_quotes "$(trim "${rest%%,*}")"
+  strip_quotes "${rest%%,*}"
 }
 
 nm_effective_ci_step_status() {
@@ -1020,7 +1035,7 @@ nm_effective_ci_step_status() {
 # not-ready held a green PR at working for as long as main kept advancing.
 nm_ci_checks_state() {
   local run_id ci_log marker
-  run_id=$(strip_quotes "$(nm_field id)")
+  nm_value id run_id
   [ -n "$run_id" ] || { printf 'unknown'; return; }
   ci_log=$(nm_run axi logs --step ci --run "$run_id" --full) || true
   [ -n "$ci_log" ] || { printf 'unknown'; return; }
@@ -1080,7 +1095,7 @@ CREW_BRANCH=$(git -C "$WT" symbolic-ref --quiet --short HEAD 2>/dev/null || true
 # fm_nm_head_matches_worktree in bin/fm-nm-run-lib.sh.
 nm_run_head_matches_worktree() {
   local run_head
-  run_head=$(strip_quotes "$(nm_field head)")
+  nm_value head run_head
   fm_nm_head_matches_worktree "$WT" "$run_head"
 }
 
@@ -1126,7 +1141,7 @@ if [ "$KIND" = ship ] && [ -n "$CREW_BRANCH" ] && command -v no-mistakes >/dev/n
       unknown\|*)
         known_run_id=""
         if [ "$(strip_quotes "$(nm_field branch)")" = "$CREW_BRANCH" ]; then
-          known_run_id=$(strip_quotes "$(nm_field id)")
+          nm_value id known_run_id
         fi
         emit unknown run-step "${run_choice#*|}${known_run_id:+; last reported run id: $known_run_id}"
         ;;
@@ -1139,8 +1154,9 @@ if [ "$KIND" = ship ] && [ -n "$CREW_BRANCH" ] && command -v no-mistakes >/dev/n
         # creation-ordered runs ledger (different heads).  A selection proven
         # older than the live run, while another candidate is not, reports
         # unknown rather than hiding that candidate.
-        reported_id=$(strip_quotes "$(nm_field id)")
-        reported_branch=$(strip_quotes "$(nm_field branch)")
+        reported_id='' reported_branch='' reported_head=''
+        nm_value id reported_id
+        nm_value branch reported_branch
         selected_detail=
         if [ -n "$reported_id" ] && [ "$reported_branch" = "$CREW_BRANCH" ] \
           && [ "$reported_id" != "$selected_id" ] \
@@ -1148,7 +1164,7 @@ if [ "$KIND" = ship ] && [ -n "$CREW_BRANCH" ] && command -v no-mistakes >/dev/n
           && fm_nm_run_is_active "$RUN_OUT"; then
           case ",$candidate_ids," in
             *,"$reported_id",*|*,\ "$reported_id",*)
-              reported_head=$(strip_quotes "$(fm_nm_field "$RUN_OUT" head)")
+              nm_value head reported_head
               runs_ledger=
               newer_than_all=1
               newer_than_selected=0
@@ -1160,7 +1176,8 @@ if [ "$KIND" = ship ] && [ -n "$CREW_BRANCH" ] && command -v no-mistakes >/dev/n
                 if [ -n "$candidate_detail" ] && fm_nm_run_is_active "$candidate_detail"; then
                   emit unknown run-step "competing live runs; run ids: $candidate_ids"
                 fi
-                candidate_head=$(strip_quotes "$(fm_nm_field "$candidate_detail" head)")
+                fm_nm_field "$candidate_detail" head candidate_head
+                strip_quotes "$candidate_head" candidate_head
                 if [ -z "$runs_ledger" ] && [ -n "$candidate_head" ] && [ "${candidate_head:0:7}" != "${reported_head:0:7}" ]; then
                   runs_ledger=$(nm_runs_list)
                 fi
@@ -1221,7 +1238,7 @@ if [ "$KIND" = ship ] && [ -n "$CREW_BRANCH" ] && command -v no-mistakes >/dev/n
         ;;
     esac
     if [ "$run_choice" != status-absent ] && [ "$HAVE_RUN" = 0 ] && [ -z "$SELECTED_RUN_ID" ]; then
-      run_branch=$(strip_quotes "$(nm_field branch)")
+      nm_value branch run_branch
       # Head equality, the pipeline-owned parked-run exemption, or executing
       # regardless of head: a live run on this branch is current even after a
       # rebase, and while the pipeline owns this branch a parked run binds
@@ -1314,15 +1331,15 @@ if [ "$HAVE_RUN" = 1 ]; then
       *)         RUN_STATE=unknown; RUN_DETAIL="runs list status: $COARSE_STATUS" ;;
     esac
   else
-    status=$(strip_quotes "$(nm_field status)")
+    nm_value status status
     RUN_STATUS=$status
-    RUN_ID=$(strip_quotes "$(nm_field id)")
-    RUN_HEAD=$(strip_quotes "$(nm_field head)")
+    nm_value id RUN_ID
+    nm_value head RUN_HEAD
     # The pull request THIS run opened, if it reached its pr step at all. A run
     # that never opened one reports no pr field, and that absence is meaningful:
     # it is what keeps a terminal outcome from being lent an older task's PR.
-    RUN_PR=$(strip_quotes "$(nm_field pr)")
-    outcome=$(strip_quotes "$(nm_field outcome)")
+    nm_value pr RUN_PR
+    nm_value outcome outcome
     case "$status" in
       ci|running|fixing|awaiting_approval|fix_review) ATTRIBUTED_LEDGER_STATUS=running ;;
       *) ATTRIBUTED_LEDGER_STATUS=$status ;;
@@ -1391,7 +1408,7 @@ if [ "$HAVE_RUN" = 1 ]; then
               RUN_DETAIL="checks green: PR ready for review (still monitoring for merge/close)"
               # The run's own PR URL makes this reading actionable even when
               # the worker never reported it and no pr= was recorded.
-              ci_pr_url=$(strip_quotes "$(nm_field pr)")
+              nm_value pr ci_pr_url
               [ -z "$ci_pr_url" ] || RUN_DETAIL="$RUN_DETAIL: $ci_pr_url"
             elif [ "$CI_LOG_STATE" = no-checks ]; then
               RUN_DETAIL="no CI checks reported (or repository declares no CI): nothing has verified the PR (still monitoring for merge/close)"
