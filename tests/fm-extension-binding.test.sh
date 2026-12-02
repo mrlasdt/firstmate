@@ -2422,6 +2422,8 @@ for orphan_recovery in attached live; do
     active_runner_pid=
     active_runner_release=
   fi
+  assert_present "$H_ORPHAN_READY/state/procevent/$orphan_source.source" "no-result recovery replaced its registration"
+  assert_absent "$H_ORPHAN_READY/state/procevent/.$orphan_source.cleanup-failed" "$orphan_recovery recovery retained its prior cleanup episode"
   # Retire the sleeping successor and register afresh, so the second cleanup
   # episode below meets a source with no live owner, as it did before chaining.
   FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" retire "$orphan_source" --if-owner "$orphan_owner" >/dev/null \
@@ -2429,8 +2431,7 @@ for orphan_recovery in attached live; do
   orphan_registration=$(FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" register-extension ext-invocation-cleanup "$orphan_source" --config-ref "$orphan_config") \
     || fail "could not re-register $orphan_source"
   orphan_owner=$(printf '%s\n' "$orphan_registration" | sed -n 's/^owner-token: //p')
-  assert_present "$H_ORPHAN_READY/state/procevent/$orphan_source.source" "no-result recovery replaced its registration"
-  assert_absent "$H_ORPHAN_READY/state/procevent/.$orphan_source.cleanup-failed" "$orphan_recovery recovery retained its prior cleanup episode"
+  [ -n "$orphan_owner" ] || fail "re-registration returned no retirement identity for $orphan_source"
   write_orphan_ready "$orphan_token" "$orphan_dead_pid" "unprovable-identity"
   for _ in 1 2; do
     orphan_reconcile=$(FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" reconcile)
