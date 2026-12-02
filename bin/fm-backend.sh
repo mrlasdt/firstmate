@@ -592,6 +592,24 @@ fm_meta_get() {  # <meta-file> <key>
   printf '%s' "$value"
 }
 
+# fm_meta_read: read <meta-file> once and set the variable <prefix><key> to
+# each <key>'s value under fm_meta_get's rule, without a subshell, so a caller
+# that needs many fields pays one read rather than one fork per field. Each
+# <prefix><key> must be a valid shell variable name; declare it local first.
+fm_meta_read() {  # <meta-file> <prefix> <key>...
+  local __fm_meta_file=$1 __fm_meta_prefix=$2 __fm_meta_line __fm_meta_key
+  shift 2
+  for __fm_meta_key in "$@"; do printf -v "$__fm_meta_prefix$__fm_meta_key" '%s' ''; done
+  [ -f "$__fm_meta_file" ] || return 0
+  while IFS= read -r __fm_meta_line || [ -n "$__fm_meta_line" ]; do
+    for __fm_meta_key in "$@"; do
+      case "$__fm_meta_line" in
+        "$__fm_meta_key="*) printf -v "$__fm_meta_prefix$__fm_meta_key" '%s' "${__fm_meta_line#*=}"; break ;;
+      esac
+    done
+  done < "$__fm_meta_file" 2>/dev/null || true
+}
+
 # fm_backend_of_meta: the backend recorded in <meta-file>, defaulting to
 # `tmux` when the field is absent - the P1 compatibility contract.
 fm_backend_of_meta() {  # <meta-file>
@@ -600,19 +618,26 @@ fm_backend_of_meta() {  # <meta-file>
   printf '%s' "${v:-tmux}"
 }
 
+# fm_backend_target_pick: set <out-var> to the endpoint target a task's
+# recorded backend, terminal, t3_thread_id and window fields select: an orca
+# terminal or a t3code thread id when recorded, otherwise the window. Returns 1
+# when the selected target is empty.
+fm_backend_target_pick() {  # <out-var> <backend> <terminal> <t3_thread_id> <window>
+  local __fm_target=$5
+  case "${2:-tmux}" in
+    orca) [ -z "$3" ] || __fm_target=$3 ;;
+    t3code) [ -z "$4" ] || __fm_target=$4 ;;
+  esac
+  printf -v "$1" '%s' "$__fm_target"
+  [ -n "$__fm_target" ]
+}
+
 fm_backend_target_of_meta() {  # <meta-file>
-  local meta=$1 backend terminal window
-  backend=$(fm_backend_of_meta "$meta")
-  if [ "$backend" = orca ]; then
-    terminal=$(fm_meta_get "$meta" terminal)
-    [ -n "$terminal" ] && { printf '%s' "$terminal"; return 0; }
-  fi
-  if [ "$backend" = t3code ]; then
-    terminal=$(fm_meta_get "$meta" t3_thread_id)
-    [ -n "$terminal" ] && { printf '%s' "$terminal"; return 0; }
-  fi
-  window=$(fm_meta_get "$meta" window)
-  [ -n "$window" ] && printf '%s' "$window"
+  local __fm_tom_backend __fm_tom_terminal __fm_tom_t3_thread_id __fm_tom_window target
+  fm_meta_read "$1" __fm_tom_ backend terminal t3_thread_id window
+  fm_backend_target_pick target "$__fm_tom_backend" "$__fm_tom_terminal" \
+    "$__fm_tom_t3_thread_id" "$__fm_tom_window" || return 1
+  printf '%s' "$target"
 }
 
 # fm_backend_validate_task_endpoint: validate a task cleanup record entirely
