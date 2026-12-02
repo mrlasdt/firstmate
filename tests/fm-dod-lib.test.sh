@@ -715,7 +715,10 @@ test_local_ci_dod_reports_ready_without_github_checks() {
     assert_grep 'do not wait on GitHub checks' "$out" "$mode: the DoD does not release the worker from GitHub checks"
     assert_no_grep 'checks green' "$out" "$mode: the local-CI DoD still asks for green GitHub checks"
   done
-  assert_grep 'never abort' "$TMP_ROOT/dod-local-ci-no-mistakes.md" "no-mistakes: the DoD does not keep the run alive"
+  assert_grep "pass \`--skip ci\` on every \`no-mistakes axi run\`" "$TMP_ROOT/dod-local-ci-no-mistakes.md" \
+    "no-mistakes: the local-CI DoD does not skip the GitHub CI wait"
+  assert_no_grep 'never abort' "$TMP_ROOT/dod-local-ci-no-mistakes.md" \
+    "no-mistakes: the local-CI DoD still keeps a ci step watching GitHub alive"
   assert_no_grep 'Only a drive call' "$TMP_ROOT/dod-local-ci-no-mistakes.md" \
     "no-mistakes: the local-CI DoD still waits on a drive call for a green PR"
   out="$TMP_ROOT/dod-local-ci-manual.md"

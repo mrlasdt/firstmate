@@ -1328,17 +1328,29 @@ test_ci_no_checks_status_log_override_stays_working() {
   pass "status-log override refuses a PR with no CI checks"
 }
 
-# A +local-ci task (local_ci=on in its record) treats the pipeline's local
-# test, lint, and format steps as the CI, so its "local CI green" ready report
-# reads done while GitHub checks never report or fail for billing. Without the
-# posture the same report stays working, and a fix round still holds it.
-test_local_ci_ready_report_reads_done_without_github_checks() {
+# A +local-ci task (local_ci=on in its record) drives no-mistakes with
+# `--skip ci`, so its "local CI green" ready report reads done on the run's
+# passed outcome. A ci step still watching GitHub checks is not that contract:
+# it can rebase or start a fix round that moves the head off what local CI
+# verified, so its no-checks or billing-failed reading keeps the report working
+# even with local_ci=on.
+test_local_ci_ready_report_reads_done_on_a_run_that_skipped_ci() {
   reset_fakes
   local d out logs id n=0
+  id=feat-lcipass
+  d=$(new_case local-ci-passed)
+  make_repo_on_branch "$d/wt" "fm/$id"
+  make_fakebin "$d" >/dev/null
+  fm_write_meta "$d/state/$id.meta" "window=fm:fm-$id" "worktree=$d/wt" "kind=ship" "local_ci=on"
+  printf 'done: PR https://github.com/o/r/pull/1 local CI green\n' > "$d/state/$id.status"
+  FM_FAKE_AXI_STATUS="$(run_passed "fm/$id")"
+  out=$(run_crew_state "$d" "$id")
+  assert_contains "$out" "state: done" "a local-CI ready report on a passed run must read done"
+
   for logs in "no CI checks reported - still monitoring until merged or closed" \
     "CI checks failed: build (billing)"; do
     n=$((n + 1)); id=feat-lci$n
-    d=$(new_case "local-ci-ready-$n")
+    d=$(new_case "local-ci-monitoring-$n")
     make_repo_on_branch "$d/wt" "fm/$id"
     make_fakebin "$d" >/dev/null
     fm_write_meta "$d/state/$id.meta" "window=fm:fm-$id" "worktree=$d/wt" "kind=ship" "local_ci=on"
@@ -1346,32 +1358,9 @@ test_local_ci_ready_report_reads_done_without_github_checks() {
     FM_FAKE_AXI_STATUS="$(run_ci_monitoring "fm/$id")"
     FM_FAKE_CI_LOGS="$logs"
     out=$(run_crew_state "$d" "$id")
-    assert_contains "$out" "state: done" "a local-CI ready report must read done over: $logs"
-    assert_contains "$out" "local CI green" "the done detail keeps the local-CI report"
-
-    id=feat-lcioff$n
-    d=$(new_case "local-ci-off-$n")
-    make_repo_on_branch "$d/wt" "fm/$id"
-    make_fakebin "$d" >/dev/null
-    fm_write_meta "$d/state/$id.meta" "window=fm:fm-$id" "worktree=$d/wt" "kind=ship"
-    printf 'done: PR https://github.com/o/r/pull/2 local CI green\n' > "$d/state/$id.status"
-    FM_FAKE_AXI_STATUS="$(run_ci_monitoring "fm/$id")"
-    FM_FAKE_CI_LOGS="$logs"
-    out=$(run_crew_state "$d" "$id")
-    assert_contains "$out" "state: working" "without local_ci=on the report must wait on GitHub checks: $logs"
+    assert_contains "$out" "state: working" "a ci step still watching GitHub checks must hold the local-CI report: $logs"
   done
-
-  id=feat-lcifix
-  d=$(new_case local-ci-fixing)
-  make_repo_on_branch "$d/wt" "fm/$id"
-  make_fakebin "$d" >/dev/null
-  fm_write_meta "$d/state/$id.meta" "window=fm:fm-$id" "worktree=$d/wt" "kind=ship" "local_ci=on"
-  printf 'done: PR https://github.com/o/r/pull/2 local CI green\n' > "$d/state/$id.status"
-  FM_FAKE_AXI_STATUS="$(run_ci_fixing "fm/$id")"
-  FM_FAKE_CI_LOGS="CI checks failed: build"
-  out=$(run_crew_state "$d" "$id")
-  assert_contains "$out" "state: working" "a local-CI task in a fix round must stay working"
-  pass "a local-CI ready report reads done without GitHub checks, and only with local_ci=on outside a fix round"
+  pass "a local-CI ready report reads done on a run that skipped ci, never over a ci step still watching GitHub"
 }
 
 # The monitor logs a checks state only when it changes, and a base-branch
@@ -6826,7 +6815,7 @@ test_ci_monitoring_checks_green_surfaces_done
 test_top_level_ci_checks_green_surfaces_done
 test_ci_monitoring_no_checks_stays_working
 test_ci_no_checks_status_log_override_stays_working
-test_local_ci_ready_report_reads_done_without_github_checks
+test_local_ci_ready_report_reads_done_on_a_run_that_skipped_ci
 test_ci_monitoring_green_then_rearm_stays_green
 test_ci_monitoring_green_before_log_tail_stays_green
 test_ci_monitoring_no_ci_declared_stays_working

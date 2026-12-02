@@ -1682,8 +1682,10 @@ persist_accepted_merge_authority() {
   fm_merge_authority_persist "$STATE" "$ID" "$META" \
     "$PROVIDER" "$PR_HOST" "$PR_PATH" "$PR_NUMBER" "$FM_PR_MERGE_AUTHORITY" \
     || status=1
-  # The merge record says when GitHub checks were waived rather than verified.
-  if [ "$status" -eq 0 ] && [ "$LOCAL_CI" = on ]; then
+  # The merge record says when GitHub checks were waived rather than verified,
+  # once: a repeated accepted merge call leaves the single line in place.
+  if [ "$status" -eq 0 ] && [ "$LOCAL_CI" = on ] \
+    && ! grep -qx 'merge_checks_waived=local-ci' "$META" 2>/dev/null; then
     local waiver='merge_checks_waived=local-ci'
     if [ -s "$META" ] && [ -n "$(tail -c 1 -- "$META" 2>/dev/null)" ]; then
       waiver="

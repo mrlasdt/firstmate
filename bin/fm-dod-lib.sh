@@ -32,7 +32,9 @@
 # `+local-ci` token (bin/fm-project-mode.sh owns what it means). The repository's
 # CI commands run locally are the CI, so the block tells the worker to report
 # `PR <url> local CI green` once the PR is open instead of waiting on GitHub
-# checks, and appends " local-ci=on" to the Delivery contract line, which
+# checks (a no-mistakes run skips its `ci` step, so nothing watches, rebases,
+# or fixes the PR after local CI verified its head), and appends
+# " local-ci=on" to the Delivery contract line, which
 # bin/fm-spawn.sh checks against the registry. fm_local_ci_valid refuses it on
 # local-only and with a forge binding.
 # The optional sixth argument is the task's recorded upstream consent for a
@@ -466,17 +468,11 @@ EOF
 # The forge-independent middle of the no-mistakes contract: how a worker drives
 # the pipeline, what `--intent` may carry, and the two firstmate-specific rules.
 # Written once; only the two sentences about a green PR depend on the forge,
-# because on gerrit, and under pr=manual (the `no-ci` argument), the ci step is
-# skipped and the drive call never reports a green PR. Under +local-ci (the
-# `local-ci` argument) the ci step runs but no forge check ever reports, so the
-# worker stops driving once status shows that step watching the opened PR.
-fm_nm_driving_block() {  # <forge|no-ci|local-ci>
+# because on gerrit, under pr=manual, and under +local-ci (the `no-ci`
+# argument), the ci step is skipped and the drive call never reports a green PR.
+fm_nm_driving_block() {  # <forge|no-ci>
   local pr_return_line='' pr_reattach_clause=';' drive_block wait_cfg
-  if [ "$1" = local-ci ]; then
-    pr_return_line="GitHub checks never run on this project, so no drive call reports a green PR: after every drive return without a gate or an outcome, read \`no-mistakes axi status\`, and once its \`ci\` step is running with the PR URL, stop driving and report ready as the Definition of done says.
-"
-    pr_reattach_clause="; once status shows the \`ci\` step running, stop instead;"
-  elif [ "$1" != gerrit ] && [ "$1" != no-ci ]; then
+  if [ "$1" != gerrit ] && [ "$1" != no-ci ]; then
     pr_return_line="Only a drive call's return reports the green PR: \`no-mistakes axi status\` shows progress but never reports \`checks-passed\` while the ci step is still monitoring the PR for merge, so never wait on a status poll for the next gate or outcome.
 "
     pr_reattach_clause="; once checks are green it returns \`checks-passed\` immediately, and"
@@ -749,14 +745,16 @@ That first \`done:\` is the handoff that starts the pipeline, which owns the pus
 ${nm_base}
 EOF
       if [ "$local_ci" = on ]; then
-        fm_nm_driving_block local-ci
+        cat <<EOF
+Local CI is the CI on this project, because GitHub checks never run here: pass \`--skip ci\` on every \`no-mistakes axi run\` that starts a run, and skip no other step.
+The run's \`review\`, \`test\`, \`document\`, and \`lint\` steps pass before its push, and they are the evidence; with \`ci\` skipped, nothing watches, rebases, or fixes the PR after that, so its head stays the one local CI verified.
+EOF
+        fm_nm_driving_block no-ci
         cat <<EOF
 
-Local CI is the CI on this project, because GitHub checks never run here: the run's \`review\`, \`test\`, \`document\`, and \`lint\` steps passed before its push, and they are the evidence.
-Once the run has opened the PR and its \`ci\` step is running, read the PR back from the forge and confirm it is not a draft $draft_check
+Once the run reaches a passing outcome (\`passed\`, \`passed-with-skips\`, or \`passed-with-override\`) with the PR open, read the PR back from the forge and confirm it is not a draft $draft_check
 A draft cannot be merged, so a done report on one leaves the merge unasked.
 Then append \`done [at=<epoch>]: PR {url} local CI green\` and stop. You are finished; do not wait on GitHub checks.
-Leave the run as it is: never abort or cancel it, because its \`ci\` step still rebases the PR while it watches.
 That ready \`done:\` is accepted only when this copy's HEAD - your latest commit - is one the /no-mistakes run pushed, so commit nothing after the run; the check tests that commit, not merely that a branch moved.
 If you deliberately keep the PR a draft, append \`paused [at=<epoch>]: {why the draft is held}\` instead of done.
 EOF

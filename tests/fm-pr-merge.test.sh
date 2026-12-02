@@ -4164,6 +4164,10 @@ test_github_local_ci_merges_without_github_checks() {
       "local-ci-$label: the verified line did not name the waiver"
     assert_grep 'merge_checks_waived=local-ci' "$case_dir/state/task-x1.meta" \
       "local-ci-$label: the merge record did not record the waiver"
+    run_local_ci_merge "$case_dir" \
+      || fail "local-ci-$label: a repeated merge call should succeed: $(cat "$case_dir/stderr")"
+    [ "$(grep -cx 'merge_checks_waived=local-ci' "$case_dir/state/task-x1.meta")" = 1 ] \
+      || fail "local-ci-$label: a repeated merge call recorded the waiver more than once"
 
     case_dir=$(make_local_ci_case "no-local-ci-$label" "$head")
     grep -vx 'local_ci=on' "$case_dir/state/task-x1.meta" > "$case_dir/meta.tmp"
