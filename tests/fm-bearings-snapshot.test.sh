@@ -1686,6 +1686,32 @@ SH
   chmod +x "$fakebin/jq"
 }
 
+# Quiet mode is a present captain: its record must not refuse a bearings
+# request the way an active away window does, while away still refuses.
+test_quiet_mode_does_not_block_and_away_still_refuses() {
+  local home fakebin out rc
+  home=$(make_home quiet-mode); write_fixture "$home"
+  fakebin=$(make_fakebin "$home")
+  printf 'quiet\n%s\n' "$(date +%s)" > "$home/state/.afk"
+  FM_AFK_MODE=quiet FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" "$ROOT/bin/fm-afk-contract.sh" enter >/dev/null 2>&1 \
+    || fail "could not write the quiet record"
+  [ "$(FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" "$ROOT/bin/fm-afk-contract.sh" mode)" = quiet ] \
+    || fail "fixture error: the record should read quiet"
+  out=$(run "$home" "$fakebin" --json 2>"$home/stderr")
+  rc=$?
+  [ "$rc" -eq 0 ] || fail "bearings must succeed in quiet mode (rc=$rc): $(cat "$home/stderr")"
+  printf '%s' "$out" | jq -e '.schema == "fm-bearings.v1"' >/dev/null \
+    || fail "quiet-mode bearings did not render the projection: $out"
+
+  home=$(make_home away-mode); write_fixture "$home"
+  printf 'away\n%s\n' "$(date +%s)" > "$home/state/.afk"
+  out=$(run "$home" "$fakebin" --json 2>&1)
+  rc=$?
+  [ "$rc" -eq 3 ] || fail "bearings must still refuse during an away window (rc=$rc): $out"
+  assert_contains "$out" 'away mode is still active' "away refusal did not name the away window"
+  pass "quiet mode lets bearings render while an away window still refuses"
+}
+
 test_projection_and_toon_fail_closed() {
   local home fakebin out err rc
   home=$(make_home fail-closed); write_fixture "$home"
@@ -3607,4 +3633,5 @@ fm_test_run \
   test_revealed_deferred_holds_show_their_deferral_reason \
   test_pr_repository_cap_and_expansion \
   test_per_repository_pr_cap_is_disclosed \
+  test_quiet_mode_does_not_block_and_away_still_refuses \
   test_projection_and_toon_fail_closed
