@@ -2026,7 +2026,8 @@ contribution_tasks_json() {
     fi
     jq -n --arg id "$id" --arg kind "$(meta_value "$meta" kind)" \
       --arg url "$(meta_value "$meta" pr)" --arg head "$(meta_value "$meta" pr_head)" \
-      --arg merge_authority "$merge_authority" '{id:$id,kind:$kind,pr:{url:$url,head:$head},merge_authority:$merge_authority}'
+      --arg merge_authority "$merge_authority" --arg local_ci "$(meta_value "$meta" local_ci)" \
+      '{id:$id,kind:$kind,pr:{url:$url,head:$head},merge_authority:$merge_authority,local_ci:(if $local_ci == "on" then "on" else "off" end)}'
   done | jq -s .
 }
 

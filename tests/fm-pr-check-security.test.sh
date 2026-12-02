@@ -2089,6 +2089,29 @@ test_degraded_watch_flag_refreshes_each_sweep() {
   pass "watcher refreshes the degraded-watch flag each sweep and drops disabled poll results"
 }
 
+test_local_ci_task_gets_no_degraded_wake() {
+  local dir state url rc
+  dir=$(make_case degraded-local-ci)
+  state="$dir/home/state"
+  url=https://github.com/o/r/pull/1
+  write_task_meta "$dir" task-a
+  printf 'local_ci=on\n' >> "$state/task-a.meta"
+  FM_TEST_GH_STATE=OPEN run_check_entry "$dir" task-a "$url" >/dev/null 2>/dev/null \
+    || fail "could not seed the local-CI PR watch"
+  rm -f "$state/.last-check"
+  set +e
+  rc=0
+  FM_TEST_WATCH_STOP_WHEN="$state/.last-check" \
+    FM_TEST_GH_ROLLUP='[{"__typename":"CheckRun","name":"ci","status":"COMPLETED","conclusion":"FAILURE"}]' \
+    run_watcher_bounded "$dir/home" "$dir/fakebin" > "$dir/watch.out" 2> "$dir/watch.err" || rc=$?
+  set -e
+  [ "$rc" -eq 124 ] || fail "watcher woke for a local-CI task's failing GitHub check: rc=$rc $(cat "$dir/watch.out")"
+  ! grep -q 'degraded after ready\|check: task-a' "$dir/watch.out" \
+    || fail "a local-CI task's waived GitHub check became a wake: $(cat "$dir/watch.out")"
+  [ ! -e "$state/task-a.pr-poll-degraded" ] || fail "a waived local-CI check recorded a degraded transition"
+  pass "a +local-ci task's failing GitHub check is waived, not a degraded wake"
+}
+
 test_degraded_watch_flag_in_an_overridden_home() {
   local dir home state code url failing new_head
   dir=$(make_case degraded-overridden-home)
@@ -5727,6 +5750,7 @@ test_rejected_metacharacter_bytes_are_inert
 test_static_poll_contract
 test_degraded_watch_opt_in_absent_preserves_merged_only_behavior
 test_degraded_watch_flag_refreshes_each_sweep
+test_local_ci_task_gets_no_degraded_wake
 test_degraded_watch_flag_in_an_overridden_home
 test_github_degraded_poll
 test_degraded_poll_wakes_once_per_transition

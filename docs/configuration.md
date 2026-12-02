@@ -2510,6 +2510,7 @@ The generated brief has the worker treat the pipeline's local run, or the reposi
 `bin/fm-dod-lib.sh` owns that text and its readiness acceptance.
 `bin/fm-pr-merge.sh` then merges that GitHub pull request without its checks reported and despite failed ones, records `merge_checks_waived=local-ci` in the task metadata, and keeps every other guard: it still refuses a draft, a conflicted or unmergeable PR, a PR behind its base, and a head other than the one recorded when the worker reported ready.
 Merge authority is unchanged, so `+yolo` still decides whether firstmate or the captain approves the merge.
+The same waiver holds before merge: the contributions board shows such a PR's checks as waived by local CI rather than failed or missing, and a failing GitHub check on it raises no degraded-PR wake.
 
 ## GitHub Enterprise hosts (config/github-hosts)
 
