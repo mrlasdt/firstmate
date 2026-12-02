@@ -1,0 +1,419 @@
+
+===== S1 merge dry run (writes nothing) =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-backlog-merge.sh
+fm-backlog-merge: dry run, nothing was changed
+main list: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main/data/backlog.md (3 tasks)
+MOVE     monbot-mate  mon-alerts  [queued]  tune monbot alert thresholds (since 2026-11-03)
+MOVE     monbot-mate  mon-pager  [queued]  wire pager escalation (since 2026-11-03) blocked-by: mon-alerts
+DUP      monbot-mate  infra-upgrade  identical to the main task; no copy is made and monbot-mate becomes its owner
+MOVE     monbot-mate  mon-old  [done]  old monbot work (done 2026-10-01)
+MOVE     sandbox-mate  sb-live  [in flight]  sandbox experiment running (since 2026-11-10)
+MOVE     sandbox-mate  sb-reset  [queued]  reset sandbox fixtures (since 2026-11-04)
+MOVE     sandbox-mate  dashboard-login  [queued]  fix the dashboard login (since 2026-11-04)
+NEARDUP  sandbox-mate  dashboard-login  looks like main task dash-login (the same title); both are kept, review before relying on either
+MOVE     prep-mate  prep-docs  [queued]  prepare release notes (since 2026-11-05)
+summary: 8 task(s) to merge, 0 conflict(s) left for a human, 0 error(s)
+[exit=0]
+lists unchanged by dry run: yes
+owners file exists after dry run: no
+
+===== S1b merge refused from a mate home =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-backlog-merge.sh --apply
+error: run the merge from the primary home, not from a secondmate home
+[exit=1]
+
+===== S2 merge apply =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-backlog-merge.sh --apply
+fm-backlog-merge: apply
+main list: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main/data/backlog.md (3 tasks)
+MOVE     monbot-mate  mon-alerts  [queued]  tune monbot alert thresholds (since 2026-11-03)
+MOVE     monbot-mate  mon-pager  [queued]  wire pager escalation (since 2026-11-03) blocked-by: mon-alerts
+DUP      monbot-mate  infra-upgrade  identical to the main task; no copy is made and monbot-mate becomes its owner
+MOVE     monbot-mate  mon-old  [done]  old monbot work (done 2026-10-01)
+MOVE     sandbox-mate  sb-live  [in flight]  sandbox experiment running (since 2026-11-10)
+MOVE     sandbox-mate  sb-reset  [queued]  reset sandbox fixtures (since 2026-11-04)
+MOVE     sandbox-mate  dashboard-login  [queued]  fix the dashboard login (since 2026-11-04)
+NEARDUP  sandbox-mate  dashboard-login  looks like main task dash-login (the same title); both are kept, review before relying on either
+MOVE     prep-mate  prep-docs  [queued]  prepare release notes (since 2026-11-05)
+summary: 8 task(s) to merge, 0 conflict(s) left for a human, 0 error(s)
+backup: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main/data/backlog-merge-backup/lab
+merged 8 task(s); every read now goes through the shared list
+[exit=0]
+--- main backlog.md after apply
+## In flight
+- [ ] main-live - main in-flight work (since 2026-11-20)
+- [ ] sb-live - sandbox experiment running (since 2026-11-10)
+
+## Queued
+- [ ] infra-upgrade - upgrade the infra base image (since 2026-11-01)
+  Main body.
+- [ ] dash-login - Fix the dashboard login (since 2026-11-02)
+- [ ] mon-alerts - tune monbot alert thresholds (since 2026-11-03)
+- [ ] mon-pager - wire pager escalation (since 2026-11-03) blocked-by: mon-alerts
+- [ ] sb-reset - reset sandbox fixtures (since 2026-11-04)
+- [ ] dashboard-login - fix the dashboard login (since 2026-11-04)
+- [ ] prep-docs - prepare release notes (since 2026-11-05)
+  Prep body with write-up data/prep-docs/report.md.
+
+## Done
+- [x] mon-old - old monbot work (done 2026-10-01)
+--- owners
+mon-alerts	monbot-mate
+mon-pager	monbot-mate
+infra-upgrade	monbot-mate
+mon-old	monbot-mate
+sb-live	sandbox-mate
+sb-reset	sandbox-mate
+dashboard-login	sandbox-mate
+prep-docs	prep-mate
+--- monbot own list after apply
+## In flight
+
+## Queued
+
+## Done
+--- main done archive
+--- count of infra-upgrade rows in main: 1
+--- backup dir:
+main
+monbot-mate
+prep-mate
+sandbox-mate
+
+===== S2b merge rerun is idempotent =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-backlog-merge.sh --apply
+fm-backlog-merge: apply
+main list: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main/data/backlog.md (10 tasks)
+summary: 0 task(s) to merge, 0 conflict(s) left for a human, 0 error(s)
+nothing to merge
+[exit=0]
+unchanged on rerun: yes
+
+===== S3 each mate loads only its own tasks (filter) =====
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot list
+count: 4
+tasks[4]{id,state,kind,repo,title}:
+  infra-upgrade,queued,task,"-",upgrade the infra base image
+  mon-alerts,queued,task,"-",tune monbot alert thresholds
+  mon-pager,queued,task,"-",wire pager escalation
+  mon-old,done,task,"-",old monbot work
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/sandbox list
+count: 3
+tasks[3]{id,state,kind,repo,title}:
+  sb-live,in_flight,task,"-",sandbox experiment running
+  sb-reset,queued,task,"-",reset sandbox fixtures
+  dashboard-login,queued,task,"-",fix the dashboard login
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  prep-docs,queued,task,"-",prepare release notes
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit=0]
+--- main sees all
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main list
+count: 10
+tasks[10]{id,state,kind,repo,title}:
+  main-live,in_flight,task,"-",main in-flight work
+  sb-live,in_flight,task,"-",sandbox experiment running
+  infra-upgrade,queued,task,"-",upgrade the infra base image
+  dash-login,queued,task,"-",Fix the dashboard login
+  mon-alerts,queued,task,"-",tune monbot alert thresholds
+  mon-pager,queued,task,"-",wire pager escalation
+  sb-reset,queued,task,"-",reset sandbox fixtures
+  dashboard-login,queued,task,"-",fix the dashboard login
+  prep-docs,queued,task,"-",prepare release notes
+  mon-old,done,task,"-",old monbot work
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit=0]
+
+===== S4 captain answers a decision directly in the monbot mate =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-captain-hold.sh hold mon-threshold-call --title Pick alert threshold --reason captain must pick 80 or 90 percent --repo alpha
+mon-threshold-call
+[exit=0]
+--- main view of the decision before answer
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main show mon-threshold-call --full
+task:
+  id: mon-threshold-call
+  title: Pick alert threshold
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: yes
+  hold_reason: "captain must pick 80 or 90 percent"
+  hold_kind: captain
+  hold_until: "-"
+  kind: captain
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain hold set: 2026-12-02T16:24:59Z"
+[exit=0]
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-captain-hold.sh answer mon-threshold-call --release --decision-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/answer.txt
+released: mon-threshold-call
+[exit=0]
+--- main view of the decision after answering in the mate
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main show mon-threshold-call --full
+task:
+  id: mon-threshold-call
+  title: Pick alert threshold
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: captain
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: none
+  links: none
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 94fdb4b7cb62b14690729167634a5fb3fe82e743532da6a77c3754acc3938e97\nResolution mode: released\n\nCaptain decision:\nChosen: 90 percent, page only on sustained 5 minutes"
+[exit=0]
+--- the raw shared record
+16:- [ ] mon-threshold-call - Pick alert threshold (repo: alpha) (kind: captain) (since 2026-12-02)
+17-  Resolution recorded by fm-captain-hold.
+18-  Decision digest: 94fdb4b7cb62b14690729167634a5fb3fe82e743532da6a77c3754acc3938e97
+19-  Resolution mode: released
+20-
+21-  Captain decision:
+22-  Chosen: 90 percent, page only on sustained 5 minutes
+--- monbot's own data/backlog.md still the scaffold? rows: 0
+
+===== S5 decision held in main for a mate task is visible to the mate =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/sandbox /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-captain-hold.sh hold sb-scope-call --title Sandbox scope --reason keep or drop fixtures --repo alpha
+sb-scope-call
+[exit=0]
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-captain-hold.sh answer sb-scope-call --release --decision-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/answer2.txt
+released: sb-scope-call
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/sandbox show sb-scope-call --full
+task:
+  id: sb-scope-call
+  title: Sandbox scope
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: captain
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: none
+  links: none
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 7ab5c5cc0e0ca5cc03987a0f9a81c8367419b2b26095e5fabb39844ab64c997d\nResolution mode: released\n\nCaptain decision:\nChosen: drop the old fixtures"
+[exit=0]
+
+===== S6 adversarial: mate writes another owner's task =====
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot start sb-reset
+fm-tasks-axi: task sb-reset is not owned by monbot-mate in the shared backlog
+[exit=2]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot done infra-upgrade
+ok: done infra-upgrade -> Done
+help[1]:
+  - Run `tasks-axi ready` to dispatch work unblocked by this
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep show mon-alerts
+error: "Task \"mon-alerts\" not found in this backlog"
+code: NOT_FOUND
+help[1]: Run `tasks-axi list` to see existing tasks
+[exit=1]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot render
+fm-tasks-axi: render acts on the whole shared list; run it from the primary home
+[exit=2]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot list --file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main/data/backlog.md
+fm-tasks-axi: this command always addresses this home's backlog at /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot/data; drop --file, or run tasks-axi directly for another backlog
+[exit=2]
+--- sb-reset still queued in main:
+9:- [ ] sb-reset - reset sandbox fixtures (since 2026-11-04)
+
+===== S7 cross-mate blocker: monbot task blocked by main task, then main finishes it =====
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main add main-gate Main gate task --kind ship --repo alpha
+ok: added main-gate (ship, repo alpha) -> Queued
+task:
+  id: main-gate
+  title: Main gate task
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start main-gate` to move it to in flight
+  - Run `tasks-axi block main-gate --by <other>` to record a dependency
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot add mon-after-gate Monbot after main gate --kind ship --repo alpha --blocked-by main-gate
+ok: added mon-after-gate (ship, repo alpha) -> Queued
+task:
+  id: mon-after-gate
+  title: Monbot after main gate
+  state: queued
+  blocked: yes
+  blocked_by: main-gate
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: "blocked-by:main-gate"
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start mon-after-gate` to move it to in flight
+  - Run `tasks-axi block mon-after-gate --by <other>` to record a dependency
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot ready
+count: 2
+ready[2]{id,state,kind,repo,title}:
+  mon-alerts,queued,task,"-",tune monbot alert thresholds
+  mon-threshold-call,queued,captain,alpha,Pick alert threshold
+ready_public_followups: 0 delivery-ready obligations
+help[1]:
+  - Run `tasks-axi start <id>` to dispatch one of these
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot
+bin: /opt/homebrew/bin/tasks-axi
+description: "Agent ergonomic task & backlog manager for the current workspace. Prefer this over hand-editing backlog.md for task state, dependency, or hold changes."
+in_flight: 0 tasks
+summary:
+  queued: 4
+  ready: 2
+queued[4]{id,title,kind,blocked_by}:
+  mon-alerts,tune monbot alert thresholds,task,none
+  mon-pager,wire pager escalation,task,mon-alerts
+  mon-threshold-call,Pick alert threshold,captain,none
+  mon-after-gate,Monbot after main gate,ship,main-gate
+public_followups: 0 obligations
+done: 2 retained
+help[4]:
+  - Run `tasks-axi ready` to see only unblocked work
+  - Run `tasks-axi list` for the full backlog
+  - Run `tasks-axi ready` to see unblocked queued work
+  - "Run `tasks-axi add <id> \"<title>\" --start` to add and start a task"
+[exit=0]
+mate snapshot ids: ["mon-alerts","mon-pager","mon-threshold-call","mon-after-gate","infra-upgrade","mon-old"]
+mon-after-gate unresolved blockers: ["main-gate"]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main start main-gate
+ok: start main-gate -> In flight
+help[1]:
+  - Run `tasks-axi done main-gate --pr <url>` when it ships
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/main done main-gate
+ok: done main-gate -> Done
+help[1]:
+  - Run `tasks-axi ready` to dispatch work unblocked by this
+[exit=0]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot ready
+count: 3
+ready[3]{id,state,kind,repo,title}:
+  mon-alerts,queued,task,"-",tune monbot alert thresholds
+  mon-threshold-call,queued,captain,alpha,Pick alert threshold
+  mon-after-gate,queued,ship,alpha,Monbot after main gate
+ready_public_followups: 0 delivery-ready obligations
+help[1]:
+  - Run `tasks-axi start <id>` to dispatch one of these
+[exit=0]
+after main done, mon-after-gate unresolved blockers: []
+
+===== S8 mate inbox status and session-start digest are filtered =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/monbot
+time     2026-12-02T16:25:38Z
+inbox    0 note(s) waiting for firstmate
+
+--- in flight ---
+
+(no workers on deck)
+
+Note: the last event line is history, not current state.
+[exit=0]
+[session-start exit=0]
+a compact data/backlog.md listing, a bounded tail of every state/*.status,
+data/projects.md, data/secondmates.md, data/captain.md, data/captain-shared.md,
+and data/learnings.md.
+Do NOT re-read any of them after reading this digest, and do NOT bulk-read
+data/backlog.md or state/*.status: re-reading everything defeats the entire
+point of this command.
+
+  - a full task body is needed (bin/fm-tasks-axi.sh show <id> --full, or data/backlog.md),
+  - the backlog listing disclosed omitted queued items and this turn needs them,
+  - the NETWORK CHECKS section reported its checks still IN PROGRESS and this
+    turn needs their verdict (bin/fm-startup-network.sh report),
+  - or a STARTUP TRUNCATED banner named the stage that would have printed it, in
+    which case that stage's sources were never emitted and must be reconciled,
+  - or a context re-emit opened with a read cue because the
+    harness cut the digest short.
+
+shared backlog (owner monbot-mate)
+--------------------------------------------------------------------------------
+compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)
+
+tasks: 0 in_flight tasks in this backlog
+
+tasks: 0 held tasks in this backlog
+
+Full task bodies remain available on demand: bin/fm-tasks-axi.sh show <id> --full when compatible tasks-axi is available, or data/backlog.md.
+
+digest mentions sandbox or main-only tasks? 0
+
+===== S9 adversarial: broken parent record refuses, never forks =====
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep add prep-new Should refuse --kind ship --repo alpha
+fm-tasks-axi: secondmate parent record at /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep/.fm-secondmate-parent is unreadable; refusing to guess which backlog this home shares
+[exit=2]
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep list
+fm-tasks-axi: secondmate parent record at /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep/.fm-secondmate-parent is unreadable; refusing to guess which backlog this home shares
+[exit=2]
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep
+time     2026-12-02T16:25:53Z
+inbox    0 note(s) waiting for firstmate
+
+(backlog unreadable: secondmate parent record at /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm/prep/.fm-secondmate-parent is unreadable; refusing to guess which backlog this home shares)
+
+(no workers on deck)
+
+Note: the last event line is history, not current state.
+[exit=0]
+prep own list rows: 0; main has prep-new: 0
+
+===== S10 concurrent writers from main and two mates lose nothing =====
+concurrent rows present: 15 of 15
+owner lines cmon: 5 csb: 5
+LAB=/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.m0pkVm

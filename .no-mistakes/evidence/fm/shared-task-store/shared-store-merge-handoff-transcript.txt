@@ -1,0 +1,65 @@
+
+===== S11 merge MAP keeps the mate's decision text, CONFLICT left untouched =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/main /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-backlog-merge.sh
+fm-backlog-merge: dry run, nothing was changed
+main list: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/main/data/backlog.md (4 tasks)
+MAP      monbot-mate  alert-rules  monbot-mate [queued] onto the record [queued] owned by main, which stays the one record; monbot-mate's text is added to it as a dated merge note
+CONFLICT monbot-mate  deploy-fix  monbot-mate [queued] differs in state from the record [in flight] owned by main; both are left untouched for a human to settle
+summary: 1 task(s) to merge, 1 conflict(s) left for a human, 0 error(s)
+[exit=0]
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/main /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-backlog-merge.sh --apply
+fm-backlog-merge: apply
+main list: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/main/data/backlog.md (4 tasks)
+MAP      monbot-mate  alert-rules  monbot-mate [queued] onto the record [queued] owned by main, which stays the one record; monbot-mate's text is added to it as a dated merge note
+CONFLICT monbot-mate  deploy-fix  monbot-mate [queued] differs in state from the record [in flight] owned by main; both are left untouched for a human to settle
+summary: 1 task(s) to merge, 1 conflict(s) left for a human, 0 error(s)
+backup: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/main/data/backlog-merge-backup/lab
+merged 1 task(s); every read now goes through the shared list
+1 conflicting record(s) stay in their mate lists; settle each by hand and run the merge again
+[exit=0]
+--- main list
+## In flight
+- [ ] deploy-fix - main is shipping the deploy fix (since 2026-11-20)
+
+## Queued
+- [ ] alert-rules - main version of alert rules (since 2026-11-01)
+  Merge note 2026-12-02 from monbot-mate (queued), whose own record of this id read:
+  | - [ ] alert-rules - monbot version of alert rules (since 2026-11-03)
+  |   Captain picked option B here.
+- [ ] q-gate - main gate (since 2026-11-01)
+- [ ] q-after - after the gate (since 2026-11-01) blocked-by: q-gate
+
+## Done
+--- monbot own list (conflict kept byte-exact)
+## In flight
+
+## Queued
+- [ ] deploy-fix - monbot also queued the deploy fix (since 2026-11-03)
+
+## Done
+--- deploy-fix rows in main: 1
+
+===== S12 handoff of a main task to the shared mate changes owner, no row moves =====
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/main /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-backlog-handoff.sh monbot-mate q-after
+Cannot hand off q-after alone: its connected set (blockers and dependents) must move together; also hand off: q-gate
+error: tasks-axi mv failed; nothing was moved.
+[exit=1]
+$ fmh /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/main /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VS12D8RHK7R0YF3K3F9MD9/bin/fm-backlog-handoff.sh monbot-mate q-gate q-after
+handed off 2 item(s) to monbot-mate: q-gate q-after
+  into /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/main/data/backlog.md
+error: handed off work to secondmate monbot-mate, but no live receiver endpoint is recorded; the destination backlog is durable and the receiver was not woken
+[exit=1]
+--- owners
+q-gate	monbot-mate
+q-after	monbot-mate
+$ tx /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.31wJvt/monbot list
+count: 2
+tasks[2]{id,state,kind,repo,title}:
+  q-gate,queued,task,"-",main gate
+  q-after,queued,task,"-",after the gate
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+[exit=0]
+q-gate rows in main: 1; in mon own file: 0
+lab removed: yes
