@@ -1,0 +1,1417 @@
+{
+  "schema": "fm-fleet-snapshot.v1",
+  "generated": "2026-07-11T18:00:00Z",
+  "fm_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv",
+  "roots": {
+    "fm_root": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/fixture-root",
+    "state": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state",
+    "data": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data",
+    "config": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/config",
+    "projects": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/projects"
+  },
+  "backlog": {
+    "records": [
+      {
+        "blocked_by": null,
+        "requires_child_metadata": true,
+        "reported": null,
+        "checked": false,
+        "links": [],
+        "id": "task-1",
+        "raw": "- [ ] task-1 - Task 1 (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "report_path": null,
+        "hold_kind": null,
+        "order": 1,
+        "hold_set": null,
+        "local_note": null,
+        "hold_until": null,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "body_lines": [],
+        "blocked_by_ids": [],
+        "hold_age_days": 0,
+        "priority": null,
+        "pr_url": null,
+        "done": null,
+        "title": "Task 1",
+        "unresolved_blocker_ids": [],
+        "merged": null,
+        "body_excerpt": null,
+        "structured": true,
+        "current_role": "worker",
+        "hold_bucket": null,
+        "repo": "firstmate",
+        "captain_actionable": false,
+        "blocked_reason": null,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "hold_reason": null,
+        "kind": "ship"
+      },
+      {
+        "pr_url": null,
+        "priority": null,
+        "blocked_by_ids": [],
+        "hold_age_days": 0,
+        "merged": null,
+        "body_excerpt": null,
+        "structured": true,
+        "current_role": "worker",
+        "done": null,
+        "title": "Task 2",
+        "unresolved_blocker_ids": [],
+        "captain_actionable": false,
+        "hold_bucket": null,
+        "repo": "firstmate",
+        "blocked_reason": null,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "hold_reason": null,
+        "kind": "ship",
+        "reported": null,
+        "checked": false,
+        "links": [],
+        "id": "task-2",
+        "blocked_by": null,
+        "requires_child_metadata": true,
+        "raw": "- [ ] task-2 - Task 2 (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "report_path": null,
+        "order": 2,
+        "hold_kind": null,
+        "hold_set": null,
+        "local_note": null,
+        "since": "2026-07-11",
+        "hold_until": null,
+        "state": "in_flight",
+        "body_lines": []
+      },
+      {
+        "since": "2026-07-11",
+        "hold_until": null,
+        "body_lines": [],
+        "state": "in_flight",
+        "reported": null,
+        "checked": false,
+        "links": [],
+        "id": "task-3",
+        "requires_child_metadata": true,
+        "blocked_by": null,
+        "hold_set": null,
+        "local_note": null,
+        "raw": "- [ ] task-3 - Task 3 (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "report_path": null,
+        "order": 3,
+        "hold_kind": null,
+        "captain_actionable": false,
+        "repo": "firstmate",
+        "hold_bucket": null,
+        "hold_reason": null,
+        "kind": "ship",
+        "blocked_reason": null,
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "pr_url": null,
+        "priority": null,
+        "blocked_by_ids": [],
+        "hold_age_days": 0,
+        "structured": true,
+        "current_role": "worker",
+        "merged": null,
+        "body_excerpt": null,
+        "unresolved_blocker_ids": [],
+        "done": null,
+        "title": "Task 3"
+      },
+      {
+        "blocked_by": null,
+        "requires_child_metadata": true,
+        "checked": false,
+        "reported": null,
+        "links": [],
+        "id": "task-4",
+        "raw": "- [ ] task-4 - Task 4 (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "report_path": null,
+        "order": 4,
+        "hold_kind": null,
+        "local_note": null,
+        "hold_set": null,
+        "hold_until": null,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "body_lines": [],
+        "blocked_by_ids": [],
+        "hold_age_days": 0,
+        "priority": null,
+        "pr_url": null,
+        "done": null,
+        "title": "Task 4",
+        "unresolved_blocker_ids": [],
+        "merged": null,
+        "body_excerpt": null,
+        "structured": true,
+        "current_role": "worker",
+        "hold_bucket": null,
+        "repo": "firstmate",
+        "captain_actionable": false,
+        "blocked_reason": null,
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "hold_reason": null,
+        "kind": "ship"
+      }
+    ],
+    "present": true,
+    "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data/backlog.md"
+  },
+  "tasks": [
+    {
+      "id": "mate-1",
+      "kind": "secondmate",
+      "harness": "echo",
+      "mode": "secondmate",
+      "yolo": "off",
+      "branch": null,
+      "project": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-1",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/mate-1.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/mate-1.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "needs-decision",
+            "note": "no trailing newline",
+            "raw": "needs-decision [key=last]: no trailing newline",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-1",
+          "present": true
+        },
+        "home": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-1",
+          "present": true
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data/mate-1/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [
+        "sample"
+      ],
+      "current_state": {
+        "state": "parked",
+        "source": "status-log",
+        "detail": "no trailing newline",
+        "raw": "state: parked · source: status-log · no trailing newline",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-mate-1",
+        "exists": true,
+        "agent_alive": "unknown",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": true,
+        "blocked_event": true,
+        "open_decisions": [
+          {
+            "key": "k2",
+            "verb": "needs-decision",
+            "summary": "choose"
+          },
+          {
+            "key": "uni",
+            "verb": "needs-decision",
+            "summary": "choose café ✓ or naïve 🚀"
+          },
+          {
+            "key": "tab",
+            "verb": "blocked",
+            "summary": "note\twith\ttabs"
+          },
+          {
+            "key": "sp",
+            "verb": "needs-decision",
+            "summary": "leading spaces"
+          },
+          {
+            "key": "Up",
+            "verb": "needs-decision",
+            "summary": "Upper key"
+          },
+          {
+            "key": "default",
+            "verb": "needs-decision",
+            "summary": "keyless ä question"
+          },
+          {
+            "key": "gone",
+            "verb": "needs-decision",
+            "summary": "will be resolved"
+          },
+          {
+            "key": "b2",
+            "verb": "blocked",
+            "summary": "résumé blocker"
+          },
+          {
+            "key": "glob",
+            "verb": "needs-decision",
+            "summary": "re-asked * glob 中文"
+          },
+          {
+            "key": "crlf",
+            "verb": "needs-decision",
+            "summary": "windows line\r"
+          },
+          {
+            "key": "last",
+            "verb": "needs-decision",
+            "summary": "no trailing newline"
+          }
+        ],
+        "scout_report_present": false,
+        "last_event_text": "needs-decision [key=last]: no trailing newline"
+      },
+      "actions": {
+        "send": "bin/fm-send.sh fm-mate-1 '<request>'",
+        "watch": "read status/doc return channel; do not routinely fm-peek a secondmate for answers",
+        "return_channel_note": "Secondmate answers come back through status/doc paths after a marked fm-send request."
+      },
+      "backlog": null
+    },
+    {
+      "id": "mate-2",
+      "kind": "secondmate",
+      "harness": "echo",
+      "mode": "secondmate",
+      "yolo": "off",
+      "branch": null,
+      "project": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-2",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/mate-2.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/mate-2.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "working",
+            "note": "phase two",
+            "raw": "working [key=k1]: phase two",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-2",
+          "present": true
+        },
+        "home": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-2",
+          "present": true
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data/mate-2/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [
+        "sample"
+      ],
+      "current_state": {
+        "state": "parked",
+        "source": "status-log",
+        "detail": "choose",
+        "raw": "state: parked · source: status-log · choose",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-mate-2",
+        "exists": true,
+        "agent_alive": "unknown",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": true,
+        "blocked_event": false,
+        "open_decisions": [
+          {
+            "key": "k2",
+            "verb": "needs-decision",
+            "summary": "choose"
+          }
+        ],
+        "scout_report_present": false,
+        "last_event_text": "working [key=k1]: phase two"
+      },
+      "actions": {
+        "send": "bin/fm-send.sh fm-mate-2 '<request>'",
+        "watch": "read status/doc return channel; do not routinely fm-peek a secondmate for answers",
+        "return_channel_note": "Secondmate answers come back through status/doc paths after a marked fm-send request."
+      },
+      "backlog": null
+    },
+    {
+      "id": "task-1",
+      "kind": "ship",
+      "harness": "claude",
+      "mode": "no-mistakes",
+      "yolo": "",
+      "branch": null,
+      "project": "firstmate",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/task-1.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/task-1.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "working",
+            "note": "still choosing café",
+            "raw": "working [key=uni]: still choosing café",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/projects/wt",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data/task-1/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "unknown",
+        "source": "pane",
+        "detail": "harness state unavailable (unknown missing)",
+        "raw": "state: unknown · source: pane · harness state unavailable (unknown missing)",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-task-1",
+        "exists": true,
+        "agent_alive": "not_checked",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": false,
+        "blocked_event": false,
+        "open_decisions": [],
+        "scout_report_present": false,
+        "last_event_text": "working [key=uni]: still choosing café"
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-task-1",
+        "steer": "bin/fm-send.sh fm-task-1 '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "blocked_by": null,
+        "requires_child_metadata": true,
+        "reported": null,
+        "checked": false,
+        "links": [],
+        "id": "task-1",
+        "raw": "- [ ] task-1 - Task 1 (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "report_path": null,
+        "hold_kind": null,
+        "order": 1,
+        "hold_set": null,
+        "local_note": null,
+        "hold_until": null,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "body_lines": [],
+        "blocked_by_ids": [],
+        "hold_age_days": 0,
+        "priority": null,
+        "pr_url": null,
+        "done": null,
+        "title": "Task 1",
+        "unresolved_blocker_ids": [],
+        "merged": null,
+        "body_excerpt": null,
+        "structured": true,
+        "current_role": "worker",
+        "hold_bucket": null,
+        "repo": "firstmate",
+        "captain_actionable": false,
+        "blocked_reason": null,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "hold_reason": null,
+        "kind": "ship"
+      }
+    },
+    {
+      "id": "task-2",
+      "kind": "scout",
+      "harness": "claude",
+      "mode": "no-mistakes",
+      "yolo": "",
+      "branch": null,
+      "project": "firstmate",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/task-2.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/task-2.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "done",
+            "note": "finished",
+            "raw": "done: finished",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/projects/wt",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data/task-2/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "unknown",
+        "source": "pane",
+        "detail": "harness state unavailable (unknown missing)",
+        "raw": "state: unknown · source: pane · harness state unavailable (unknown missing)",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-task-2",
+        "exists": true,
+        "agent_alive": "not_checked",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": false,
+        "blocked_event": false,
+        "open_decisions": [],
+        "scout_report_present": false,
+        "last_event_text": "done: finished"
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-task-2",
+        "steer": "bin/fm-send.sh fm-task-2 '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "pr_url": null,
+        "priority": null,
+        "blocked_by_ids": [],
+        "hold_age_days": 0,
+        "merged": null,
+        "body_excerpt": null,
+        "structured": true,
+        "current_role": "worker",
+        "done": null,
+        "title": "Task 2",
+        "unresolved_blocker_ids": [],
+        "captain_actionable": false,
+        "hold_bucket": null,
+        "repo": "firstmate",
+        "blocked_reason": null,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "hold_reason": null,
+        "kind": "ship",
+        "reported": null,
+        "checked": false,
+        "links": [],
+        "id": "task-2",
+        "blocked_by": null,
+        "requires_child_metadata": true,
+        "raw": "- [ ] task-2 - Task 2 (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "report_path": null,
+        "order": 2,
+        "hold_kind": null,
+        "hold_set": null,
+        "local_note": null,
+        "since": "2026-07-11",
+        "hold_until": null,
+        "state": "in_flight",
+        "body_lines": []
+      }
+    },
+    {
+      "id": "task-3",
+      "kind": "ship",
+      "harness": "claude",
+      "mode": "no-mistakes",
+      "yolo": "",
+      "branch": null,
+      "project": "firstmate",
+      "spawn_gen": null,
+      "backend": "orca",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/task-3.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/task-3.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "",
+            "note": "",
+            "raw": "",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/projects/wt",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data/task-3/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "unknown",
+        "source": "none",
+        "detail": "backend target gone: orca-term-7",
+        "raw": "state: unknown · source: none · backend target gone: orca-term-7",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "orca-term-7",
+        "exists": false,
+        "agent_alive": "not_checked",
+        "status": "absent",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": false,
+        "blocked_event": false,
+        "open_decisions": [],
+        "scout_report_present": false,
+        "last_event_text": ""
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-task-3",
+        "steer": "bin/fm-send.sh fm-task-3 '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "since": "2026-07-11",
+        "hold_until": null,
+        "body_lines": [],
+        "state": "in_flight",
+        "reported": null,
+        "checked": false,
+        "links": [],
+        "id": "task-3",
+        "requires_child_metadata": true,
+        "blocked_by": null,
+        "hold_set": null,
+        "local_note": null,
+        "raw": "- [ ] task-3 - Task 3 (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "report_path": null,
+        "order": 3,
+        "hold_kind": null,
+        "captain_actionable": false,
+        "repo": "firstmate",
+        "hold_bucket": null,
+        "hold_reason": null,
+        "kind": "ship",
+        "blocked_reason": null,
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "pr_url": null,
+        "priority": null,
+        "blocked_by_ids": [],
+        "hold_age_days": 0,
+        "structured": true,
+        "current_role": "worker",
+        "merged": null,
+        "body_excerpt": null,
+        "unresolved_blocker_ids": [],
+        "done": null,
+        "title": "Task 3"
+      }
+    },
+    {
+      "id": "task-4",
+      "kind": "ship",
+      "harness": "claude",
+      "mode": "no-mistakes",
+      "yolo": "",
+      "branch": null,
+      "project": "firstmate",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/task-4.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/state/task-4.status",
+          "present": false,
+          "kind": "event_history",
+          "last_event": {
+            "state": "",
+            "note": "",
+            "raw": "",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/projects/wt",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data/task-4/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "unknown",
+        "source": "pane",
+        "detail": "harness state unavailable (unknown missing)",
+        "raw": "state: unknown · source: pane · harness state unavailable (unknown missing)",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-task-4",
+        "exists": true,
+        "agent_alive": "not_checked",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": false,
+        "blocked_event": false,
+        "open_decisions": [],
+        "scout_report_present": false,
+        "last_event_text": ""
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-task-4",
+        "steer": "bin/fm-send.sh fm-task-4 '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "blocked_by": null,
+        "requires_child_metadata": true,
+        "checked": false,
+        "reported": null,
+        "links": [],
+        "id": "task-4",
+        "raw": "- [ ] task-4 - Task 4 (repo: firstmate) (kind: ship) (since 2026-07-11)",
+        "report_path": null,
+        "order": 4,
+        "hold_kind": null,
+        "local_note": null,
+        "hold_set": null,
+        "hold_until": null,
+        "since": "2026-07-11",
+        "state": "in_flight",
+        "body_lines": [],
+        "blocked_by_ids": [],
+        "hold_age_days": 0,
+        "priority": null,
+        "pr_url": null,
+        "done": null,
+        "title": "Task 4",
+        "unresolved_blocker_ids": [],
+        "merged": null,
+        "body_excerpt": null,
+        "structured": true,
+        "current_role": "worker",
+        "hold_bucket": null,
+        "repo": "firstmate",
+        "captain_actionable": false,
+        "blocked_reason": null,
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "hold_reason": null,
+        "kind": "ship"
+      }
+    }
+  ],
+  "main_inventory": {
+    "valid": true,
+    "reason": null,
+    "orphan_in_flight": [],
+    "unstructured_current_count": 0
+  },
+  "contributions": {
+    "known": 0,
+    "checked": 0,
+    "counts": {
+      "captain": 0,
+      "fleet": 0,
+      "maintainer": 0,
+      "nobody": 0
+    },
+    "unmeasured": 0,
+    "complete": false,
+    "proven_clear": false,
+    "stale_verdicts": 0,
+    "missing_verdicts": 0,
+    "unreadable_records": 2,
+    "valid_until": 900,
+    "captain": [],
+    "captain_omitted": 0
+  },
+  "scout_reports": [],
+  "secondmate_current": {
+    "registry": {
+      "present": true,
+      "available": true,
+      "reason": null,
+      "provenance": "registered-table",
+      "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv/data/secondmates.md",
+      "freshness": {
+        "status": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z"
+      },
+      "records": [
+        {
+          "id": "mate-1",
+          "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-1",
+          "host": null,
+          "root": null,
+          "remote": false,
+          "registered": true,
+          "registry_error": null
+        },
+        {
+          "id": "mate-2",
+          "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-2",
+          "host": null,
+          "root": null,
+          "remote": false,
+          "registered": true,
+          "registry_error": null
+        }
+      ],
+      "input_truncated": false,
+      "records_truncated": false,
+      "complete": true,
+      "reasons": [],
+      "lines_in_window": 2,
+      "records_in_window": 2
+    },
+    "records": [
+      {
+        "id": "mate-1",
+        "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-1",
+        "host": null,
+        "remote": false,
+        "registered": true,
+        "spawn_gen": null,
+        "current": {
+          "state": "no_active_work",
+          "reason": null
+        },
+        "invalidity": {
+          "kind": null,
+          "ids": []
+        },
+        "reconcile_inventory": {
+          "kind": null,
+          "ids": []
+        },
+        "provenance": {
+          "selected": "structured-home",
+          "structured_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-1",
+          "summary_source": "local-ledger",
+          "summary_valid": true,
+          "trust": "complete",
+          "parent_event_role": "historical-only"
+        },
+        "freshness": {
+          "status": "fresh",
+          "observed_at": "2026-07-11T18:00:00Z",
+          "age_seconds": 0
+        },
+        "active_children": [],
+        "decisions_open": [],
+        "holds": [],
+        "queued": [],
+        "contributions": {
+          "known": 0,
+          "checked": 0,
+          "counts": {
+            "captain": 0,
+            "fleet": 0,
+            "maintainer": 0,
+            "nobody": 0
+          },
+          "unmeasured": 0,
+          "complete": true,
+          "proven_clear": true,
+          "stale_verdicts": 0,
+          "missing_verdicts": 0,
+          "unreadable_records": 0,
+          "valid_until": 900,
+          "captain": [],
+          "captain_omitted": 0
+        },
+        "landed": [
+          {
+            "id": "p1",
+            "title": "Phase",
+            "kind": "ship",
+            "hold_kind": null,
+            "pr_url": null,
+            "report_path": null,
+            "local_note": null,
+            "completion": {
+              "verb": "done",
+              "date": "2026-07-01"
+            }
+          }
+        ],
+        "endpoints": [],
+        "counts": {
+          "active_children": 0,
+          "decisions_open": 0,
+          "holds": 0,
+          "queued": 0,
+          "landed": 1,
+          "endpoints": 0
+        },
+        "omitted": [],
+        "parent_event": {
+          "raw": "needs-decision [key=last]: no trailing newline",
+          "note": "no trailing newline",
+          "age_seconds": null,
+          "open_activities": [
+            {
+              "key": "k1",
+              "verb": "working",
+              "summary": "phase two"
+            },
+            {
+              "key": "b2",
+              "verb": "working",
+              "summary": "unblocked"
+            }
+          ],
+          "open_decisions": [
+            {
+              "key": "k2",
+              "verb": "needs-decision",
+              "summary": "choose"
+            },
+            {
+              "key": "uni",
+              "verb": "needs-decision",
+              "summary": "choose café ✓ or naïve 🚀"
+            },
+            {
+              "key": "tab",
+              "verb": "blocked",
+              "summary": "note\twith\ttabs"
+            },
+            {
+              "key": "sp",
+              "verb": "needs-decision",
+              "summary": "leading spaces"
+            },
+            {
+              "key": "Up",
+              "verb": "needs-decision",
+              "summary": "Upper key"
+            },
+            {
+              "key": "default",
+              "verb": "needs-decision",
+              "summary": "keyless ä question"
+            },
+            {
+              "key": "gone",
+              "verb": "needs-decision",
+              "summary": "will be resolved"
+            },
+            {
+              "key": "b2",
+              "verb": "blocked",
+              "summary": "résumé blocker"
+            },
+            {
+              "key": "glob",
+              "verb": "needs-decision",
+              "summary": "re-asked * glob 中文"
+            },
+            {
+              "key": "crlf",
+              "verb": "needs-decision",
+              "summary": "windows line\r"
+            },
+            {
+              "key": "last",
+              "verb": "needs-decision",
+              "summary": "no trailing newline"
+            }
+          ],
+          "activity_scan": {
+            "records": [
+              {
+                "key": "k1",
+                "verb": "working",
+                "summary": "phase two"
+              },
+              {
+                "key": "b2",
+                "verb": "working",
+                "summary": "unblocked"
+              }
+            ],
+            "available": true,
+            "input_truncated": false,
+            "retained_truncated": false,
+            "reasons": [],
+            "lines_in_window": 18,
+            "records_in_window": 2
+          },
+          "reconciliation": {
+            "provenance": "parent-status-keyed-fold",
+            "trust": "untrusted-supplement",
+            "activities": [
+              {
+                "key": "k1",
+                "verb": "working",
+                "summary": "phase two",
+                "verdict": "contradicts",
+                "compared_to": "active_children",
+                "matched": null
+              },
+              {
+                "key": "b2",
+                "verb": "working",
+                "summary": "unblocked",
+                "verdict": "contradicts",
+                "compared_to": "active_children",
+                "matched": null
+              }
+            ],
+            "decisions": [
+              {
+                "key": "k2",
+                "verb": "needs-decision",
+                "summary": "choose",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "uni",
+                "verb": "needs-decision",
+                "summary": "choose café ✓ or naïve 🚀",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "tab",
+                "verb": "blocked",
+                "summary": "note\twith\ttabs",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open_or_holds",
+                "matched": null
+              },
+              {
+                "key": "sp",
+                "verb": "needs-decision",
+                "summary": "leading spaces",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "Up",
+                "verb": "needs-decision",
+                "summary": "Upper key",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "default",
+                "verb": "needs-decision",
+                "summary": "keyless ä question",
+                "verdict": "inconclusive",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "gone",
+                "verb": "needs-decision",
+                "summary": "will be resolved",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "b2",
+                "verb": "blocked",
+                "summary": "résumé blocker",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open_or_holds",
+                "matched": null
+              },
+              {
+                "key": "glob",
+                "verb": "needs-decision",
+                "summary": "re-asked * glob 中文",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "crlf",
+                "verb": "needs-decision",
+                "summary": "windows line\r",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "last",
+                "verb": "needs-decision",
+                "summary": "no trailing newline",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              }
+            ],
+            "contradiction": true,
+            "inconclusive": true
+          }
+        },
+        "terminal_evidence": {
+          "provenance": "parent-direct-report-terminal",
+          "trust": "untrusted-supplement",
+          "captured": false,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "freshness": "not-collected",
+          "reason": "no useful contradiction check",
+          "lines": 0,
+          "bytes": 0,
+          "event_note_seen": false,
+          "contradiction": false
+        },
+        "contradiction": true
+      },
+      {
+        "id": "mate-2",
+        "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-2",
+        "host": null,
+        "remote": false,
+        "registered": true,
+        "spawn_gen": null,
+        "current": {
+          "state": "no_active_work",
+          "reason": null
+        },
+        "invalidity": {
+          "kind": null,
+          "ids": []
+        },
+        "reconcile_inventory": {
+          "kind": null,
+          "ids": []
+        },
+        "provenance": {
+          "selected": "structured-home",
+          "structured_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-2",
+          "summary_source": "local-ledger",
+          "summary_valid": true,
+          "trust": "complete",
+          "parent_event_role": "historical-only"
+        },
+        "freshness": {
+          "status": "fresh",
+          "observed_at": "2026-07-11T18:00:00Z",
+          "age_seconds": 0
+        },
+        "active_children": [],
+        "decisions_open": [],
+        "holds": [],
+        "queued": [],
+        "contributions": {
+          "known": 0,
+          "checked": 0,
+          "counts": {
+            "captain": 0,
+            "fleet": 0,
+            "maintainer": 0,
+            "nobody": 0
+          },
+          "unmeasured": 0,
+          "complete": true,
+          "proven_clear": true,
+          "stale_verdicts": 0,
+          "missing_verdicts": 0,
+          "unreadable_records": 0,
+          "valid_until": 900,
+          "captain": [],
+          "captain_omitted": 0
+        },
+        "landed": [
+          {
+            "id": "p2",
+            "title": "Phase",
+            "kind": "ship",
+            "hold_kind": null,
+            "pr_url": null,
+            "report_path": null,
+            "local_note": null,
+            "completion": {
+              "verb": "done",
+              "date": "2026-07-01"
+            }
+          }
+        ],
+        "endpoints": [],
+        "counts": {
+          "active_children": 0,
+          "decisions_open": 0,
+          "holds": 0,
+          "queued": 0,
+          "landed": 1,
+          "endpoints": 0
+        },
+        "omitted": [],
+        "parent_event": {
+          "raw": "working [key=k1]: phase two",
+          "note": "phase two",
+          "age_seconds": null,
+          "open_activities": [
+            {
+              "key": "k1",
+              "verb": "working",
+              "summary": "phase two"
+            }
+          ],
+          "open_decisions": [
+            {
+              "key": "k2",
+              "verb": "needs-decision",
+              "summary": "choose"
+            }
+          ],
+          "activity_scan": {
+            "records": [
+              {
+                "key": "k1",
+                "verb": "working",
+                "summary": "phase two"
+              }
+            ],
+            "available": true,
+            "input_truncated": false,
+            "retained_truncated": false,
+            "reasons": [],
+            "lines_in_window": 3,
+            "records_in_window": 1
+          },
+          "reconciliation": {
+            "provenance": "parent-status-keyed-fold",
+            "trust": "untrusted-supplement",
+            "activities": [
+              {
+                "key": "k1",
+                "verb": "working",
+                "summary": "phase two",
+                "verdict": "contradicts",
+                "compared_to": "active_children",
+                "matched": null
+              }
+            ],
+            "decisions": [
+              {
+                "key": "k2",
+                "verb": "needs-decision",
+                "summary": "choose",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              }
+            ],
+            "contradiction": true,
+            "inconclusive": false
+          }
+        },
+        "terminal_evidence": {
+          "provenance": "parent-direct-report-terminal",
+          "trust": "untrusted-supplement",
+          "captured": true,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "freshness": "fresh",
+          "reason": null,
+          "lines": 2,
+          "bytes": 12,
+          "event_note_seen": false,
+          "contradiction": false
+        },
+        "contradiction": true
+      }
+    ],
+    "total_registered": 2,
+    "total": 2,
+    "shown": 2,
+    "truncated": 0
+  },
+  "secondmate_landed": {
+    "records": [
+      {
+        "id": "p2",
+        "title": "Phase",
+        "kind": "ship",
+        "hold_kind": null,
+        "pr_url": null,
+        "report_path": null,
+        "local_note": null,
+        "completion": {
+          "verb": "done",
+          "date": "2026-07-01"
+        },
+        "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-2",
+        "home_id": "mate-2"
+      },
+      {
+        "id": "p1",
+        "title": "Phase",
+        "kind": "ship",
+        "hold_kind": null,
+        "pr_url": null,
+        "report_path": null,
+        "local_note": null,
+        "completion": {
+          "verb": "done",
+          "date": "2026-07-01"
+        },
+        "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.sd6LSu/adv-mates/mate-1",
+        "home_id": "mate-1"
+      }
+    ],
+    "truncated": [],
+    "unreadable": [],
+    "partial": []
+  },
+  "secondmate_guidance": {
+    "note": "For kind=secondmate, bearings selects validated structured state from that registered home; parent events and bounded terminal evidence are fallback-only supplements and never current-state authority."
+  }
+}

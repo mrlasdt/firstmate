@@ -1,0 +1,10 @@
+old run1 real=10.62 user=10.54 sys=10.25 
+new run1 real=5.64 user=6.49 sys=5.15 
+old run2 real=13.63 user=11.02 sys=10.78 
+new run2 real=6.56 user=6.68 sys=5.37 
+old run3 real=11.94 user=10.68 sys=10.51 
+new run3 real=5.91 user=6.55 sys=5.26 
+old run4 real=12.43 user=10.78 sys=10.53 
+new run4 real=6.65 user=6.66 sys=5.41 
+old run5 real=10.45 user=10.37 sys=9.99 
+new run5 real=5.25 user=6.36 sys=5.07 
