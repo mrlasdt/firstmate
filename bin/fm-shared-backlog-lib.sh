@@ -283,13 +283,14 @@ fm_shared_backlog_handoff_set() {  # <effective-data-dir> <owner> <id>...
 # Direct readers of backlog.md (digests, snapshots) call this once and read
 # FM_SHARED_BACKLOG_READ_PATH: the home's own file unchanged for a primary or a
 # home that keeps its own list, or a temporary view of a shared mate's own rows
-# (the `owned` scope, or `mine` for a reader that runs tasks-axi on it), so no
-# other owner's task counts as the mate's work.
+# (the `owned` scope, `mine` for a reader that runs tasks-axi on it, or
+# `readable` for a reader that resolves blockers itself and then keeps only the
+# mate's own rows), so no other owner's task counts as the mate's work.
 # fm_shared_backlog_read_done removes any temporary view. Returns 2 on a record
 # that cannot be trusted, with FM_BACKLOG_TRANSITION_ERROR set.
 FM_SHARED_BACKLOG_READ_PATH=
 FM_SHARED_BACKLOG_READ_TMP=
-fm_shared_backlog_read_open() {  # <data-dir> [owned|mine]
+fm_shared_backlog_read_open() {  # <data-dir> [owned|mine|readable]
   local rc=0 scope=${2:-owned}
   FM_SHARED_BACKLOG_READ_PATH=${1%/}/backlog.md
   FM_SHARED_BACKLOG_READ_TMP=
@@ -392,6 +393,22 @@ fm_shared_backlog_real_blockers() {  # <readable-view>
     }
     { print }
   '
+}
+
+# Print <mine-view> with each row's self-naming stand-in blocker removed, so a
+# reader that renders its title lines directly names only the real blockers.
+fm_shared_backlog_drop_standins() {  # <mine-view>
+  awk -v owners=/dev/null "$FM_SHARED_BACKLOG_AWK_ROWS"'
+    {
+      id = rowid($0)
+      if (id == "") { print; next }
+      s = $0; t = ""
+      while (match(s, / \([^()]*\)$/)) { t = substr(s, RSTART) t; s = substr(s, 1, RSTART - 1) }
+      tok = " blocked-by: " id
+      if (length(s) > length(tok) && substr(s, length(s) - length(tok) + 1) == tok) s = substr(s, 1, length(s) - length(tok))
+      print s t
+    }
+  ' "$1"
 }
 
 # Print every task id in <backlog> one per line.

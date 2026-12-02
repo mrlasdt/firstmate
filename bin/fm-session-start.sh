@@ -441,11 +441,15 @@ print_backlog_pointer() {
 # because awk's -v applies escape processing before the regex is ever compiled.
 MANUAL_KEEP_RE='[(]hold|blocked-by:'
 
-print_backlog_manual_compact() {
-  local path=$1 reason=$2
+print_backlog_manual_compact() {  # <path> <reason> [readable] - a [readable] marks <path> a `mine` view
+  local path=$1 reason=$2 readable=${3:-}
   printf 'compact backlog listing (%s; done rows omitted; every in-flight, held, and blocked title line kept; other queued bounded to %s; indented task bodies omitted)\n' \
     "$reason" "$QUEUED_LIMIT"
-  awk -v max="$QUEUED_LIMIT" -v keep_re="$MANUAL_KEEP_RE" '
+  if [ -n "$readable" ]; then
+    fm_shared_backlog_drop_standins "$path"
+  else
+    cat -- "$path"
+  fi | awk -v max="$QUEUED_LIMIT" -v keep_re="$MANUAL_KEEP_RE" '
     function state_for_heading(line, heading) {
       heading = line
       sub(/^##[[:space:]]+/, "", heading)
@@ -481,7 +485,7 @@ print_backlog_manual_compact() {
         }
       }
     }
-  ' "$path" | fm_hold_reason_decode_stream markdown
+  ' | fm_hold_reason_decode_stream markdown
 }
 
 # tasks-axi closes every listing with its own help block. This section composes
@@ -557,7 +561,7 @@ print_backlog_tasks_axi_compact() {  # <path> [readable]
   fi
   printf 'tasks-axi compact listing failed; falling back to title-line rendering.\n'
   printf '%s\n' "$err"
-  print_backlog_manual_compact "$path" "fallback"
+  print_backlog_manual_compact "$path" "fallback" "$readable"
 }
 
 print_backlog_compact() {  # <path> <label> [readable]
@@ -568,9 +572,9 @@ print_backlog_compact() {  # <path> <label> [readable]
       if fm_tasks_axi_backend_available "$CONFIG"; then
         print_backlog_tasks_axi_compact "$path" "$readable"
       elif fm_backlog_backend_manual "$CONFIG"; then
-        print_backlog_manual_compact "$path" "manual backend"
+        print_backlog_manual_compact "$path" "manual backend" "$readable"
       else
-        print_backlog_manual_compact "$path" "tasks-axi unavailable or incompatible"
+        print_backlog_manual_compact "$path" "tasks-axi unavailable or incompatible" "$readable"
       fi
       print_backlog_pointer
     else

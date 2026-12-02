@@ -592,6 +592,46 @@ test_mate_home_records_skip_foreign_blockers() {
   pass "a mate home's record hygiene and held listing skip the other owners' blocker rows"
 }
 
+test_mate_snapshot_reads_blockers_as_main_does() {
+  local primary mate out verb='done'
+  primary=$(mk_primary snap-main)
+  mate=$(mk_mate "$primary" snap-mate sn1)
+  add_task "$primary" main-gone "Main finishing" || fail "add failed"
+  tx "$primary" start main-gone >/dev/null 2>&1 || fail "start failed"
+  add_task "$primary" main-open "Main open" || fail "add failed"
+  tx "$mate" add mate-after-gone "Mate after the finished task" --kind ship --repo alpha --blocked-by main-gone >/dev/null 2>&1 || fail "mate blocked add failed"
+  tx "$mate" hold mate-after-gone --reason "mate call" --kind captain >/dev/null 2>&1 || fail "mate hold failed"
+  tx "$mate" add mate-after-open "Mate after the open task" --kind ship --repo alpha --blocked-by main-open >/dev/null 2>&1 || fail "mate blocked add failed"
+  tx "$primary" "$verb" main-gone >/dev/null 2>&1 || fail "main's done failed"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-fleet-snapshot.sh" 2>/dev/null) || fail "the mate's snapshot failed"
+  assert_equals '[]' "$(printf '%s' "$out" | jq -c '[.backlog.records[] | select(.id == "mate-after-gone") | .unresolved_blocker_ids[]]')" \
+    "the mate's snapshot still reads main's finished task as an open blocker"
+  assert_equals '"live"' "$(printf '%s' "$out" | jq -c '.backlog.records[] | select(.id == "mate-after-gone") | .hold_bucket')" \
+    "the mate's hold behind main's finished task does not read as a live decision"
+  assert_equals '["main-open"]' "$(printf '%s' "$out" | jq -c '[.backlog.records[] | select(.id == "mate-after-open") | .unresolved_blocker_ids[]]')" \
+    "the mate's snapshot does not read main's open task as an open blocker"
+  assert_equals '["mate-after-gone","mate-after-open"]' "$(printf '%s' "$out" | jq -c '[.backlog.records[] | select(.structured) | .id] | sort')" \
+    "the mate's snapshot lists tasks other than its own"
+  pass "a mate's snapshot reads another owner's blockers as main does: finished ones clear, open ones block"
+}
+
+test_mate_manual_digest_names_real_blockers() {
+  local primary mate out line
+  primary=$(mk_primary man-main)
+  mate=$(mk_mate "$primary" man-mate mn1)
+  add_task "$primary" main-fly "Main in flight" || fail "add failed"
+  tx "$primary" start main-fly >/dev/null 2>&1 || fail "start failed"
+  tx "$mate" add mate-r1 "Mate after flight" --kind ship --repo alpha --blocked-by main-fly >/dev/null 2>&1 || fail "mate blocked add failed"
+  printf 'manual\n' > "$mate/config/backlog-backend"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-session-start.sh" 2>&1) || true
+  assert_contains "$out" "manual backend" "the mate's digest did not use the manual listing"
+  line=$(printf '%s\n' "$out" | grep -E '^- \[ \] mate-r1 - ' | head -1)
+  assert_contains "$line" "blocked-by: main-fly" "the mate's manual digest does not name its real blocker"
+  assert_not_contains "$line" "blocked-by: mate-r1" "the mate's manual digest reads its task as blocked by itself"
+  assert_not_contains "$out" "- [ ] main-fly - " "the mate's manual digest lists main's task as its own"
+  pass "a mate's manual digest names each task's real blocker"
+}
+
 merge_run() {  # <primary> [args]
   local primary=$1
   shift
@@ -927,6 +967,8 @@ fm_test_run \
   test_handoff_keeps_links_to_another_mates_task \
   test_mate_reads_count_only_its_own_rows \
   test_mate_home_records_skip_foreign_blockers \
+  test_mate_snapshot_reads_blockers_as_main_does \
+  test_mate_manual_digest_names_real_blockers \
   test_merge_dry_run_reports_and_changes_nothing \
   test_merge_apply_keeps_every_task \
   test_merge_apply_is_idempotent \
