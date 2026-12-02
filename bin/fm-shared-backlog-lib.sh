@@ -178,6 +178,8 @@ FM_SHARED_BACKLOG_AWK_ROWS='
 # same rows for tasks-axi, which reads a blocker missing from its file as
 # resolved: an open row blocked by an open row of another owner also names
 # itself as a blocker there, so it still reads as blocked and never as ready.
+# That stand-in is for tasks-axi's counting only; fm_shared_backlog_real_blockers
+# puts the real blockers back into any listing a person reads.
 fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out> [readable|owned|mine]
   local owners=$2
   [ -f "$owners" ] || owners=/dev/null
@@ -321,6 +323,78 @@ fm_shared_backlog_make_view() {  # <effective-data-dir> <owner> [readable|owned|
 }
 
 # Print every task id in <backlog> one per line.
+# Filter tasks-axi output (stdin to stdout) read from a `mine` view so its rows
+# name their real blockers: in every table with `id` and `blocked_by` columns, a
+# row whose blocked_by names the row itself (the `mine` stand-in) gets the
+# blocked_by that tasks-axi reports for that row over <readable-view>, which
+# holds the other owners' blocker rows. Every other byte passes unchanged, so
+# the row set, counts, and readiness stay the `mine` view's own.
+fm_shared_backlog_real_blockers() {  # <readable-view>
+  local real
+  real=$(tasks-axi list --file "$1" --fields blocked_by) || return 1
+  FM_SHARED_BACKLOG_REAL="$real" awk '
+    function cells(s, out,   n, i, c, q, cur) {
+      n = 0; cur = ""; q = 0
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (q) {
+          cur = cur c
+          if (c == "\\") { i++; cur = cur substr(s, i, 1) } else if (c == "\"") q = 0
+          continue
+        }
+        if (c == ",") { out[++n] = cur; cur = ""; continue }
+        if (c == "\"") q = 1
+        cur = cur c
+      }
+      out[++n] = cur
+      return n
+    }
+    function unquote(s) {
+      if (s ~ /^".*"$/) { s = substr(s, 2, length(s) - 2); gsub(/\\"/, "\"", s); gsub(/\\\\/, "\\", s) }
+      return s
+    }
+    # header(line): set indent, idcol and bycol for a TOON table header line.
+    function header(s,   f, n, i, fields) {
+      if (!match(s, /^ *[A-Za-z_]+\[[0-9]+\]\{[^}]*\}:$/)) return 0
+      match(s, /^ */); indent = RLENGTH
+      f = s; sub(/^[^{]*\{/, "", f); sub(/\}:$/, "", f)
+      n = split(f, fields, ","); idcol = 0; bycol = 0
+      for (i = 1; i <= n; i++) { if (fields[i] == "id") idcol = i; if (fields[i] == "blocked_by") bycol = i }
+      return 1
+    }
+    BEGIN {
+      n = split(ENVIRON["FM_SHARED_BACKLOG_REAL"], lines, "\n")
+      for (k = 1; k <= n; k++) {
+        if (header(lines[k])) { tab = (idcol && bycol); continue }
+        if (!tab) continue
+        match(lines[k], /^ */)
+        if (RLENGTH <= indent) { tab = 0; continue }
+        c = cells(substr(lines[k], RLENGTH + 1), row)
+        real[unquote(row[idcol])] = row[bycol]
+      }
+      tab = 0
+    }
+    header($0) { tab = (idcol && bycol); print; next }
+    tab {
+      match($0, /^ */)
+      if (RLENGTH <= indent) { tab = 0; print; next }
+      lead = substr($0, 1, RLENGTH)
+      c = cells(substr($0, RLENGTH + 1), row)
+      id = unquote(row[idcol])
+      self = 0
+      m = split(unquote(row[bycol]), by, ",")
+      for (j = 1; j <= m; j++) if (by[j] == id) self = 1
+      if (!self || !(id in real)) { print; next }
+      row[bycol] = real[id]
+      out = row[1]
+      for (j = 2; j <= c; j++) out = out "," row[j]
+      print lead out
+      next
+    }
+    { print }
+  '
+}
+
 fm_shared_backlog_row_ids() {  # <backlog>
   awk '
     /^## / { s = $0; next }

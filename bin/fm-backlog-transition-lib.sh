@@ -464,7 +464,9 @@ fm_backlog_row_list() {  # <resolved-data-dir> [flag...]
   fi
   if [ -n "$FM_BACKLOG_AXI_FILE" ] && [ -n "$FM_BACKLOG_AXI_OWNER" ]; then
     local view list_status
-    view=$(fm_shared_backlog_make_view "$FM_BACKLOG_AXI_DATA" "$FM_BACKLOG_AXI_OWNER") || {
+    # Its callers want this home's own rows only, never the other owners'
+    # blocker rows a readable view would carry.
+    view=$(fm_shared_backlog_make_view "$FM_BACKLOG_AXI_DATA" "$FM_BACKLOG_AXI_OWNER" owned) || {
       printf 'cannot build the owner view of the shared backlog\n'
       return 1
     }

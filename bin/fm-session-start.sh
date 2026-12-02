@@ -519,13 +519,26 @@ print_ready_queued_bounded() {
   '
 }
 
-print_backlog_tasks_axi_compact() {
-  local path=$1 in_flight held blocked ready err
-  if ! in_flight=$(tasks-axi list --file "$path" --state in_flight --fields "$BACKLOG_FIELDS" 2>&1); then
+# backlog_list <path> <readable> <tasks-axi list flags...>: list <path>; a
+# secondmate's `mine` view also takes each row's real blockers from <readable>.
+backlog_list() {
+  local path=$1 readable=$2 out
+  shift 2
+  out=$(tasks-axi list --file "$path" "$@" 2>&1) || { printf '%s\n' "$out"; return 1; }
+  if [ -z "$readable" ]; then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$out" | fm_shared_backlog_real_blockers "$readable" 2>&1
+  fi
+}
+
+print_backlog_tasks_axi_compact() {  # <path> [readable]
+  local path=$1 readable=${2:-} in_flight held blocked ready err
+  if ! in_flight=$(backlog_list "$path" "$readable" --state in_flight --fields "$BACKLOG_FIELDS"); then
     err=$in_flight
-  elif ! held=$(tasks-axi list --file "$path" --state held --fields "$BACKLOG_FIELDS" 2>&1); then
+  elif ! held=$(backlog_list "$path" "$readable" --state held --fields "$BACKLOG_FIELDS"); then
     err=$held
-  elif ! blocked=$(tasks-axi list --file "$path" --state queued --blocked --fields "$BACKLOG_FIELDS" 2>&1); then
+  elif ! blocked=$(backlog_list "$path" "$readable" --state queued --blocked --fields "$BACKLOG_FIELDS"); then
     err=$blocked
   elif ! ready=$(tasks-axi ready --file "$path" 2>&1); then
     err=$ready
@@ -547,13 +560,13 @@ print_backlog_tasks_axi_compact() {
   print_backlog_manual_compact "$path" "fallback"
 }
 
-print_backlog_compact() {
-  local path=$1 label=$2
+print_backlog_compact() {  # <path> <label> [readable]
+  local path=$1 label=$2 readable=${3:-}
   subsection "$label"
   if [ -f "$path" ]; then
     if [ -s "$path" ]; then
       if fm_tasks_axi_backend_available "$CONFIG"; then
-        print_backlog_tasks_axi_compact "$path"
+        print_backlog_tasks_axi_compact "$path" "$readable"
       elif fm_backlog_backend_manual "$CONFIG"; then
         print_backlog_manual_compact "$path" "manual backend"
       else
@@ -927,7 +940,13 @@ stage fleet-state
 section "FLEET STATE"
 if fm_shared_backlog_read_open "$DATA" mine; then
   if [ -n "$FM_SHARED_BACKLOG_OWNER" ]; then
-    print_backlog_compact "$FM_SHARED_BACKLOG_READ_PATH" "shared backlog (owner $FM_SHARED_BACKLOG_OWNER)"
+    if READABLE_VIEW=$(fm_shared_backlog_make_view "$FM_SHARED_BACKLOG_DATA" "$FM_SHARED_BACKLOG_OWNER" readable); then
+      print_backlog_compact "$FM_SHARED_BACKLOG_READ_PATH" "shared backlog (owner $FM_SHARED_BACKLOG_OWNER)" "$READABLE_VIEW"
+      rm -f "$READABLE_VIEW"
+    else
+      subsection "shared backlog (owner $FM_SHARED_BACKLOG_OWNER)"
+      printf 'UNREADABLE: cannot build the owner view of the shared backlog\n'
+    fi
   else
     print_backlog_compact "$FM_SHARED_BACKLOG_READ_PATH" "data/backlog.md"
   fi

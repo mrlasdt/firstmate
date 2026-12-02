@@ -162,10 +162,11 @@ fi
 OWNER=$FM_BACKLOG_AXI_OWNER
 SHARED=$FM_BACKLOG_AXI_DATA
 VERB=${1:-}
-VIEW=''
+VIEW='' READABLE=''
 # shellcheck disable=SC2329 # Invoked by the EXIT trap below.
 cleanup() {
   [ -z "$VIEW" ] || rm -f "$VIEW"
+  [ -z "$READABLE" ] || rm -f "$READABLE"
   fm_shared_backlog_lock_release
 }
 trap 'cleanup' EXIT
@@ -210,6 +211,16 @@ case "$KIND" in
         set -o pipefail
         tasks-axi ${ARGS[@]+"${ARGS[@]}"} | fm_hold_reason_decode_stream
         exit $?
+        ;;
+      '')
+        if [ -n "$OWNER" ]; then
+          # The dashboard counts readiness over the `mine` view and names each
+          # row's real blockers from the readable one.
+          READABLE=$(fm_shared_backlog_make_view "$SHARED" "$OWNER" readable) || fail "cannot build the owner view of the shared backlog"
+          set -o pipefail
+          tasks-axi ${ARGS[@]+"${ARGS[@]}"} | fm_shared_backlog_real_blockers "$READABLE"
+          exit $?
+        fi
         ;;
     esac
     tasks-axi ${ARGS[@]+"${ARGS[@]}"}

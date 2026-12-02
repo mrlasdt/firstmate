@@ -498,6 +498,23 @@ EOF
   pass "a handoff keeps and names links to a task another mate owns"
 }
 
+# assert_rows_name_real_blockers <output> <where>: in a listing from the fixture
+# below, main's tasks never appear as rows of their own, and each mate row names
+# its real main blocker rather than itself.
+assert_rows_name_real_blockers() {
+  local out=$1 where=$2 pair id blocker line
+  if printf '%s\n' "$out" | grep -Eq '^ +main-(fly|q|held),'; then
+    fail "main's task reads as a row of its own in $where: $out"
+  fi
+  for pair in mate-r1:main-fly mate-r2:main-q mate-r3:main-held; do
+    id=${pair%%:*}
+    blocker=${pair#*:}
+    line=$(printf '%s\n' "$out" | grep -E "^ +$id," | head -1)
+    assert_contains "$line" "$blocker" "$id does not name its real blocker $blocker in $where"
+    assert_not_contains "${line#*"$id",}" "$id" "$id reads as blocked by itself in $where"
+  done
+}
+
 test_mate_reads_count_only_its_own_rows() {
   local primary mate out verb id
   primary=$(mk_primary own-main)
@@ -511,13 +528,15 @@ test_mate_reads_count_only_its_own_rows() {
   tx "$mate" add mate-r2 "Mate after queued" --kind ship --repo alpha --blocked-by main-q >/dev/null 2>&1 || fail "mate blocked add failed"
   tx "$mate" add mate-r3 "Mate after held" --kind ship --repo alpha --blocked-by main-held >/dev/null 2>&1 || fail "mate blocked add failed"
   add_task "$mate" mate-free "Mate free" || fail "mate add failed"
-  for verb in ready ''; do
-    out=$(tx "$mate" ${verb:+"$verb"} 2>&1) || fail "the mate's tasks-axi ${verb:-dashboard} failed: $out"
-    assert_contains "$out" mate-free "the mate's free task is missing from ${verb:-the dashboard}"
-    for id in main-fly main-q main-held; do
-      assert_not_contains "$out" "$id" "main's task $id reads as the mate's work in ${verb:-the dashboard}"
-    done
+  out=$(tx "$mate" ready 2>&1) || fail "the mate's tasks-axi ready failed: $out"
+  assert_contains "$out" mate-free "the mate's free task is missing from ready"
+  for id in main-fly main-q main-held; do
+    assert_not_contains "$out" "$id" "main's task $id reads as the mate's ready work"
   done
+  out=$(tx "$mate" 2>&1) || fail "the mate's tasks-axi dashboard failed: $out"
+  assert_contains "$out" mate-free "the mate's free task is missing from the dashboard"
+  assert_contains "$out" "ready: 1" "the mate's dashboard does not count only its free task as ready"
+  assert_rows_name_real_blockers "$out" "the mate's dashboard"
   out=$(tx "$mate" ready --include-held 2>&1)
   for id in mate-r1 mate-r2 mate-r3 main-held; do
     assert_not_contains "$out" "$id" "$id reads as the mate's ready or held work"
@@ -533,9 +552,7 @@ test_mate_reads_count_only_its_own_rows() {
     "the mate's snapshot does not read its tasks as blocked by main's open tasks"
   out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-session-start.sh" 2>&1) || true
   assert_contains "$out" mate-free "the mate's digest lacks its own task"
-  for id in main-fly main-q main-held; do
-    assert_not_contains "$out" "$id" "the mate's digest lists main's task $id"
-  done
+  assert_rows_name_real_blockers "$out" "the mate's digest"
   assert_not_contains "$(printf '%s\n' "$out" | sed -n '/^ready queued/,/^(shown/p')" mate-r2 "the mate's digest lists its blocked task as ready"
   out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-inbox.sh" status 2>&1) || true
   assert_not_contains "$out" main-fly "the mate's inbox status lists main's in-flight task"
@@ -544,6 +561,32 @@ test_mate_reads_count_only_its_own_rows() {
     fm_backlog_row_probe "$2" mate-r2; printf "%s|%s\n" "$FM_BACKLOG_ROW_RESULT" "$FM_BACKLOG_ROW_STATE"' _ "$ROOT" "$mate/data" 2>&1)
   assert_equals "not_found"$'\n'"found|queued no yes" "$out" "the dispatch probe reports main's task as the mate's or loses the mate's blocked state"
   pass "a mate's ready, digest, snapshot, inbox, and dispatch reads count only its own rows"
+}
+
+test_mate_home_records_skip_foreign_blockers() {
+  local primary mate out
+  primary=$(mk_primary rec-main)
+  mate=$(mk_mate "$primary" rec-mate rc1)
+  add_task "$primary" main-fly "Main in flight" || fail "add failed"
+  tx "$primary" start main-fly >/dev/null 2>&1 || fail "start failed"
+  add_task "$primary" main-held "Main held" || fail "add failed"
+  tx "$primary" hold main-held --reason "main call" --kind captain >/dev/null 2>&1 || fail "hold failed"
+  tx "$mate" add mate-after "Mate after main" --kind ship --repo alpha --blocked-by main-fly --blocked-by main-held >/dev/null 2>&1 || fail "mate blocked add failed"
+  add_task "$mate" mate-fly "Mate in flight" || fail "mate add failed"
+  tx "$mate" start mate-fly >/dev/null 2>&1 || fail "mate start failed"
+  add_task "$mate" mate-held "Mate held" || fail "mate add failed"
+  tx "$mate" hold mate-held --reason "mate call" --kind captain >/dev/null 2>&1 || fail "mate hold failed"
+  : > "$mate/config/record-hygiene"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-session-start.sh" 2>&1) || true
+  assert_contains "$out" "RECORD_HYGIENE: In-flight backlog row without metadata: mate-fly" \
+    "the mate's record-hygiene report does not check its own in-flight task"
+  assert_not_contains "$out" "without metadata: main-fly" \
+    "the mate's record-hygiene report calls main's in-flight blocker an orphan"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-afk-return.sh" check 2>&1) || true
+  out=$(printf '%s\n' "$out" | sed -n '/^Waiting on you:/,/^Tried and failed/p')
+  assert_contains "$out" mate-held "the mate's return brief does not list its own held task"
+  assert_not_contains "$out" main-held "the mate's return brief lists main's held blocker as its own hold"
+  pass "a mate home's record hygiene and held listing skip the other owners' blocker rows"
 }
 
 merge_run() {  # <primary> [args]
@@ -880,6 +923,7 @@ fm_test_run \
   test_handoff_to_a_shared_mate_moves_whole_connected_sets \
   test_handoff_keeps_links_to_another_mates_task \
   test_mate_reads_count_only_its_own_rows \
+  test_mate_home_records_skip_foreign_blockers \
   test_merge_dry_run_reports_and_changes_nothing \
   test_merge_apply_keeps_every_task \
   test_merge_apply_is_idempotent \
