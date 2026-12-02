@@ -6,8 +6,9 @@
 #   fm-afk-return.sh          Stop away mode, render the return brief, and open/check the gate.
 #   fm-afk-return.sh begin    Same as the default command.
 #   fm-afk-return.sh check    Re-render the brief and close the gate only after blockers resolve.
-#   fm-afk-return.sh guard    Read-only consult: exit 3 while away mode is still
-#                            active, exit 4 while return catch-up is pending.
+#   fm-afk-return.sh guard    Read-only consult: exit 3 while away mode (not
+#                            quiet mode) is still active, exit 4 while return
+#                            catch-up is pending.
 #   fm-afk-return.sh catchup-summary  Read-only catch-up projection for a reporting surface.
 #
 # THE RETURN BRIEF (stdout, on begin and on every check) is rendered from durable
@@ -76,7 +77,7 @@ CONTRACT="$SCRIPT_DIR/fm-afk-contract.sh"
 . "$SCRIPT_DIR/fm-hold-reason-lib.sh"
 
 usage() {
-  sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 clean_field() {
@@ -293,9 +294,24 @@ catchup_summary() {
   printf '%s\t%s\n' "$count" "$reason"
 }
 
+# True while an away window is active. The away daemon flag (state/.afk,
+# bin/fm-wake-lib.sh fm_afk_mode) and the posture record (state/.afk-contract,
+# bin/fm-afk-contract.sh mode) are both read: either one reading away is away,
+# while quiet mode is a present captain and holds nothing for a return.
+# fm-wake-lib.sh is sourced only once the flag exists, so the state directory
+# its initialization ensures already exists and the guard stays read-only.
+away_window_active() {
+  if [ -e "$STATE/.afk" ]; then
+    # shellcheck source=bin/fm-wake-lib.sh
+    command -v fm_afk_mode >/dev/null 2>&1 || . "$SCRIPT_DIR/fm-wake-lib.sh"
+    [ "$(fm_afk_mode "$STATE")" = quiet ] || return 0
+  fi
+  fm_afk_contract_away_present "$STATE"
+}
+
 return_guard() {
   local reasons
-  if [ -e "$STATE/.afk" ] || fm_afk_contract_present "$STATE"; then
+  if away_window_active; then
     printf 'fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work\n' >&2
     return 3
   fi
@@ -910,9 +926,9 @@ main() {
   esac
 
   # The mutating begin/check paths need locks, the keyed status fold, and the
-  # backlog reader. `guard` returned above without sourcing fm-wake-lib.sh,
-  # whose initialization creates the state directory, so the advertised
-  # read-only guard is literal.
+  # backlog reader. `guard` returned above, sourcing fm-wake-lib.sh (whose
+  # initialization creates the state directory) only when state/.afk already
+  # exists, so the advertised read-only guard is literal.
   # shellcheck source=bin/fm-wake-lib.sh
   . "$SCRIPT_DIR/fm-wake-lib.sh"
   # shellcheck source=bin/fm-tasks-axi-lib.sh

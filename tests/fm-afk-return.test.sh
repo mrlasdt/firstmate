@@ -347,7 +347,7 @@ test_away_reentry_refuses_pending_return_gate() {
 test_return_is_mode_agnostic_for_quiet_mode() {
   # kunchenguid/firstmate#2356's /quiet off calls this exact script, unchanged
   # - it must behave identically whether state/.afk declares "away" or
-  # "quiet", since return_guard/return_reconcile only ever test presence.
+  # "quiet", since return_reconcile only ever tests presence.
   local dir out
   dir="$TMP_ROOT/quiet-mode-return"
   install_runner "$dir"
@@ -909,6 +909,49 @@ test_statusful_leftover_record_lets_catchup_clear() {
   pass "a leftover record with a readable status file lets return catch-up clear"
 }
 
+guard_rc() {  # <case-dir> -> the guard's exit code; its stderr lands in <case-dir>/guard.err
+  local dir=$1 rc=0
+  FM_HOME="$dir/home" FM_STATE_OVERRIDE="$dir/home/state" "$dir/bin/fm-afk-return.sh" guard \
+    2>"$dir/guard.err" || rc=$?
+  printf '%s\n' "$rc"
+}
+
+test_return_guard_lets_quiet_mode_through_and_keeps_away_refusing() {
+  local dir rc
+  dir="$TMP_ROOT/guard-quiet"
+  install_runner "$dir"
+  printf 'quiet\n%s\n' "$(date +%s)" > "$dir/home/state/.afk"
+  FM_AFK_MODE=quiet contract_in "$dir" enter >/dev/null 2>&1 || fail "could not write the quiet record"
+  rc=$(guard_rc "$dir")
+  [ "$rc" -eq 0 ] || fail "guard refused a quiet-mode home (rc=$rc): $(cat "$dir/guard.err")"
+
+  # Either source reading away still refuses: a quiet flag beside an away record.
+  dir="$TMP_ROOT/guard-quiet-flag-away-record"
+  install_runner "$dir"
+  printf 'quiet\n%s\n' "$(date +%s)" > "$dir/home/state/.afk"
+  contract_in "$dir" enter >/dev/null 2>&1 || fail "could not write the away record"
+  rc=$(guard_rc "$dir")
+  [ "$rc" -eq 3 ] || fail "guard let an away record through beside a quiet flag (rc=$rc)"
+
+  # An away (or legacy bare-epoch) flag beside a quiet record.
+  dir="$TMP_ROOT/guard-away-flag-quiet-record"
+  install_runner "$dir"
+  printf '%s\n' "$(date +%s)" > "$dir/home/state/.afk"
+  FM_AFK_MODE=quiet contract_in "$dir" enter >/dev/null 2>&1 || fail "could not write the quiet record"
+  rc=$(guard_rc "$dir")
+  [ "$rc" -eq 3 ] || fail "guard let a legacy away flag through beside a quiet record (rc=$rc)"
+  assert_contains "$(cat "$dir/guard.err")" 'away mode is still active' "guard did not name the away posture"
+
+  # A quiet posture still reports a pending return catch-up as before.
+  dir="$TMP_ROOT/guard-quiet-catchup"
+  install_runner "$dir"
+  printf 'quiet\n%s\n' "$(date +%s)" > "$dir/home/state/.afk"
+  printf 'blocker\tx\tpending thing\n' > "$dir/home/state/.afk-return-catchup"
+  rc=$(guard_rc "$dir")
+  [ "$rc" -eq 4 ] || fail "guard hid a pending return catch-up in quiet mode (rc=$rc)"
+  pass "the read-only guard lets quiet mode through while any away source still refuses"
+}
+
 test_return_guard_refuses_while_the_record_exists() {
   local dir out rc
   dir="$TMP_ROOT/guard-record"
@@ -1408,6 +1451,7 @@ test_unreadable_status_file_keeps_catchup_gated
 test_statusless_leftover_record_keeps_catchup_gated_until_cleanup
 test_statusful_leftover_record_lets_catchup_clear
 test_return_guard_refuses_while_the_record_exists
+test_return_guard_lets_quiet_mode_through_and_keeps_away_refusing
 test_return_brief_health_leads_with_a_gap
 test_return_brief_does_not_report_an_acked_watcher_down_marker_as_a_gap
 test_return_brief_reports_only_an_open_downtime_episode_as_a_gap
