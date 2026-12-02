@@ -275,8 +275,9 @@ Each local per-task current-state read is bounded by FM_SNAPSHOT_CREW_STATE_TIME
 observations run in batches of up to FM_SNAPSHOT_LOCAL_READ_CONCURRENCY tasks
 (default 8), each task's status-history fold and row composition running in its
 own observation worker, and each batch waits for its slowest task before the next
-batch starts. That fold and the bounded current-state read both scan the task's
-whole status history, so collection time still grows with accumulated history.
+batch starts. That fold scans the task's whole status history once and is handed
+to the bounded current-state read, so collection time still grows with
+accumulated history.
 Remote secondmate endpoint liveness is not probed by this command.
 Terminal contradiction evidence uses
 FM_SNAPSHOT_TERMINAL_LINES, FM_SNAPSHOT_TERMINAL_BYTES, and
