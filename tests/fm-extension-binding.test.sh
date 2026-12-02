@@ -1241,7 +1241,7 @@ fi
 if section_enabled lifecycle-host-errors; then
 host_error_case() {
   local shape=$1 case_root="$TMP_ROOT/host-error-$1" home package installed binding_file saved_binding
-  local source="host-error-$1" expected_code poll_count result_count command round log runner_pid result
+  local source="host-error-$1" owner_token expected_code poll_count result_count command round log runner_pid result
   local HOME XDG_STATE_HOME FM_PROCEVENT_CLAIM_ROOT PROCEVENT=$PROCEVENT
   mkdir -p "$case_root/user-home"
   export HOME="$case_root/user-home" XDG_STATE_HOME="$case_root/xdg"
@@ -1254,10 +1254,29 @@ host_error_case() {
   installed=$(binding_value "$home" "org.example.$shape" package_root)
   binding_file="$home/config/extensions.d/org.example.$shape.json"
   fm_test_track_procevent_home "$home" "$FM_PROCEVENT_CLAIM_ROOT"
-  FM_HOME="$home" "$PROCEVENT" register-extension ext-host-error "$source" --config-ref replay-no-result >/dev/null \
-    || fail "cannot register $shape fixture"
-  FM_HOME="$home" "$PROCEVENT" start "$source" > "$case_root/healthy.out" \
-    || fail "healthy $shape fixture failed"
+  register_source() {
+    owner_token=$(FM_HOME="$home" "$PROCEVENT" register-extension ext-host-error "$source" --config-ref replay-no-result \
+      | sed -n 's/^owner-token: //p')
+    [ -n "$owner_token" ] || fail "cannot register $shape fixture"
+  }
+  # A clean empty round chains a successor listener, so retiring and then
+  # registering the source again leaves the next round with nothing running.
+  # A fresh registration launches without waiting, so the first round can use a
+  # long launch floor that keeps its successor from polling inside this test.
+  # The recovery round keeps the case's one-second floor and is asserted right
+  # after it returns, before that successor's first poll.
+  clean_round() {  # <output-file> <failure-message> <launch-floor-seconds>
+    FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=$3 FM_HOME="$home" "$PROCEVENT" start "$source" > "$1" 2>&1 \
+      || fail "$2"
+  }
+  settle_listener() {
+    FM_HOME="$home" "$PROCEVENT" retire "$source" --if-owner "$owner_token" >/dev/null \
+      || fail "cannot retire the $shape successor listener"
+    register_source
+  }
+  register_source
+  clean_round "$case_root/healthy.out" "healthy $shape fixture failed" 3600
+  settle_listener
   poll_count="$home/state/extensions/org.example.$shape/request-ids"
   [ "$(wc -l < "$poll_count" | tr -d ' ')" -eq 1 ] || fail "healthy poll did not reach adapter"
   case "$shape" in
@@ -1319,11 +1338,12 @@ host_error_case() {
     conflict) cp "$case_root/other-binding.saved" "$home/config/extensions.d/org.example.other.json" ;;
     barrier) mv "$case_root/code/bin/fm-extension-launch-barrier.original.mjs" "$case_root/code/bin/fm-extension-launch-barrier.mjs" ;;
   esac
-  FM_HOME="$home" "$PROCEVENT" start "$source" > "$case_root/recovery.out" 2>&1 || fail "$shape recovery failed"
+  clean_round "$case_root/recovery.out" "$shape recovery failed" 1
   assert_contains "$(cat "$case_root/recovery.out")" 'no-result:' "$shape recovery did not complete"
   [ "$(wc -l < "$poll_count" | tr -d ' ')" -eq 2 ] || fail "$shape recovery was blocked by old evidence"
   assert_absent "$home/state/procevent-inbox/$source.2.result" "$shape recovery allocated another error"
   assert_absent "$home/state/procevent-inbox/$source.1.handled" "$shape recovery acknowledged old evidence"
+  settle_listener
 
   # A changed host failure retains its own durable identity.
   saved_binding="$case_root/binding.saved"
@@ -1345,10 +1365,22 @@ P_IDENTICAL="$PACKAGES/identical"
 make_package "$P_IDENTICAL" org.example.identical ext-identical keep-armed
 H_IDENTICAL="$HOMES/identical"; new_home "$H_IDENTICAL"
 bind_package "$H_IDENTICAL" "$P_IDENTICAL" ext-identical >/dev/null
-FM_HOME="$H_IDENTICAL" "$PROCEVENT" register-extension ext-identical identical-source --config-ref host-error-output >/dev/null
+# A published result chains a successor listener, so each round here retires
+# that successor and registers the source again before the next round starts.
+identical_register() {
+  identical_token=$(FM_HOME="$H_IDENTICAL" "$PROCEVENT" register-extension ext-identical identical-source --config-ref host-error-output \
+    | sed -n 's/^owner-token: //p')
+  [ -n "$identical_token" ] || fail "cannot register identical fixture"
+}
+identical_round() {  # <output-file> <failure-message>
+  FM_HOME="$H_IDENTICAL" "$PROCEVENT" start identical-source > "$1" 2>&1 || fail "$2"
+  FM_HOME="$H_IDENTICAL" "$PROCEVENT" retire identical-source --if-owner "$identical_token" >/dev/null \
+    || fail "cannot retire the identical successor listener"
+  identical_register
+}
+identical_register
 for _ in 1 2; do
-  FM_HOME="$H_IDENTICAL" "$PROCEVENT" start identical-source > "$TMP_ROOT/identical-start.out" \
-    || fail "identical adapter result failed"
+  identical_round "$TMP_ROOT/identical-start.out" "identical adapter result failed"
 done
 cmp "$H_IDENTICAL/state/procevent-inbox/identical-source.1.result" "$H_IDENTICAL/state/procevent-inbox/identical-source.2.result" \
   || fail "identical adapter fixture did not emit identical host-shaped bytes"
@@ -1357,6 +1389,8 @@ assert_absent "$H_IDENTICAL/state/procevent-inbox/identical-source.2.handled" "s
 pass "successful identical adapter results retain distinct sequences even with host-shaped output"
 identical_installed=$(binding_value "$H_IDENTICAL" org.example.identical package_root)
 mv "$identical_installed" "$identical_installed.saved"
+# A host failure is not chained and the package is gone, so these rounds run
+# plain starts against the fresh registration the genuine rounds left behind.
 for _ in 1 2; do
   FM_HOME="$H_IDENTICAL" "$PROCEVENT" start identical-source > "$TMP_ROOT/identical-failure.out" \
     || fail "host failure after genuine evidence failed"
@@ -2370,10 +2404,12 @@ for orphan_recovery in attached live; do
   write_orphan_ready "$orphan_token" "$orphan_dead_pid" "barrier-token:$orphan_token"
   FM_HOME="$H_ORPHAN_READY" "$HOST" cleanup-invocations >/dev/null
   if [ "$orphan_recovery" = attached ]; then
-    FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" start "$orphan_source" > "$TMP_ROOT/orphan-attached.out" \
+    # A clean round hands the source to a successor runner, so the 3600s floor
+    # keeps that successor asleep until it is retired below.
+    FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" start "$orphan_source" > "$TMP_ROOT/orphan-attached.out" \
       || fail "attached start did not recover after public cleanup"
   else
-    FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" start "$orphan_source" > "$TMP_ROOT/orphan-live.out" 2>&1 &
+    FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" start "$orphan_source" > "$TMP_ROOT/orphan-live.out" 2>&1 &
     active_runner_pid=$!
     wait_for_file "$active_runner_marker" || fail "live recovery source never entered extension code"
     cp "$TMP_ROOT/orphan.previous-episode" "$H_ORPHAN_READY/state/procevent/.$orphan_source.cleanup-failed" \
@@ -2386,6 +2422,13 @@ for orphan_recovery in attached live; do
     active_runner_pid=
     active_runner_release=
   fi
+  # Retire the sleeping successor and register afresh, so the second cleanup
+  # episode below meets a source with no live owner, as it did before chaining.
+  FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" retire "$orphan_source" --if-owner "$orphan_owner" >/dev/null \
+    || fail "could not retire the successor of $orphan_source"
+  orphan_registration=$(FM_HOME="$H_ORPHAN_READY" "$PROCEVENT" register-extension ext-invocation-cleanup "$orphan_source" --config-ref "$orphan_config") \
+    || fail "could not re-register $orphan_source"
+  orphan_owner=$(printf '%s\n' "$orphan_registration" | sed -n 's/^owner-token: //p')
   assert_present "$H_ORPHAN_READY/state/procevent/$orphan_source.source" "no-result recovery replaced its registration"
   assert_absent "$H_ORPHAN_READY/state/procevent/.$orphan_source.cleanup-failed" "$orphan_recovery recovery retained its prior cleanup episode"
   write_orphan_ready "$orphan_token" "$orphan_dead_pid" "unprovable-identity"

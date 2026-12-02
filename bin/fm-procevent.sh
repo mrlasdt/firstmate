@@ -56,7 +56,12 @@
 # start      Claim the source, run its child to completion, durably capture the
 #            output, and publish normalized wakes for pending results. It then
 #            releases the claim, unless the adapter's `relisten` command says
-#            to poll again in this same runner. It blocks for as long as the
+#            to poll again in this same runner. When the round ended cleanly
+#            (an empty wait, or a nonterminal result no task owner is holding
+#            open) the exiting runner detaches a successor runner for the same
+#            source, so listening does not wait for a watcher cycle. A failed
+#            read, a terminal result and a task-owned capture are not chained;
+#            reconcile repairs those. It blocks for as long as the
 #            source blocks and is meant
 #            to run as a supervised background process, never in a conversational
 #            turn. After publishing, it asks the source's own adapter whether the
@@ -71,6 +76,11 @@
 #            no open task-owned round. This is liveness repair only - it never
 #            discovers results by
 #            polling the source, because the child blocks on the source itself.
+#            It is not how a source keeps listening between clean rounds (the
+#            exiting runner chains its own successor), and it is not the only
+#            thing keeping the owner lease alive: a stale lease is accepted
+#            while the session lock names a live verified primary, so a primary
+#            mid-turn with no watcher cycle does not lose its listeners.
 #            A start is REPORTED only once it is confirmed: starting a runner is
 #            detached and its errors reach no caller, so a source that cannot
 #            start would otherwise be counted exactly like one that is
@@ -999,7 +1009,7 @@ cmd_start_public() {
 }
 
 cmd_start() {
-  local id=${1-} adapter out rc claimed bound_rc published_capture=0 handled_capture=0 self_announcing=0 task_owner='' task_pending
+  local id=${1-} adapter out rc claimed bound_rc source_rc host_error_capture host_error_capture_path published_capture=0 handled_capture=0 self_announcing=0 task_owner='' task_pending
   local extension_owner=0 extension_load_state extension_sequence='' extension_request_id=''
   fm_procevent_source_id_valid "$id" || die "source id must be path-safe: $id"
   require_runner_group
@@ -1086,11 +1096,17 @@ cmd_start() {
   CLAIM_STATE_DEVICE=$FM_PROCEVENT_CLAIM_STATE_DEVICE
   CLAIM_STATE_INODE=$FM_PROCEVENT_CLAIM_STATE_INODE
   STAGED_OUTPUT=
+  # Set only where this runner ends a round cleanly with the source still
+  # registered and still wanting a listener. The exit cleanup below then hands
+  # the source to a successor runner, so listening never waits for a watcher
+  # cycle to notice the round ended.
+  CHAIN_NEXT=0
   # Exit cleanup must not wait for the source lock: retire and reconcile hold it
   # while waiting for this runner, so blocking here creates a circular wait
   # broken only by KILL. On contention, leave the generation-bound claim for
   # the stopper or subsequent reconciliation to reclaim.
   release_start_claim() {
+    local released=0
     extension_lifecycle_lock_release 2>/dev/null || true
     [ -z "$STAGED_OUTPUT" ] || rm -f -- "$STAGED_OUTPUT"
     fm_procevent_source_lock_try_acquire "$CLAIM_ID" 2>/dev/null || return 0
@@ -1102,8 +1118,17 @@ cmd_start() {
       fm_procevent_source_lock_release "$CLAIM_ID" 2>/dev/null || true
       return 0
     fi
-    fm_procevent_claim_release_locked "$CLAIM_ID" "$CLAIM_HOME" "$CLAIM_PID" "$CLAIM_TOKEN" 2>/dev/null || true
+    if fm_procevent_claim_release_locked "$CLAIM_ID" "$CLAIM_HOME" "$CLAIM_PID" "$CLAIM_TOKEN" 2>/dev/null; then
+      released=1
+    fi
     fm_procevent_source_lock_release "$CLAIM_ID" 2>/dev/null || true
+    # The successor claims the source itself, re-validating the registration,
+    # its binding, and any task-owned open round, so a source retired or
+    # replaced since this round simply ends the chain. The launch floor spaces
+    # its first poll. A failed launch is repaired by the next reconcile.
+    if [ "$CHAIN_NEXT" -eq 1 ] && [ "$released" -eq 1 ]; then
+      isolate_runner detach "$CLAIM_ID" 6<&- 7<&- 8<&- 9<&- 2>/dev/null || true
+    fi
   }
   trap release_start_claim EXIT
   # 0 when this runner should poll again. The adapter's relisten command is the
@@ -1211,6 +1236,7 @@ cmd_start() {
   published_capture=0
   handled_capture=0
   self_announcing=0
+  CHAIN_NEXT=0
   rc=0
   durable=
   if [ "$extension_owner" -eq 0 ]; then
@@ -1349,6 +1375,18 @@ EOF
     if [ "$extension_owner" -eq 0 ]; then
       rm -f -- "$runner"
     fi
+    # A clean empty wait (exit 0, or 75 for a bounded timeout) leaves a
+    # listener wanted. Any other exit is a failed read or a coalesced host
+    # error, which stays with reconcile and its paced retries. The extension
+    # capture reports the source's exit status in the field that this
+    # function reads as the result path, and its truncation flag in rc.
+    source_rc=$rc
+    if [ "$extension_owner" -eq 1 ] && [ "$capture_state" = no-result ]; then
+      source_rc=$durable
+    fi
+    if [ "$source_rc" = 0 ] || [ "$source_rc" = 75 ]; then
+      CHAIN_NEXT=1
+    fi
     printf 'no-result: %s (exit %s)\n' "$id" "$rc"
     exit 0
   fi
@@ -1422,7 +1460,26 @@ EOF
   else
     printf 'not-autohandled: %s (left for the handler; still unacknowledged)\n' "$id" >&2
   fi
+  # A published (or already handled), nonterminal result leaves a listener
+  # wanted. A capture whose wake could not be published stays with reconcile,
+  # which re-announces it, and a task-owned source stays quiet until its owner
+  # acknowledges the round, so neither is chained here. A source that exited
+  # abnormally with output, and an extension host error (which the capture step
+  # records with a .host-error marker whatever the exit status), are likewise
+  # left to reconcile so a persistent failure never becomes a tight retry loop.
+  host_error_capture=0
+  if [ "$extension_owner" -eq 1 ]; then
+    host_error_capture_path=${durable#./}
+    [ ! -e "$(fm_procevent_inbox_dir "$STATE")/${host_error_capture_path%.result}.host-error" ] \
+      || host_error_capture=1
+  fi
+  if [ -z "$task_owner" ] && [ "$host_error_capture" -eq 0 ] \
+    && { [ "$rc" -eq 0 ] || [ "$rc" -eq 75 ]; } \
+    && { [ "$published_capture" -eq 1 ] || [ "$handled_capture" -eq 1 ]; }; then
+    CHAIN_NEXT=1
+  fi
   if adapter_result_is_terminal "$adapter" "$durable"; then
+    CHAIN_NEXT=0
     retire_owned_terminal_source "$id"
     case "$?" in
       0) printf 'retired: %s (adapter classified the captured result terminal)\n' "$id" ;;

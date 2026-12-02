@@ -116,9 +116,12 @@ fm_procevent_any_registered() {
 # A guard proves the runner's owner is still there by reading that lease from
 # the physical state root recorded in the claim. After two consecutive checks
 # cannot prove both the root identity and a fresh lease, it stops the runner's
-# process group. The lease is keyed by state root, so another home's live runner
-# is untouched: that home refreshes its own lease. Nothing here keys on a script
-# name, a command line, or a process name, all of which are shared across homes.
+# process group. A stale lease still counts while the home's session lock names
+# a live verified primary (fm_procevent_owner_alive), because a primary in a
+# long turn runs no watcher cycle to refresh it. The lease is keyed by state
+# root, so another home's live runner is untouched: that home refreshes its own
+# lease. Nothing here keys on a script name, a command line, or a process name,
+# all of which are shared across homes.
 
 fm_procevent_owner_lease_path() {  # <state-root>
   printf '%s/.owner-lease\n' "$(fm_procevent_registry_dir "$1")"
@@ -315,11 +318,37 @@ fm_procevent_launch_floor_wait() {  # <state-root> <source-id> <registration-ide
   return 0
 }
 
-# True while the owning home is provably still active.
+# True while the owning home's primary session provably still runs: the home's
+# session lock names a live, identity-verified harness process. This is a
+# harness-agnostic fact about the home itself, so it does not depend on which
+# harness is the primary or on whether a watcher cycle happens to be armed.
+fm_procevent_owner_primary_present() {  # <state-root>
+  local dir=${BASH_SOURCE[0]%/*}
+  [ "$dir" != "${BASH_SOURCE[0]}" ] || dir=.
+  if ! command -v fm_session_lock_inspect >/dev/null 2>&1; then
+    # fm-session-lock-lib.sh stays an analysis boundary: it is a canonical lint
+    # root in its own right and is sourced lazily so only the owner guard pays
+    # for it.
+    # shellcheck source=/dev/null
+    . "$dir/fm-session-lock-lib.sh" || return 1
+  fi
+  fm_session_lock_inspect "$1" || return 1
+  [ "$FM_LOCK_INSPECT_STATE" = held ]
+}
+
+# True while the owning home is provably still active: a fresh lease, or a stale
+# one whose home still has a live primary session. The lease is only refreshed
+# by reconcile, which the watcher runs, and the watcher is armed only between a
+# Claude primary's turns, so in a long turn the lease ages while the home is
+# plainly alive. A readable lease is therefore the record that an owner was once
+# present, and the live session lock is the proof it still is. An absent or
+# unreadable lease is never rescued, and a dead or recycled holder lapses
+# exactly as before, so an orphaned runner is still bounded by the lease.
 fm_procevent_owner_alive() {  # <state-root> <lease-seconds>
   local age
   age=$(fm_procevent_owner_lease_age "$1") || return 1
-  [ "$age" -le "$2" ]
+  [ "$age" -le "$2" ] && return 0
+  fm_procevent_owner_primary_present "$1"
 }
 
 # --- ownership --------------------------------------------------------------

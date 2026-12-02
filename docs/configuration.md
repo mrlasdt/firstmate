@@ -3199,7 +3199,10 @@ This section is the single owner of the runner's operating contract.
 - The watcher delivers a queued result on its ordinary cycle by reporting it as an actionable `check` wake, so a default or fallback publication reaches firstmate through the same rewake path every other wake uses and never waits for a manual drain.
 - A queued `check` delivery is reported at most once per captured source and sequence while any records for that key remain queued.
 - A durable handled acknowledgement stops future source re-announcement, while a record already queued remains under the durable queue's authority until the ordinary drain's sequence-bound post-handling acknowledgement consumes it.
-- By default, a runner releases its claim after one poll; an adapter that opts into `relisten` keeps that runner and claim across empty waits and captured results, adopting a replacement registration only when the registered command is unchanged and the claim still belongs to it.
+- By default, a runner releases its claim after one poll and hands the source to a successor runner when the round ended cleanly: an empty wait, or a captured result that is neither terminal nor held by a task owner.
+  The successor re-validates the registration and claims the source itself, and the launch floor below spaces its first poll, so a source keeps listening through a long primary turn with no watcher cycle and no agent command.
+  A failed read, a terminal result, a task-owned capture, a retired or replaced registration, and a refused claim end the chain, and the next reconcile repairs the source.
+- An adapter that opts into `relisten` keeps one runner and claim across empty waits and captured results instead, adopting a replacement registration only when the registered command is unchanged and the claim still belongs to it.
   A failed relisten check releases the claim; the runner never refreshes its own home lease.
   The `bin/fm-procevent.sh` header owns the exact seam, and [remote secondmates](remote-secondmates.md#how-remote-lines-are-mirrored) owns the reply listener's behavior.
 
@@ -3210,7 +3213,7 @@ Each registered source has its own child process blocking on that source.
 On every cycle, the watcher's `reconcile`:
 
 - Republishes every captured result without a durable handled acknowledgement, regardless of earlier publication.
-- Restarts a source whose owner is gone.
+- Restarts a source whose owner is gone, which is repair for a crashed or stopped runner rather than the way a source keeps listening between rounds.
 - Stops this home's runner if its registration disappeared unexpectedly.
 
 In supported steady state, a home with no registered source runs nothing, generates no state, and keeps its ordinary cadence.
@@ -3389,6 +3392,8 @@ Detaching a runner into its own process group is what lets a persistent source o
 
 - So a home's process-event state carries a lease that registration, attached start, reconciliation, acknowledgement, listing, and detached launch by a non-runner caller through `reconcile` or `ensure-listening` refresh, and the watcher's reconcile cycle is what keeps it fresh in a live home.
 - An attached public `start` continues refreshing the lease while its caller remains attached.
+- A stale lease is also accepted while the home's session lock names a live, verified primary (`fm_session_lock_inspect` reports `held`), because a primary mid-turn runs no watcher cycle and so cannot refresh the lease; a missing or unreadable lease is never accepted that way.
+  When the primary exits, the lock stops reading `held` and the lease lapses as before, so an orphaned runner stays bounded by the lease plus one check interval.
 - Each runner fails closed unless a small guard starts successfully beside it in a separate process group.
 - That guard accepts the lease only while the state root retains the device/inode identity recorded by the runner's claim, and initiates the verified stop after two consecutive reads cannot prove that identity and lease freshness, so one unreadable read cannot kill a live runner.
 - Those two reads are spaced half a check interval apart, so the pair the debounce requires completes inside one check interval instead of costing two of them.
@@ -3415,7 +3420,7 @@ The group signal reaches the blocking child and everything under it exactly as r
 
 | Setting | Default | Range | Purpose |
 | --- | --- | --- | --- |
-| `FM_PROCEVENT_OWNER_LEASE_SECONDS` | 600 | 1..86400 | How long a runner continues without activity in its owning home. |
+| `FM_PROCEVENT_OWNER_LEASE_SECONDS` | 600 | 1..86400 | How long a runner continues without activity in its owning home, unless the home's session lock names a live primary. |
 | `FM_PROCEVENT_OWNER_CHECK_SECONDS` | 15 | 1..3600 | Guard detection interval; it reads the lease and recorded state-root identity twice per interval, half an interval apart, so both debounce reads fit inside one interval. |
 | `FM_PROCEVENT_LAUNCH_FLOOR_SECONDS` | 1 | 1..3600 | Minimum time between consecutive launches of one registration generation's stored command; bounds immediately returning sources during the lease window. |
 
