@@ -1,0 +1,1207 @@
+1..1
+not ok - a parent captain-hold line was not matched to the home hold by task: {
+  "schema": "fm-fleet-snapshot.v1",
+  "generated": "2026-07-11T18:00:00Z",
+  "fm_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task",
+  "roots": {
+    "fm_root": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/fixture-root",
+    "state": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state",
+    "data": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/data",
+    "config": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/config",
+    "projects": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/projects"
+  },
+  "backlog": {
+    "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/data/backlog.md",
+    "present": false,
+    "records": []
+  },
+  "tasks": [
+    {
+      "id": "gone",
+      "kind": "secondmate",
+      "harness": "echo",
+      "mode": "secondmate",
+      "yolo": "off",
+      "branch": null,
+      "project": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-gone-home",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state/gone.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state/gone.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "needs-decision",
+            "note": "never held",
+            "raw": "needs-decision [key=captain-hold-never-held-3]: never held",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-gone-home",
+          "present": true
+        },
+        "home": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-gone-home",
+          "present": true
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/data/gone/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [
+        "sample"
+      ],
+      "current_state": {
+        "state": "parked",
+        "source": "status-log",
+        "detail": "never held",
+        "raw": "state: parked · source: status-log · never held",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-gone",
+        "exists": true,
+        "agent_alive": "unknown",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": true,
+        "blocked_event": false,
+        "open_decisions": [
+          {
+            "key": "captain-hold-closed-call-1",
+            "verb": "needs-decision",
+            "summary": "closed call"
+          },
+          {
+            "key": "captain-hold-never-held-3",
+            "verb": "needs-decision",
+            "summary": "never held"
+          }
+        ],
+        "scout_report_present": false,
+        "last_event_text": "needs-decision [key=captain-hold-never-held-3]: never held"
+      },
+      "actions": {
+        "send": "bin/fm-send.sh fm-gone '<request>'",
+        "watch": "read status/doc return channel; do not routinely fm-peek a secondmate for answers",
+        "return_channel_note": "Secondmate answers come back through status/doc paths after a marked fm-send request."
+      },
+      "backlog": null
+    },
+    {
+      "id": "held",
+      "kind": "secondmate",
+      "harness": "echo",
+      "mode": "secondmate",
+      "yolo": "off",
+      "branch": null,
+      "project": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-held-home",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state/held.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state/held.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "needs-decision",
+            "note": "measure slice 3",
+            "raw": "needs-decision [key=captain-hold-proto-s3-measure-2]: measure slice 3",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-held-home",
+          "present": true
+        },
+        "home": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-held-home",
+          "present": true
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/data/held/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [
+        "sample"
+      ],
+      "current_state": {
+        "state": "parked",
+        "source": "status-log",
+        "detail": "measure slice 3",
+        "raw": "state: parked · source: status-log · measure slice 3",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-held",
+        "exists": true,
+        "agent_alive": "unknown",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": true,
+        "blocked_event": false,
+        "open_decisions": [
+          {
+            "key": "captain-hold-proto-s3-measure-2",
+            "verb": "needs-decision",
+            "summary": "measure slice 3"
+          }
+        ],
+        "scout_report_present": false,
+        "last_event_text": "needs-decision [key=captain-hold-proto-s3-measure-2]: measure slice 3"
+      },
+      "actions": {
+        "send": "bin/fm-send.sh fm-held '<request>'",
+        "watch": "read status/doc return channel; do not routinely fm-peek a secondmate for answers",
+        "return_channel_note": "Secondmate answers come back through status/doc paths after a marked fm-send request."
+      },
+      "backlog": null
+    },
+    {
+      "id": "ids",
+      "kind": "secondmate",
+      "harness": "echo",
+      "mode": "secondmate",
+      "yolo": "off",
+      "branch": null,
+      "project": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-ids-home",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state/ids.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state/ids.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "needs-decision",
+            "note": "deploy-prod, a different task",
+            "raw": "needs-decision [key=captain-hold-deploy-prod-1]: deploy-prod, a different task",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-ids-home",
+          "present": true
+        },
+        "home": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-ids-home",
+          "present": true
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/data/ids/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [
+        "sample"
+      ],
+      "current_state": {
+        "state": "parked",
+        "source": "status-log",
+        "detail": "deploy-prod, a different task",
+        "raw": "state: parked · source: status-log · deploy-prod, a different task",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-ids",
+        "exists": true,
+        "agent_alive": "unknown",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": true,
+        "blocked_event": false,
+        "open_decisions": [
+          {
+            "key": "captain-hold-build-2-3",
+            "verb": "needs-decision",
+            "summary": "build two"
+          },
+          {
+            "key": "captain-hold-deploy-1",
+            "verb": "needs-decision",
+            "summary": "deploy"
+          },
+          {
+            "key": "captain-hold-build-1",
+            "verb": "needs-decision",
+            "summary": "build, a different task"
+          },
+          {
+            "key": "captain-hold-deploy-prod-1",
+            "verb": "needs-decision",
+            "summary": "deploy-prod, a different task"
+          }
+        ],
+        "scout_report_present": false,
+        "last_event_text": "needs-decision [key=captain-hold-deploy-prod-1]: deploy-prod, a different task"
+      },
+      "actions": {
+        "send": "bin/fm-send.sh fm-ids '<request>'",
+        "watch": "read status/doc return channel; do not routinely fm-peek a secondmate for answers",
+        "return_channel_note": "Secondmate answers come back through status/doc paths after a marked fm-send request."
+      },
+      "backlog": null
+    },
+    {
+      "id": "other",
+      "kind": "secondmate",
+      "harness": "echo",
+      "mode": "secondmate",
+      "yolo": "off",
+      "branch": null,
+      "project": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-other-home",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state/other.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/state/other.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "needs-decision",
+            "note": "blocked",
+            "raw": "needs-decision [key=captain-hold-blocked-work-1]: blocked",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-other-home",
+          "present": true
+        },
+        "home": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-other-home",
+          "present": true
+        },
+        "report": {
+          "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/data/other/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [
+        "sample"
+      ],
+      "current_state": {
+        "state": "parked",
+        "source": "status-log",
+        "detail": "blocked",
+        "raw": "state: parked · source: status-log · blocked",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "firstmate:fm-other",
+        "exists": true,
+        "agent_alive": "unknown",
+        "status": "unknown",
+        "observed_at": "2026-07-11T18:00:00Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": true,
+        "blocked_event": false,
+        "open_decisions": [
+          {
+            "key": "captain-hold-parked-work-1",
+            "verb": "needs-decision",
+            "summary": "parked"
+          },
+          {
+            "key": "captain-hold-blocked-work-1",
+            "verb": "needs-decision",
+            "summary": "blocked"
+          }
+        ],
+        "scout_report_present": false,
+        "last_event_text": "needs-decision [key=captain-hold-blocked-work-1]: blocked"
+      },
+      "actions": {
+        "send": "bin/fm-send.sh fm-other '<request>'",
+        "watch": "read status/doc return channel; do not routinely fm-peek a secondmate for answers",
+        "return_channel_note": "Secondmate answers come back through status/doc paths after a marked fm-send request."
+      },
+      "backlog": null
+    }
+  ],
+  "main_inventory": {
+    "valid": true,
+    "reason": null,
+    "orphan_in_flight": [],
+    "unstructured_current_count": 0
+  },
+  "contributions": {
+    "known": 0,
+    "checked": 0,
+    "counts": {
+      "captain": 0,
+      "fleet": 0,
+      "maintainer": 0,
+      "nobody": 0
+    },
+    "unmeasured": 0,
+    "complete": false,
+    "proven_clear": false,
+    "stale_verdicts": 0,
+    "missing_verdicts": 0,
+    "unreadable_records": 1,
+    "valid_until": 900,
+    "captain": [],
+    "captain_omitted": 0
+  },
+  "scout_reports": [],
+  "secondmate_current": {
+    "registry": {
+      "present": true,
+      "available": true,
+      "reason": null,
+      "provenance": "registered-table",
+      "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task/data/secondmates.md",
+      "freshness": {
+        "status": "fresh",
+        "observed_at": "2026-07-11T18:00:00Z"
+      },
+      "records": [
+        {
+          "id": "gone",
+          "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-gone-home",
+          "host": null,
+          "root": null,
+          "remote": false,
+          "registered": true,
+          "registry_error": null
+        },
+        {
+          "id": "held",
+          "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-held-home",
+          "host": null,
+          "root": null,
+          "remote": false,
+          "registered": true,
+          "registry_error": null
+        },
+        {
+          "id": "ids",
+          "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-ids-home",
+          "host": null,
+          "root": null,
+          "remote": false,
+          "registered": true,
+          "registry_error": null
+        },
+        {
+          "id": "other",
+          "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-other-home",
+          "host": null,
+          "root": null,
+          "remote": false,
+          "registered": true,
+          "registry_error": null
+        }
+      ],
+      "input_truncated": false,
+      "records_truncated": false,
+      "complete": true,
+      "reasons": [],
+      "lines_in_window": 4,
+      "records_in_window": 4
+    },
+    "records": [
+      {
+        "id": "gone",
+        "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-gone-home",
+        "host": null,
+        "remote": false,
+        "registered": true,
+        "spawn_gen": null,
+        "current": {
+          "state": "no_active_work",
+          "reason": null
+        },
+        "invalidity": {
+          "kind": null,
+          "ids": []
+        },
+        "reconcile_inventory": {
+          "kind": null,
+          "ids": []
+        },
+        "provenance": {
+          "selected": "structured-home",
+          "structured_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-gone-home",
+          "summary_source": "local-ledger",
+          "summary_valid": true,
+          "trust": "complete",
+          "parent_event_role": "historical-only"
+        },
+        "freshness": {
+          "status": "fresh",
+          "observed_at": "2026-07-11T18:00:00Z",
+          "age_seconds": 0
+        },
+        "active_children": [],
+        "decisions_open": [],
+        "holds": [],
+        "queued": [],
+        "contributions": {
+          "known": 0,
+          "checked": 0,
+          "counts": {
+            "captain": 0,
+            "fleet": 0,
+            "maintainer": 0,
+            "nobody": 0
+          },
+          "unmeasured": 0,
+          "complete": true,
+          "proven_clear": true,
+          "stale_verdicts": 0,
+          "missing_verdicts": 0,
+          "unreadable_records": 0,
+          "valid_until": 900,
+          "captain": [],
+          "captain_omitted": 0
+        },
+        "landed": [],
+        "endpoints": [],
+        "counts": {
+          "active_children": 0,
+          "decisions_open": 0,
+          "holds": 0,
+          "queued": 0,
+          "landed": 0,
+          "endpoints": 0
+        },
+        "omitted": [],
+        "parent_event": {
+          "raw": "needs-decision [key=captain-hold-never-held-3]: never held",
+          "note": "never held",
+          "age_seconds": null,
+          "open_activities": [],
+          "open_decisions": [
+            {
+              "key": "captain-hold-closed-call-1",
+              "verb": "needs-decision",
+              "summary": "closed call"
+            },
+            {
+              "key": "captain-hold-never-held-3",
+              "verb": "needs-decision",
+              "summary": "never held"
+            }
+          ],
+          "activity_scan": {
+            "records": [],
+            "available": true,
+            "input_truncated": false,
+            "retained_truncated": false,
+            "reasons": [],
+            "lines_in_window": 2,
+            "records_in_window": 0
+          },
+          "reconciliation": {
+            "provenance": "parent-status-keyed-fold",
+            "trust": "untrusted-supplement",
+            "activities": [],
+            "decisions": [
+              {
+                "key": "captain-hold-closed-call-1",
+                "verb": "needs-decision",
+                "summary": "closed call",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "captain-hold-never-held-3",
+                "verb": "needs-decision",
+                "summary": "never held",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              }
+            ],
+            "contradiction": true,
+            "inconclusive": false
+          }
+        },
+        "terminal_evidence": {
+          "provenance": "parent-direct-report-terminal",
+          "trust": "untrusted-supplement",
+          "captured": false,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "freshness": "not-collected",
+          "reason": "no useful contradiction check",
+          "lines": 0,
+          "bytes": 0,
+          "event_note_seen": false,
+          "contradiction": false
+        },
+        "contradiction": true
+      },
+      {
+        "id": "held",
+        "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-held-home",
+        "host": null,
+        "remote": false,
+        "registered": true,
+        "spawn_gen": null,
+        "current": {
+          "state": "captain_decision",
+          "reason": null
+        },
+        "invalidity": {
+          "kind": null,
+          "ids": []
+        },
+        "reconcile_inventory": {
+          "kind": null,
+          "ids": []
+        },
+        "provenance": {
+          "selected": "structured-home",
+          "structured_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-held-home",
+          "summary_source": "local-ledger",
+          "summary_valid": true,
+          "trust": "complete",
+          "parent_event_role": "historical-only"
+        },
+        "freshness": {
+          "status": "fresh",
+          "observed_at": "2026-07-11T18:00:00Z",
+          "age_seconds": 0
+        },
+        "active_children": [],
+        "decisions_open": [
+          {
+            "id": "proto-s3-measure",
+            "key": "proto-s3-measure",
+            "verb": "captain-hold",
+            "summary": "Measure slice 3",
+            "reason": "captain call pending",
+            "question": "Measure slice 3: captain call pending",
+            "hold_until": null,
+            "hold_bucket": "live",
+            "hold_age_days": null,
+            "source": "backlog"
+          }
+        ],
+        "holds": [
+          {
+            "id": "proto-s3-measure",
+            "title": "Measure slice 3",
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "unresolved_blocker_ids": [],
+            "reason": "captain call pending",
+            "source": "backlog"
+          }
+        ],
+        "queued": [
+          {
+            "id": "proto-s3-measure",
+            "title": "Measure slice 3",
+            "question": "Measure slice 3: captain call pending",
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "unresolved_blocker_ids": [],
+            "blocked_reason": null,
+            "hold_reason": "captain call pending",
+            "hold_kind": "captain",
+            "hold_until": null,
+            "hold_bucket": "live",
+            "hold_age_days": null,
+            "captain_actionable": true,
+            "repo": "sample",
+            "kind": "captain",
+            "since": null
+          }
+        ],
+        "contributions": {
+          "known": 0,
+          "checked": 0,
+          "counts": {
+            "captain": 0,
+            "fleet": 0,
+            "maintainer": 0,
+            "nobody": 0
+          },
+          "unmeasured": 0,
+          "complete": true,
+          "proven_clear": true,
+          "stale_verdicts": 0,
+          "missing_verdicts": 0,
+          "unreadable_records": 0,
+          "valid_until": 900,
+          "captain": [],
+          "captain_omitted": 0
+        },
+        "landed": [],
+        "endpoints": [],
+        "counts": {
+          "active_children": 0,
+          "decisions_open": 1,
+          "holds": 1,
+          "queued": 1,
+          "landed": 0,
+          "endpoints": 0
+        },
+        "omitted": [],
+        "parent_event": {
+          "raw": "needs-decision [key=captain-hold-proto-s3-measure-2]: measure slice 3",
+          "note": "measure slice 3",
+          "age_seconds": null,
+          "open_activities": [],
+          "open_decisions": [
+            {
+              "key": "captain-hold-proto-s3-measure-2",
+              "verb": "needs-decision",
+              "summary": "measure slice 3"
+            }
+          ],
+          "activity_scan": {
+            "records": [],
+            "available": true,
+            "input_truncated": false,
+            "retained_truncated": false,
+            "reasons": [],
+            "lines_in_window": 1,
+            "records_in_window": 0
+          },
+          "reconciliation": {
+            "provenance": "parent-status-keyed-fold",
+            "trust": "untrusted-supplement",
+            "activities": [],
+            "decisions": [
+              {
+                "key": "captain-hold-proto-s3-measure-2",
+                "verb": "needs-decision",
+                "summary": "measure slice 3",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              }
+            ],
+            "contradiction": true,
+            "inconclusive": false
+          }
+        },
+        "terminal_evidence": {
+          "provenance": "parent-direct-report-terminal",
+          "trust": "untrusted-supplement",
+          "captured": false,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "freshness": "not-collected",
+          "reason": "no useful contradiction check",
+          "lines": 0,
+          "bytes": 0,
+          "event_note_seen": false,
+          "contradiction": false
+        },
+        "contradiction": true
+      },
+      {
+        "id": "ids",
+        "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-ids-home",
+        "host": null,
+        "remote": false,
+        "registered": true,
+        "spawn_gen": null,
+        "current": {
+          "state": "captain_decision",
+          "reason": null
+        },
+        "invalidity": {
+          "kind": null,
+          "ids": []
+        },
+        "reconcile_inventory": {
+          "kind": null,
+          "ids": []
+        },
+        "provenance": {
+          "selected": "structured-home",
+          "structured_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-ids-home",
+          "summary_source": "local-ledger",
+          "summary_valid": true,
+          "trust": "complete",
+          "parent_event_role": "historical-only"
+        },
+        "freshness": {
+          "status": "fresh",
+          "observed_at": "2026-07-11T18:00:00Z",
+          "age_seconds": 0
+        },
+        "active_children": [],
+        "decisions_open": [
+          {
+            "id": "build-2",
+            "key": "build-2",
+            "verb": "captain-hold",
+            "summary": "Build two",
+            "reason": "captain call pending",
+            "question": "Build two: captain call pending",
+            "hold_until": null,
+            "hold_bucket": "live",
+            "hold_age_days": null,
+            "source": "backlog"
+          },
+          {
+            "id": "deploy",
+            "key": "deploy",
+            "verb": "captain-hold",
+            "summary": "Deploy",
+            "reason": "captain call pending",
+            "question": "Deploy: captain call pending",
+            "hold_until": null,
+            "hold_bucket": "live",
+            "hold_age_days": null,
+            "source": "backlog"
+          }
+        ],
+        "holds": [
+          {
+            "id": "build-2",
+            "title": "Build two",
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "unresolved_blocker_ids": [],
+            "reason": "captain call pending",
+            "source": "backlog"
+          },
+          {
+            "id": "deploy",
+            "title": "Deploy",
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "unresolved_blocker_ids": [],
+            "reason": "captain call pending",
+            "source": "backlog"
+          }
+        ],
+        "queued": [
+          {
+            "id": "build-2",
+            "title": "Build two",
+            "question": "Build two: captain call pending",
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "unresolved_blocker_ids": [],
+            "blocked_reason": null,
+            "hold_reason": "captain call pending",
+            "hold_kind": "captain",
+            "hold_until": null,
+            "hold_bucket": "live",
+            "hold_age_days": null,
+            "captain_actionable": true,
+            "repo": "sample",
+            "kind": "captain",
+            "since": null
+          },
+          {
+            "id": "deploy",
+            "title": "Deploy",
+            "question": "Deploy: captain call pending",
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "unresolved_blocker_ids": [],
+            "blocked_reason": null,
+            "hold_reason": "captain call pending",
+            "hold_kind": "captain",
+            "hold_until": null,
+            "hold_bucket": "live",
+            "hold_age_days": null,
+            "captain_actionable": true,
+            "repo": "sample",
+            "kind": "captain",
+            "since": null
+          }
+        ],
+        "contributions": {
+          "known": 0,
+          "checked": 0,
+          "counts": {
+            "captain": 0,
+            "fleet": 0,
+            "maintainer": 0,
+            "nobody": 0
+          },
+          "unmeasured": 0,
+          "complete": true,
+          "proven_clear": true,
+          "stale_verdicts": 0,
+          "missing_verdicts": 0,
+          "unreadable_records": 0,
+          "valid_until": 900,
+          "captain": [],
+          "captain_omitted": 0
+        },
+        "landed": [],
+        "endpoints": [],
+        "counts": {
+          "active_children": 0,
+          "decisions_open": 2,
+          "holds": 2,
+          "queued": 2,
+          "landed": 0,
+          "endpoints": 0
+        },
+        "omitted": [],
+        "parent_event": {
+          "raw": "needs-decision [key=captain-hold-deploy-prod-1]: deploy-prod, a different task",
+          "note": "deploy-prod, a different task",
+          "age_seconds": null,
+          "open_activities": [],
+          "open_decisions": [
+            {
+              "key": "captain-hold-build-2-3",
+              "verb": "needs-decision",
+              "summary": "build two"
+            },
+            {
+              "key": "captain-hold-deploy-1",
+              "verb": "needs-decision",
+              "summary": "deploy"
+            },
+            {
+              "key": "captain-hold-build-1",
+              "verb": "needs-decision",
+              "summary": "build, a different task"
+            },
+            {
+              "key": "captain-hold-deploy-prod-1",
+              "verb": "needs-decision",
+              "summary": "deploy-prod, a different task"
+            }
+          ],
+          "activity_scan": {
+            "records": [],
+            "available": true,
+            "input_truncated": false,
+            "retained_truncated": false,
+            "reasons": [],
+            "lines_in_window": 4,
+            "records_in_window": 0
+          },
+          "reconciliation": {
+            "provenance": "parent-status-keyed-fold",
+            "trust": "untrusted-supplement",
+            "activities": [],
+            "decisions": [
+              {
+                "key": "captain-hold-build-2-3",
+                "verb": "needs-decision",
+                "summary": "build two",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "captain-hold-deploy-1",
+                "verb": "needs-decision",
+                "summary": "deploy",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "captain-hold-build-1",
+                "verb": "needs-decision",
+                "summary": "build, a different task",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "captain-hold-deploy-prod-1",
+                "verb": "needs-decision",
+                "summary": "deploy-prod, a different task",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              }
+            ],
+            "contradiction": true,
+            "inconclusive": false
+          }
+        },
+        "terminal_evidence": {
+          "provenance": "parent-direct-report-terminal",
+          "trust": "untrusted-supplement",
+          "captured": false,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "freshness": "not-collected",
+          "reason": "no useful contradiction check",
+          "lines": 0,
+          "bytes": 0,
+          "event_note_seen": false,
+          "contradiction": false
+        },
+        "contradiction": true
+      },
+      {
+        "id": "other",
+        "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-other-home",
+        "host": null,
+        "remote": false,
+        "registered": true,
+        "spawn_gen": null,
+        "current": {
+          "state": "externally_held",
+          "reason": null
+        },
+        "invalidity": {
+          "kind": null,
+          "ids": []
+        },
+        "reconcile_inventory": {
+          "kind": null,
+          "ids": []
+        },
+        "provenance": {
+          "selected": "structured-home",
+          "structured_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-bearings.33nMa5/hold-by-task-other-home",
+          "summary_source": "local-ledger",
+          "summary_valid": true,
+          "trust": "complete",
+          "parent_event_role": "historical-only"
+        },
+        "freshness": {
+          "status": "fresh",
+          "observed_at": "2026-07-11T18:00:00Z",
+          "age_seconds": 0
+        },
+        "active_children": [],
+        "decisions_open": [],
+        "holds": [
+          {
+            "id": "parked-work",
+            "title": "Parked work",
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "unresolved_blocker_ids": [],
+            "reason": "parked for later",
+            "source": "backlog"
+          },
+          {
+            "id": "blocked-work",
+            "title": "Blocked work",
+            "blocked_by": "external-dep",
+            "blocked_by_ids": [
+              "external-dep"
+            ],
+            "unresolved_blocker_ids": [
+              "external-dep"
+            ],
+            "reason": "waiting",
+            "source": "backlog"
+          }
+        ],
+        "queued": [
+          {
+            "id": "parked-work",
+            "title": "Parked work",
+            "question": null,
+            "blocked_by": null,
+            "blocked_by_ids": [],
+            "unresolved_blocker_ids": [],
+            "blocked_reason": null,
+            "hold_reason": "parked for later",
+            "hold_kind": "other",
+            "hold_until": null,
+            "hold_bucket": null,
+            "hold_age_days": null,
+            "captain_actionable": false,
+            "repo": "sample",
+            "kind": "ship",
+            "since": null
+          },
+          {
+            "id": "blocked-work",
+            "title": "Blocked work",
+            "question": null,
+            "blocked_by": "external-dep",
+            "blocked_by_ids": [
+              "external-dep"
+            ],
+            "unresolved_blocker_ids": [
+              "external-dep"
+            ],
+            "blocked_reason": "waiting",
+            "hold_reason": null,
+            "hold_kind": null,
+            "hold_until": null,
+            "hold_bucket": null,
+            "hold_age_days": null,
+            "captain_actionable": false,
+            "repo": "sample",
+            "kind": "ship",
+            "since": null
+          }
+        ],
+        "contributions": {
+          "known": 0,
+          "checked": 0,
+          "counts": {
+            "captain": 0,
+            "fleet": 0,
+            "maintainer": 0,
+            "nobody": 0
+          },
+          "unmeasured": 0,
+          "complete": true,
+          "proven_clear": true,
+          "stale_verdicts": 0,
+          "missing_verdicts": 0,
+          "unreadable_records": 0,
+          "valid_until": 900,
+          "captain": [],
+          "captain_omitted": 0
+        },
+        "landed": [],
+        "endpoints": [],
+        "counts": {
+          "active_children": 0,
+          "decisions_open": 0,
+          "holds": 2,
+          "queued": 2,
+          "landed": 0,
+          "endpoints": 0
+        },
+        "omitted": [],
+        "parent_event": {
+          "raw": "needs-decision [key=captain-hold-blocked-work-1]: blocked",
+          "note": "blocked",
+          "age_seconds": null,
+          "open_activities": [],
+          "open_decisions": [
+            {
+              "key": "captain-hold-parked-work-1",
+              "verb": "needs-decision",
+              "summary": "parked"
+            },
+            {
+              "key": "captain-hold-blocked-work-1",
+              "verb": "needs-decision",
+              "summary": "blocked"
+            }
+          ],
+          "activity_scan": {
+            "records": [],
+            "available": true,
+            "input_truncated": false,
+            "retained_truncated": false,
+            "reasons": [],
+            "lines_in_window": 2,
+            "records_in_window": 0
+          },
+          "reconciliation": {
+            "provenance": "parent-status-keyed-fold",
+            "trust": "untrusted-supplement",
+            "activities": [],
+            "decisions": [
+              {
+                "key": "captain-hold-parked-work-1",
+                "verb": "needs-decision",
+                "summary": "parked",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              },
+              {
+                "key": "captain-hold-blocked-work-1",
+                "verb": "needs-decision",
+                "summary": "blocked",
+                "verdict": "contradicts",
+                "compared_to": "decisions_open",
+                "matched": null
+              }
+            ],
+            "contradiction": true,
+            "inconclusive": false
+          }
+        },
+        "terminal_evidence": {
+          "provenance": "parent-direct-report-terminal",
+          "trust": "untrusted-supplement",
+          "captured": false,
+          "observed_at": "2026-07-11T18:00:00Z",
+          "freshness": "not-collected",
+          "reason": "no useful contradiction check",
+          "lines": 0,
+          "bytes": 0,
+          "event_note_seen": false,
+          "contradiction": false
+        },
+        "contradiction": true
+      }
+    ],
+    "total_registered": 4,
+    "total": 4,
+    "shown": 4,
+    "truncated": 0
+  },
+  "secondmate_landed": {
+    "records": [],
+    "truncated": [],
+    "unreadable": [],
+    "partial": []
+  },
+  "secondmate_guidance": {
+    "note": "For kind=secondmate, bearings selects validated structured state from that registered home; parent events and bounded terminal evidence are fallback-only supplements and never current-state authority."
+  }
+}

@@ -1,0 +1,26 @@
+  [prep answer] released: proto-s3-measure
+  [prep hold] proto-s3-measure
+  [gone hold] closed-call
+  [ids hold] build-2
+  [ids hold] deploy
+== parent channel lines ==
+--- prep.status
+needs-decision [key=captain-hold-proto-s3-measure-1] [at=1796191500]: captain hold proto-s3-measure: captain call pending
+resolved [key=captain-hold-proto-s3-measure-1] [at=1796191551]: captain hold proto-s3-measure: released
+needs-decision [key=captain-hold-proto-s3-measure-2] [at=1796191553]: captain hold proto-s3-measure: captain call pending
+--- gone.status
+needs-decision [key=captain-hold-closed-call-1] [at=1796191557]: captain hold closed-call: captain call pending
+--- ids.status
+needs-decision [key=captain-hold-build-2-1] [at=1796191560]: captain hold build-2: captain call pending
+needs-decision [key=captain-hold-deploy-1] [at=1796191562]: captain hold deploy: captain call pending
+needs-decision [key=captain-hold-build-1]: captain hold build: stale look-alike
+needs-decision [key=captain-hold-deploy-prod-1]: captain hold deploy-prod: stale look-alike
+== mate backlogs ==
+--- prep
+- [ ] solo-refactor - Refactor the prep pipeline by myself (kind: ship) (since 2026-12-02)
+- [ ] proto-s3-measure - Measure slice 3 (kind: ship) (since 2026-12-02) (hold: fm-hold-v1:Y2FwdGFpbiBjYWxsIHBlbmRpbmc=) (hold-kind: captain)
+--- gone
+- [x] closed-call - Closed call (kind: ship) (done 2026-12-02) (hold: fm-hold-v1:Y2FwdGFpbiBjYWxsIHBlbmRpbmc=) (hold-kind: captain)
+--- ids
+- [ ] build-2 - Build two (kind: ship) (since 2026-12-02) (hold: fm-hold-v1:Y2FwdGFpbiBjYWxsIHBlbmRpbmc=) (hold-kind: captain)
+- [ ] deploy - Deploy (kind: ship) (since 2026-12-02) (hold: fm-hold-v1:Y2FwdGFpbiBjYWxsIHBlbmRpbmc=) (hold-kind: captain)

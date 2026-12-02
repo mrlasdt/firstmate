@@ -1,0 +1,172 @@
+{
+  "schema": "fm-bearings.v1",
+  "home": "T/fm-lab.live77066",
+  "generated": "2026-12-02T06:05:28Z",
+  "prs": "not_requested (run: /bearings include PRs)",
+  "contributions": {
+    "scope": "owned contributions per home",
+    "known": 0,
+    "checked": 0,
+    "counts": {
+      "captain": 0,
+      "fleet": 0,
+      "maintainer": 0,
+      "nobody": 0
+    },
+    "complete": false,
+    "proven_clear": false,
+    "unmeasured_homes": 0,
+    "unreadable_records": 1,
+    "unmeasured": 0,
+    "stale_verdicts": 0,
+    "missing_verdicts": 0,
+    "captain_omitted": 0,
+    "captain": []
+  },
+  "in_flight": [],
+  "secondmates": [
+    {
+      "id": "blocked",
+      "state": "externally_held",
+      "doing": "blocked-work: blocked",
+      "provenance": "structured-home",
+      "freshness": "fresh",
+      "age_seconds": 12,
+      "contradiction": true,
+      "reason": "-"
+    },
+    {
+      "id": "drift",
+      "state": "externally_held",
+      "doing": "parked-work: parked for later",
+      "provenance": "structured-home",
+      "freshness": "fresh",
+      "age_seconds": 13,
+      "contradiction": true,
+      "reason": "-"
+    },
+    {
+      "id": "prep",
+      "state": "captain_decision",
+      "doing": "Measure slice 3",
+      "provenance": "structured-home",
+      "freshness": "fresh",
+      "age_seconds": 13,
+      "contradiction": true,
+      "reason": "structured home state invalid: in-flight backlog item has no child metadata: solo-refactor"
+    }
+  ],
+  "secondmate_reconcile": [
+    {
+      "id": "blocked",
+      "spawn_gen": null,
+      "host": null,
+      "kind": null,
+      "ids": []
+    },
+    {
+      "id": "drift",
+      "spawn_gen": null,
+      "host": null,
+      "kind": null,
+      "ids": []
+    },
+    {
+      "id": "prep",
+      "spawn_gen": null,
+      "host": null,
+      "kind": "orphan_in_flight",
+      "ids": [
+        "solo-refactor"
+      ]
+    }
+  ],
+  "decisions_open": [
+    {
+      "id": "prep/proto-s3-measure",
+      "key": "proto-s3-measure",
+      "verb": "captain-hold",
+      "summary": "Measure slice 3: captain call pending",
+      "question": "Measure slice 3: captain call pending",
+      "owner": "prep"
+    }
+  ],
+  "landed": [],
+  "gates": [
+    {
+      "id": "dep-x",
+      "title": "Dependency",
+      "blocked_by": "-",
+      "reason": "-",
+      "owner": "blocked",
+      "filed": "2026-12-02"
+    },
+    {
+      "id": "blocked-work",
+      "title": "Blocked work",
+      "blocked_by": "dep-x",
+      "reason": "-",
+      "owner": "blocked",
+      "filed": "2026-12-02"
+    },
+    {
+      "id": "parked-work",
+      "title": "Parked work",
+      "blocked_by": "-",
+      "reason": "parked for later",
+      "owner": "drift",
+      "filed": "2026-12-02"
+    }
+  ],
+  "reports": [],
+  "recorded_prs": [],
+  "unhealthy_endpoints": [
+    {
+      "id": "blocked",
+      "backend": "tmux",
+      "target": "firstmate:fm-blocked",
+      "exists": false,
+      "agent": "dead"
+    },
+    {
+      "id": "drift",
+      "backend": "tmux",
+      "target": "firstmate:fm-drift",
+      "exists": false,
+      "agent": "dead"
+    },
+    {
+      "id": "prep",
+      "backend": "tmux",
+      "target": "firstmate:fm-prep",
+      "exists": false,
+      "agent": "dead"
+    }
+  ],
+  "omitted": [
+    {
+      "surface": "backlog item bodies",
+      "reveal": "--fields bodies"
+    },
+    {
+      "surface": "task paths",
+      "reveal": "--fields paths"
+    },
+    {
+      "surface": "watch/steer actions",
+      "reveal": "--fields actions"
+    },
+    {
+      "surface": "healthy endpoint detail",
+      "reveal": "--fields endpoints"
+    },
+    {
+      "surface": "full scout-report inventory",
+      "reveal": "--all-reports"
+    },
+    {
+      "surface": "live PR discovery + checks",
+      "reveal": "--include-prs"
+    }
+  ]
+}

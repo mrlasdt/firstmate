@@ -1,0 +1,59 @@
+schema: fm-bearings.v1
+home: T/fm-lab.live77066
+generated: "2026-12-02T06:06:18Z"
+prs: "not_requested (run: /bearings include PRs)"
+contributions: 
+  scope: owned contributions per home
+  known: 0
+  checked: 0
+  counts: 
+    captain: 0
+    fleet: 0
+    maintainer: 0
+    nobody: 0
+  complete: false
+  proven_clear: false
+  unmeasured_homes: 0
+  unreadable_records: 1
+  unmeasured: 0
+  stale_verdicts: 0
+  missing_verdicts: 0
+  captain_omitted: 0
+  captain: []
+in_flight: []
+secondmates[5]{id,state,doing,provenance,freshness,age_seconds,contradiction,reason}:
+  blocked,externally_held,"blocked-work: blocked",structured-home,fresh,62,true,"-"
+  drift,externally_held,"parked-work: parked for later",structured-home,fresh,63,true,"-"
+  gone,no_active_work,No active child work,structured-home,fresh,15,true,"-"
+  ids,captain_decision,Build two; Deploy,structured-home,fresh,15,true,"-"
+  prep,captain_decision,Measure slice 3,structured-home,fresh,16,false,"structured home state invalid: in-flight backlog item has no child metadata: solo-refactor"
+secondmate_reconcile[5]{id,spawn_gen,host,kind,ids}:
+  blocked,null,null,null,"[]"
+  drift,null,null,null,"[]"
+  gone,null,null,null,"[]"
+  ids,null,null,null,"[]"
+  prep,null,null,orphan_in_flight,"[\"solo-refactor\"]"
+decisions_open[3]{id,key,verb,summary,question,owner}:
+  ids/build-2,build-2,captain-hold,"Build two: captain call pending","Build two: captain call pending",ids
+  ids/deploy,deploy,captain-hold,"Deploy: captain call pending","Deploy: captain call pending",ids
+  prep/proto-s3-measure,proto-s3-measure,captain-hold,"Measure slice 3: captain call pending","Measure slice 3: captain call pending",prep
+landed: []
+gates[3]{id,title,blocked_by,reason,owner,filed}:
+  dep-x,Dependency,"-","-",blocked,2026-12-02
+  blocked-work,Blocked work,dep-x,"-",blocked,2026-12-02
+  parked-work,Parked work,"-",parked for later,drift,2026-12-02
+reports: []
+recorded_prs: []
+unhealthy_endpoints[5]{id,backend,target,exists,agent}:
+  blocked,tmux,"firstmate:fm-blocked",false,dead
+  drift,tmux,"firstmate:fm-drift",false,dead
+  gone,tmux,"firstmate:fm-gone",false,dead
+  ids,tmux,"firstmate:fm-ids",false,dead
+  prep,tmux,"firstmate:fm-prep",false,dead
+omitted[6]{surface,reveal}:
+  backlog item bodies,"--fields bodies"
+  task paths,"--fields paths"
+  watch/steer actions,"--fields actions"
+  healthy endpoint detail,"--fields endpoints"
+  full scout-report inventory,"--all-reports"
+  live PR discovery + checks,"--include-prs"

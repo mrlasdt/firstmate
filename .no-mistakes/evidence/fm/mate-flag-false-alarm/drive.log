@@ -1,0 +1,19 @@
+  [prep hold] proto-s3-measure
+  [drift hold] parked-work
+  [blocked hold] blocked-work
+== parent channel lines (written by fm-captain-hold.sh into the lab main home) ==
+--- /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.live77066/state/prep.status
+needs-decision [key=captain-hold-proto-s3-measure-1] [at=1796191500]: captain hold proto-s3-measure: captain call pending
+--- /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.live77066/state/drift.status
+needs-decision [key=captain-hold-parked-work-1] [at=1796191508]: captain hold parked-work: captain call pending
+--- /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.live77066/state/blocked.status
+needs-decision [key=captain-hold-blocked-work-1] [at=1796191513]: captain hold blocked-work: captain call pending
+== mate backlogs ==
+--- prep
+- [ ] solo-refactor - Refactor the prep pipeline by myself (kind: ship) (since 2026-12-02)
+- [ ] proto-s3-measure - Measure slice 3 (kind: ship) (since 2026-12-02) (hold: fm-hold-v1:Y2FwdGFpbiBjYWxsIHBlbmRpbmc=) (hold-kind: captain)
+--- drift
+- [ ] parked-work - Parked work (kind: ship) (since 2026-12-02) (hold: parked for later) (hold-kind: parked)
+--- blocked
+- [ ] dep-x - Dependency (kind: ship) (since 2026-12-02)
+- [ ] blocked-work - Blocked work blocked-by: dep-x (kind: ship) (since 2026-12-02)

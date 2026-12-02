@@ -1,0 +1,9 @@
+fleet exit=0
+bearings exit=0
+blocked: state=externally_held contradiction=true captain-hold-blocked-work-1=contradicts
+drift: state=externally_held contradiction=true captain-hold-parked-work-1=contradicts
+prep: state=captain_decision contradiction=true captain-hold-proto-s3-measure-1=contradicts
+-- bearings secondmates[] (what the pane/board read) --
+blocked: state=externally_held contradiction=true doing=blocked-work: blocked
+drift: state=externally_held contradiction=true doing=parked-work: parked for later
+prep: state=captain_decision contradiction=true doing=Measure slice 3
