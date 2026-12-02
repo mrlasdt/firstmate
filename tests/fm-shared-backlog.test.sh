@@ -1,0 +1,480 @@
+#!/usr/bin/env bash
+# tests/fm-shared-backlog.test.sh - the shared task store: one backlog for the
+# primary home and every local secondmate, filtered by owner, serialized by one
+# lock, and merged into place by bin/fm-backlog-merge.sh.
+#
+# Every case runs against temporary homes through the shipped executables; no
+# real home, network, or wall clock is involved (the merge backup stamp is
+# pinned).
+set -u
+
+# shellcheck source=tests/secondmate-helpers.sh disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]}")/secondmate-helpers.sh"
+
+command -v tasks-axi >/dev/null 2>&1 || { echo "skip: tasks-axi not found (the shared store drives the real binary)"; exit 0; }
+
+TMP_ROOT=$(fm_test_tmproot fm-shared-backlog)
+FAKEBIN=$(make_fake_tmux "$TMP_ROOT/default-fake")
+export PATH="$FAKEBIN:$PATH"
+export FM_FAKE_TMUX_LOG="$TMP_ROOT/default-tmux.log"
+export FM_FAKE_TMUX_CAPTURE="$TMP_ROOT/default-fake/pane.txt"
+export FM_FAKE_TMUX_WINDOW='firstmate:fm-none'
+export FM_SEND_SETTLE=0 FM_SEND_SLEEP=0 FM_SEND_RETRIES=1
+unset FM_DATA_OVERRIDE FM_STATE_OVERRIDE FM_CONFIG_OVERRIDE FM_ROOT_OVERRIDE FM_HOME
+
+SCAFFOLD='## In flight
+
+## Queued
+
+## Done
+'
+
+mk_primary() {  # <name> -> echoes the home
+  local home="$TMP_ROOT/$1"
+  mark_firstmate_home "$home"
+  mkdir -p "$home/data" "$home/state" "$home/config"
+  fm_test_tasks_toml "$home/.tasks.toml"
+  printf '%s' "$SCAFFOLD" > "$home/data/backlog.md"
+  : > "$home/data/secondmates.md"
+  printf '%s\n' "$home"
+}
+
+# mk_mate <primary> <name> <id> [local|remote|legacy|broken]
+mk_mate() {
+  local primary=$1 name=$2 id=$3 kind=${4:-local} home
+  home="$TMP_ROOT/$name"
+  seed_secondmate_home_marker "$home" "$id"
+  mkdir -p "$home/state" "$home/config"
+  fm_test_tasks_toml "$home/.tasks.toml"
+  printf '%s' "$SCAFFOLD" > "$home/data/backlog.md"
+  case "$kind" in
+    local) printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$primary" > "$home/.fm-secondmate-parent" ;;
+    remote) printf 'schema=fm-secondmate-parent.v1\nroute=remote\nparent_host=box\n' > "$home/.fm-secondmate-parent" ;;
+    broken) printf 'schema=nonsense\n' > "$home/.fm-secondmate-parent" ;;
+    legacy) ;;
+  esac
+  printf -- '- %s - %s work (home: %s; scope: %s work; projects: alpha; added 2026-07-09)\n' \
+    "$id" "$id" "$home" "$id" >> "$primary/data/secondmates.md"
+  printf '%s\n' "$home"
+}
+
+# tx <home> <fm-tasks-axi args...>
+tx() {
+  local home=$1
+  shift
+  (cd "$home" && FM_HOME="$home" "$ROOT/bin/fm-tasks-axi.sh" "$@")
+}
+
+add_task() {  # <home> <id> <title>
+  tx "$1" add "$2" "$3" --kind ship --repo alpha >/dev/null 2>&1
+}
+
+owner_line() {  # <primary> <id>
+  awk -F '\t' -v id="$2" '$1 == id { print $2 }' "$1/data/backlog-owners.tsv" 2>/dev/null
+}
+
+ids_in() {  # <backlog file>
+  bash -c '. "$1"; fm_shared_backlog_row_ids "$2"' _ "$ROOT/bin/fm-shared-backlog-lib.sh" "$1" | LC_ALL=C sort
+}
+
+test_local_mate_resolves_to_the_primary_list() {
+  local primary mate out
+  primary=$(mk_primary map-main)
+  mate=$(mk_mate "$primary" map-mate mapmate)
+  out=$(bash -c '. "$1"; fm_shared_backlog_map "$2"' _ "$ROOT/bin/fm-shared-backlog-lib.sh" "$mate/data") \
+    || fail "a local mate did not resolve"
+  assert_equals "$primary/data" "$out" "a local mate must map to its primary's data directory"
+  out=$(bash -c '. "$1"; fm_shared_backlog_map "$2"' _ "$ROOT/bin/fm-shared-backlog-lib.sh" "$primary/data") \
+    || fail "the primary did not resolve"
+  assert_equals "$primary/data" "$out" "the primary must map to itself"
+  pass "a local secondmate resolves to its primary home's data"
+}
+
+test_remote_legacy_and_broken_records() {
+  local primary remote legacy broken out rc
+  primary=$(mk_primary kinds-main)
+  remote=$(mk_mate "$primary" kinds-remote rem remote)
+  legacy=$(mk_mate "$primary" kinds-legacy leg legacy)
+  broken=$(mk_mate "$primary" kinds-broken brk broken)
+  out=$(bash -c '. "$1"; fm_shared_backlog_map "$2"' _ "$ROOT/bin/fm-shared-backlog-lib.sh" "$remote/data")
+  assert_equals "$remote/data" "$out" "a remote-route mate keeps its own list"
+  out=$(bash -c '. "$1"; fm_shared_backlog_map "$2"' _ "$ROOT/bin/fm-shared-backlog-lib.sh" "$legacy/data")
+  assert_equals "$legacy/data" "$out" "a legacy mate without a parent record keeps its own list"
+  rc=0
+  out=$(bash -c '. "$1"; fm_shared_backlog_map "$2"' _ "$ROOT/bin/fm-shared-backlog-lib.sh" "$broken/data" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "an unreadable parent record silently forked the list: $out"
+  rc=0
+  out=$(tx "$broken" add nope "Nope" --kind ship --repo alpha 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a write through an unreadable parent record succeeded"
+  assert_equals "" "$(ids_in "$broken/data/backlog.md")" "the broken home's own list gained a task"
+  assert_equals "" "$(ids_in "$primary/data/backlog.md")" "the primary list gained a task through a broken record"
+  pass "remote and legacy mates keep their own list and a broken record refuses instead of forking"
+}
+
+test_owner_is_recorded_and_filters_reads() {
+  local primary mate other out
+  primary=$(mk_primary owner-main)
+  mate=$(mk_mate "$primary" owner-mate alpha1)
+  other=$(mk_mate "$primary" owner-other beta1)
+  add_task "$primary" main-task "Main task" || fail "main add failed"
+  add_task "$mate" alpha-task "Alpha task" || fail "mate add failed"
+  add_task "$other" beta-task "Beta task" || fail "other mate add failed"
+  assert_equals "alpha1" "$(owner_line "$primary" alpha-task)" "the adding mate was not recorded as owner"
+  assert_equals "beta1" "$(owner_line "$primary" beta-task)" "the second mate was not recorded as owner"
+  assert_equals "" "$(owner_line "$primary" main-task)" "a main task carries a stray owner line"
+  assert_equals "alpha-task
+beta-task
+main-task" "$(ids_in "$primary/data/backlog.md")" "the shared file does not hold every task once"
+  assert_equals "" "$(ids_in "$mate/data/backlog.md" | head -1)" "a mate's own file gained a row instead of the shared list"
+  out=$(tx "$mate" list 2>&1) || fail "mate list failed: $out"
+  assert_contains "$out" alpha-task "the mate does not see its own task"
+  assert_not_contains "$out" main-task "the mate sees a main task"
+  assert_not_contains "$out" beta-task "the mate sees another mate's task"
+  out=$(tx "$primary" list 2>&1) || fail "main list failed: $out"
+  assert_contains "$out" alpha-task "main does not see the mate's task"
+  assert_contains "$out" beta-task "main does not see the other mate's task"
+  assert_contains "$out" main-task "main does not see its own task"
+  pass "add records the owner and a mate lists only its own tasks while main sees all"
+}
+
+test_foreign_writes_are_refused() {
+  local primary mate out rc before after
+  primary=$(mk_primary refuse-main)
+  mate=$(mk_mate "$primary" refuse-mate alpha1)
+  add_task "$primary" main-task "Main task" || fail "main add failed"
+  add_task "$mate" alpha-task "Alpha task" || fail "mate add failed"
+  before=$(cat "$primary/data/backlog.md")
+  for cmd in "show main-task" "start main-task" "done main-task" "update main-task --title Hijack" "hold main-task --reason x"; do
+    rc=0
+    # shellcheck disable=SC2086
+    out=$(tx "$mate" $cmd 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "the mate ran '$cmd' on a main task: $out"
+  done
+  after=$(cat "$primary/data/backlog.md")
+  assert_equals "$before" "$after" "a refused foreign write changed the shared list"
+  tx "$mate" update alpha-task --title "Alpha renamed" >/dev/null 2>&1 || fail "the mate cannot update its own task"
+  assert_contains "$(tx "$primary" show alpha-task 2>&1)" "Alpha renamed" "the mate's own update did not land"
+  tx "$primary" update alpha-task --title "Main may edit" >/dev/null 2>&1 || fail "main cannot edit a mate task"
+  rc=0
+  out=$(tx "$mate" render 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "render ran in a mate home against the shared file: $out"
+  pass "a mate's write on a task it does not own is refused and main may change any task"
+}
+
+test_concurrent_writers_lose_nothing() {
+  local primary m1 m2 m3 i pids='' p total ids dup
+  primary=$(mk_primary conc-main)
+  m1=$(mk_mate "$primary" conc-m1 mate1)
+  m2=$(mk_mate "$primary" conc-m2 mate2)
+  m3=$(mk_mate "$primary" conc-m3 mate3)
+  for h in "$primary" "$m1" "$m2" "$m3"; do
+    (
+      i=0
+      while [ "$i" -lt 6 ]; do
+        i=$((i + 1))
+        add_task "$h" "w-$(basename "$h")-$i" "Task $i of $(basename "$h")" || exit 1
+      done
+    ) &
+    pids="$pids $!"
+  done
+  for p in $pids; do
+    wait "$p" || fail "a concurrent writer failed"
+  done
+  ids=$(ids_in "$primary/data/backlog.md")
+  total=$(printf '%s\n' "$ids" | grep -c .)
+  assert_equals 24 "$total" "concurrent adds lost or duplicated tasks"
+  dup=$(printf '%s\n' "$ids" | uniq -d)
+  assert_equals "" "$dup" "a concurrent add duplicated an id"
+  assert_equals 6 "$(grep -c 'mate2' "$primary/data/backlog-owners.tsv")" "owner lines were lost under concurrency"
+  assert_equals 18 "$(wc -l < "$primary/data/backlog-owners.tsv" | tr -d ' ')" "the owners file lost or gained entries under concurrency"
+  [ ! -d "$primary/data/.backlog.lock" ] || [ -z "$(ls -A "$primary/data/.backlog.lock" 2>/dev/null)" ] \
+    || fail "a lock was left behind after every writer finished"
+  pass "four concurrent writers serialize through one lock with no lost task or owner"
+}
+
+test_stale_lock_is_recovered() {
+  local primary mate
+  primary=$(mk_primary stale-main)
+  mate=$(mk_mate "$primary" stale-mate sm1)
+  mkdir -p "$primary/data/.backlog.lock"
+  printf '99999999\n' > "$primary/data/.backlog.lock/pid"
+  add_task "$mate" after-stale "After a stale lock" || fail "a dead holder's lock blocked the writer"
+  assert_equals "after-stale" "$(ids_in "$primary/data/backlog.md")" "the write after a stale lock did not land"
+  pass "a lock left by a dead process does not block writers"
+}
+
+# finish_task <home> <id> <title>: add, start and complete one task.
+finish_task() {
+  local verb='done'
+  add_task "$1" "$2" "$3" || return 1
+  tx "$1" start "$2" >/dev/null 2>&1 || return 1
+  tx "$1" "$verb" "$2" >/dev/null 2>&1
+}
+
+test_done_pruning_is_per_owner() {
+  local primary mate i
+  primary=$(mk_primary prune-main)
+  mate=$(mk_mate "$primary" prune-mate pm1)
+  for i in 1 2 3; do
+    finish_task "$primary" "m-$i" "Main $i" || fail "main task m-$i did not complete"
+  done
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    finish_task "$mate" "p-$i" "Mate $i" || fail "mate task p-$i did not complete"
+  done
+  for i in 1 2 3; do
+    grep -q "^- \[x\] m-$i " "$primary/data/backlog.md" || fail "the mate's completions pruned main's done task m-$i"
+  done
+  assert_equals 10 "$(grep -c '^- \[x\] p-' "$primary/data/backlog.md")" "the mate's own done_keep was not honored"
+  assert_present "$primary/data/done-archive.md" "the overflow was not archived"
+  grep -q 'p-1 ' "$primary/data/done-archive.md" || fail "the mate's oldest done task was not archived"
+  grep -q 'm-1 ' "$primary/data/done-archive.md" && fail "main's done task was archived by the mate's overflow"
+  pass "done pruning counts each owner's tasks separately"
+}
+
+test_captain_hold_from_a_mate_is_one_record() {
+  local primary mate out
+  primary=$(mk_primary hold-main)
+  mate=$(mk_mate "$primary" hold-mate hm1)
+  mkdir -p "$mate/state"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-captain-hold.sh" hold mate-call --title "Mate call" \
+    --reason "captain must pick" --repo alpha 2>&1) || fail "the mate could not hold a decision: $out"
+  assert_equals "hm1" "$(owner_line "$primary" mate-call)" "the held decision is not owned by the mate that made it"
+  out=$(tx "$primary" show mate-call --full 2>&1) || fail "main cannot see the mate's decision: $out"
+  assert_contains "$out" "held: yes" "main sees the decision as not held"
+  printf 'Chosen: A\n' > "$TMP_ROOT/hold-answer.txt"
+  (cd "$primary" && FM_HOME="$primary" "$ROOT/bin/fm-captain-hold.sh" answer mate-call --release \
+    --decision-file "$TMP_ROOT/hold-answer.txt" >/dev/null 2>&1) || fail "main could not answer the mate's decision"
+  out=$(tx "$mate" show mate-call --full 2>&1) || fail "the mate cannot read the answered decision"
+  assert_contains "$out" "held: no" "an answer given in main did not reach the mate's view"
+  pass "a decision held in a mate home and answered in main is one shared record"
+}
+
+test_session_start_reads_the_filtered_list() {
+  local primary mate other out
+  primary=$(mk_primary ss-main)
+  mate=$(mk_mate "$primary" ss-mate ss1)
+  other=$(mk_mate "$primary" ss-other ss2)
+  add_task "$primary" main-only "Main only" || fail "add failed"
+  add_task "$mate" mate-only "Mate only" || fail "add failed"
+  add_task "$other" other-only "Other only" || fail "add failed"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-fleet-snapshot.sh" 2>&1) || true
+  assert_contains "$out" mate-only "the mate's snapshot lacks its own task"
+  assert_not_contains "$out" main-only "the mate's snapshot shows a main task"
+  assert_not_contains "$out" other-only "the mate's snapshot shows another mate's task"
+  out=$(cd "$primary" && FM_HOME="$primary" "$ROOT/bin/fm-fleet-snapshot.sh" 2>&1) || true
+  assert_contains "$out" main-only "main's snapshot lacks a main task"
+  assert_contains "$out" mate-only "main's snapshot lacks the mate's task"
+  assert_contains "$out" other-only "main's snapshot lacks the other mate's task"
+  pass "the fleet snapshot filters a mate's view and leaves main's whole"
+}
+
+test_handoff_to_a_shared_mate_changes_the_owner() {
+  local primary mate out
+  primary=$(mk_primary hand-main)
+  mate=$(mk_mate "$primary" hand-mate hd1)
+  add_task "$primary" routed "Routed item" || fail "add failed"
+  cat > "$primary/state/hd1.meta" <<EOF
+window=firstmate:fm-hd1
+kind=secondmate
+harness=claude
+backend=tmux
+home=$mate
+worktree=$mate
+EOF
+  out=$(FM_HOME="$primary" FM_ROOT_OVERRIDE="$ROOT" FM_FAKE_TMUX_WINDOW='firstmate:fm-hd1' \
+    "$ROOT/bin/fm-backlog-handoff.sh" hd1 routed 2>&1) || fail "handoff to a shared mate failed: $out"
+  assert_equals "hd1" "$(owner_line "$primary" routed)" "the handed-off task was not given to the mate"
+  assert_contains "$(tx "$mate" list 2>&1)" routed "the mate cannot see the task handed to it"
+  assert_equals "routed" "$(ids_in "$primary/data/backlog.md")" "the task left the shared list"
+  assert_equals "" "$(ids_in "$mate/data/backlog.md" | head -1)" "the task was copied into the mate's own file"
+  pass "handing a task to a shared mate changes its owner without moving a row"
+}
+
+# ---- migration ------------------------------------------------------------
+
+merge_run() {  # <primary> [args]
+  local primary=$1
+  shift
+  (cd "$primary" && FM_HOME="$primary" FM_BACKLOG_MERGE_STAMP=stamp1 "$ROOT/bin/fm-backlog-merge.sh" "$@")
+}
+
+seed_merge_fixture() {  # <name> -> sets MG_PRIMARY MG_MATE_A MG_MATE_B
+  MG_PRIMARY=$(mk_primary "$1-main")
+  MG_MATE_A=$(mk_mate "$MG_PRIMARY" "$1-a" amate)
+  MG_MATE_B=$(mk_mate "$MG_PRIMARY" "$1-b" bmate)
+  # Legacy-shaped lists: the mates still hold their own files, as before migration.
+  cat > "$MG_PRIMARY/data/backlog.md" <<'EOF'
+## In flight
+
+## Queued
+- [ ] shared-id - main version of the shared id (since 2026-11-01)
+  Main body line.
+- [ ] same-title - Fix the login page (since 2026-11-01)
+- [ ] dup-id - identical everywhere (since 2026-11-01)
+  Same body.
+
+## Done
+EOF
+  cat > "$MG_MATE_A/data/backlog.md" <<'EOF'
+## In flight
+
+## Queued
+- [ ] shared-id - mate version of the shared id (since 2026-11-02)
+  Mate body line with a write-up link data/shared-id/report.md.
+- [ ] a-blocker - a blocker (since 2026-11-02)
+- [ ] a-child - waits on the colliding id (since 2026-11-02) blocked-by: shared-id
+- [ ] dup-id - identical everywhere (since 2026-11-01)
+  Same body.
+- [ ] login-fix - fix the login page (since 2026-11-02)
+
+## Done
+- [x] a-old - finished long ago (done 2026-10-01)
+EOF
+  cat > "$MG_MATE_B/data/backlog.md" <<'EOF'
+## In flight
+- [ ] b-live - b work in flight (since 2026-11-03)
+
+## Queued
+- [ ] shared-id - second mate version of the shared id (since 2026-11-03)
+
+## Done
+EOF
+  printf '## Archived 2026-09-01\n- [x] a-ancient - old (done 2026-08-01)\n' > "$MG_MATE_A/data/done-archive.md"
+}
+
+test_merge_dry_run_reports_and_changes_nothing() {
+  local out before
+  seed_merge_fixture mg-dry
+  before=$(cat "$MG_PRIMARY/data/backlog.md" "$MG_MATE_A/data/backlog.md" "$MG_MATE_B/data/backlog.md")
+  out=$(merge_run "$MG_PRIMARY" 2>&1) || fail "the dry run failed: $out"
+  assert_contains "$out" "dry run" "the default mode did not say it is a dry run"
+  assert_contains "$out" "RENAME   amate  shared-id -> amate-shared-id" "the id collision with main was not mapped"
+  assert_contains "$out" "RENAME   bmate  shared-id -> bmate-shared-id" "the id collision between mates was not mapped"
+  assert_contains "$out" "DUP      amate  dup-id" "an identical task was not reported as a duplicate"
+  assert_contains "$out" "NEARDUP  amate  login-fix" "a same-title near-duplicate was not flagged"
+  assert_contains "$out" "MOVE     amate  a-blocker" "a plain task was not planned as a move"
+  assert_contains "$out" "MOVE     bmate  b-live" "the in-flight task was not planned as a move"
+  assert_equals "$before" "$(cat "$MG_PRIMARY/data/backlog.md" "$MG_MATE_A/data/backlog.md" "$MG_MATE_B/data/backlog.md")" \
+    "the dry run changed a list"
+  assert_absent "$MG_PRIMARY/data/backlog-owners.tsv" "the dry run wrote owners"
+  assert_absent "$MG_PRIMARY/data/backlog-merge-backup" "the dry run wrote a backup"
+  out=$(merge_run "$MG_PRIMARY" --dry-run 2>&1) || fail "explicit --dry-run failed"
+  pass "the dry run prints every move, collision, duplicate and near-duplicate and writes nothing"
+}
+
+test_merge_apply_keeps_every_task() {
+  local out ids
+  seed_merge_fixture mg-apply
+  out=$(merge_run "$MG_PRIMARY" --apply 2>&1) || fail "apply failed: $out"
+  ids=$(ids_in "$MG_PRIMARY/data/backlog.md" | tr '\n' ' ')
+  for id in shared-id amate-shared-id bmate-shared-id same-title dup-id a-blocker a-child login-fix a-old b-live; do
+    case " $ids" in *" $id "*) ;; *) fail "task $id is missing after the merge: $ids" ;; esac
+  done
+  assert_equals "10" "$(ids_in "$MG_PRIMARY/data/backlog.md" | wc -l | tr -d ' ')" "the merged list has the wrong task count: $ids"
+  assert_equals "" "$(ids_in "$MG_PRIMARY/data/backlog.md" | uniq -d)" "the merge created a duplicate id"
+  assert_equals "amate" "$(owner_line "$MG_PRIMARY" amate-shared-id)" "the renamed task is not owned by its mate"
+  assert_equals "bmate" "$(owner_line "$MG_PRIMARY" bmate-shared-id)" "the second renamed task is not owned by its mate"
+  assert_equals "amate" "$(owner_line "$MG_PRIMARY" dup-id)" "a duplicate did not take the mate as owner"
+  assert_equals "" "$(owner_line "$MG_PRIMARY" shared-id)" "main's task lost its main ownership"
+  assert_equals "bmate" "$(owner_line "$MG_PRIMARY" b-live)" "an in-flight task has the wrong owner"
+  assert_grep "Main body line." "$MG_PRIMARY/data/backlog.md" "main's task body was changed"
+  assert_grep "Mate body line with a write-up link data/shared-id/report.md." "$MG_PRIMARY/data/backlog.md" \
+    "a moved task body was rewritten"
+  assert_grep "a-child - waits on the colliding id (since 2026-11-02) blocked-by: amate-shared-id" "$MG_PRIMARY/data/backlog.md" \
+    "a blocked-by link did not follow the rename"
+  assert_grep "a-ancient" "$MG_PRIMARY/data/done-archive.md" "the mate's done archive was lost"
+  assert_equals "" "$(ids_in "$MG_MATE_A/data/backlog.md")" "a mate list still holds tasks after the merge"
+  assert_present "$MG_PRIMARY/data/backlog-merge-backup/stamp1/amate/backlog.md" "the mate list was not backed up"
+  assert_present "$MG_PRIMARY/data/backlog-merge-backup/stamp1/main/backlog.md" "the main list was not backed up"
+  assert_grep "mate version of the shared id" "$MG_PRIMARY/data/backlog-merge-backup/stamp1/amate/backlog.md" \
+    "the backup does not hold the original mate list"
+  assert_contains "$(tx "$MG_MATE_A" list 2>&1)" amate-shared-id "the mate cannot see its task after the merge"
+  assert_not_contains "$(tx "$MG_MATE_A" list 2>&1)" b-live "the mate sees another mate's task after the merge"
+  pass "apply keeps every task, maps collisions, preserves bodies and links, and backs up first"
+}
+
+test_merge_apply_is_idempotent() {
+  local out before after
+  seed_merge_fixture mg-idem
+  merge_run "$MG_PRIMARY" --apply >/dev/null 2>&1 || fail "first apply failed"
+  before=$(cat "$MG_PRIMARY/data/backlog.md" "$MG_PRIMARY/data/backlog-owners.tsv" "$MG_PRIMARY/data/done-archive.md")
+  out=$(merge_run "$MG_PRIMARY" --apply 2>&1) || fail "second apply failed: $out"
+  assert_contains "$out" "nothing to merge" "the rerun did not report nothing to do"
+  after=$(cat "$MG_PRIMARY/data/backlog.md" "$MG_PRIMARY/data/backlog-owners.tsv" "$MG_PRIMARY/data/done-archive.md")
+  assert_equals "$before" "$after" "the rerun changed the shared store"
+  assert_absent "$MG_PRIMARY/data/backlog-merge-backup/stamp1-2" "an empty rerun wrote another backup"
+  pass "a second apply finds nothing to merge and writes nothing"
+}
+
+test_merge_recovers_after_an_interrupted_apply() {
+  local out
+  seed_merge_fixture mg-resume
+  # Simulate a crash after the main list and owners were written but before the
+  # mate list was reset: the mate still holds tasks that main already has.
+  cp "$MG_MATE_B/data/backlog.md" "$TMP_ROOT/mg-resume-b.keep"
+  merge_run "$MG_PRIMARY" --apply >/dev/null 2>&1 || fail "apply failed"
+  cp "$TMP_ROOT/mg-resume-b.keep" "$MG_MATE_B/data/backlog.md"
+  out=$(merge_run "$MG_PRIMARY" 2>&1) || fail "the dry run after an interruption failed: $out"
+  assert_contains "$out" "ALREADY  bmate  shared-id  already merged as bmate-shared-id" "a half-merged task was not recognised"
+  assert_contains "$out" "ALREADY  bmate  b-live" "an already merged task was not recognised"
+  merge_run "$MG_PRIMARY" --apply >/dev/null 2>&1 || fail "the resume apply failed"
+  assert_equals "10" "$(ids_in "$MG_PRIMARY/data/backlog.md" | wc -l | tr -d ' ')" "the resume duplicated or dropped a task"
+  assert_equals "" "$(ids_in "$MG_MATE_B/data/backlog.md")" "the resume left tasks in the mate list"
+  pass "a merge interrupted before the mate lists were reset resumes without duplicates"
+}
+
+test_merge_refuses_text_it_would_lose() {
+  local out rc=0
+  seed_merge_fixture mg-stray
+  printf '\nA stray note that is not a task.\n' >> "$MG_MATE_A/data/backlog.md"
+  out=$(merge_run "$MG_PRIMARY" --apply 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "apply merged a list with text that is not a task: $out"
+  assert_contains "$out" "would be lost" "the refusal did not name the lost text"
+  assert_absent "$MG_PRIMARY/data/backlog-owners.tsv" "a refused merge wrote owners"
+  assert_absent "$MG_PRIMARY/data/backlog-merge-backup" "a refused merge wrote a backup"
+  assert_not_contains "$(cat "$MG_PRIMARY/data/backlog.md")" a-blocker "a refused merge changed the main list"
+  pass "apply refuses a mate list with text it would lose and writes nothing"
+}
+
+test_merge_skips_remote_and_legacy_mates() {
+  local primary legacy remote out
+  primary=$(mk_primary mg-skip-main)
+  legacy=$(mk_mate "$primary" mg-skip-legacy leg legacy)
+  remote=$(mk_mate "$primary" mg-skip-remote rem remote)
+  printf '## Queued\n- [ ] keep-me - stays put (since 2026-11-01)\n\n## Done\n' > "$legacy/data/backlog.md"
+  printf '## Queued\n- [ ] keep-me-too - stays put (since 2026-11-01)\n\n## Done\n' > "$remote/data/backlog.md"
+  out=$(merge_run "$primary" --apply 2>&1) || fail "apply with only unmergeable mates failed: $out"
+  assert_contains "$out" "SKIP     leg" "a legacy mate was not reported as skipped"
+  assert_contains "$out" "SKIP     rem" "a remote mate was not reported as skipped"
+  assert_grep "keep-me " "$legacy/data/backlog.md" "a legacy mate's list was touched"
+  assert_grep "keep-me-too " "$remote/data/backlog.md" "a remote mate's list was touched"
+  pass "remote-route and legacy mates keep their own lists through the merge"
+}
+
+test_merge_runs_only_from_the_primary() {
+  local primary mate out rc=0
+  primary=$(mk_primary mg-only-main)
+  mate=$(mk_mate "$primary" mg-only-mate om1)
+  out=$(merge_run "$mate" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "the merge ran from a secondmate home: $out"
+  pass "the merge refuses to run from a secondmate home"
+}
+
+fm_test_run \
+  test_local_mate_resolves_to_the_primary_list \
+  test_remote_legacy_and_broken_records \
+  test_owner_is_recorded_and_filters_reads \
+  test_foreign_writes_are_refused \
+  test_concurrent_writers_lose_nothing \
+  test_stale_lock_is_recovered \
+  test_done_pruning_is_per_owner \
+  test_captain_hold_from_a_mate_is_one_record \
+  test_session_start_reads_the_filtered_list \
+  test_handoff_to_a_shared_mate_changes_the_owner \
+  test_merge_dry_run_reports_and_changes_nothing \
+  test_merge_apply_keeps_every_task \
+  test_merge_apply_is_idempotent \
+  test_merge_recovers_after_an_interrupted_apply \
+  test_merge_refuses_text_it_would_lose \
+  test_merge_skips_remote_and_legacy_mates \
+  test_merge_runs_only_from_the_primary

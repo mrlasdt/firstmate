@@ -367,6 +367,8 @@ PRIMARY_HARNESS=$("$SCRIPT_DIR/fm-harness.sh" 2>/dev/null || printf unknown)
 . "$SCRIPT_DIR/fm-backend.sh"
 # shellcheck source=bin/fm-tasks-axi-lib.sh
 . "$SCRIPT_DIR/fm-tasks-axi-lib.sh"
+# shellcheck source=bin/fm-shared-backlog-lib.sh
+. "$SCRIPT_DIR/fm-shared-backlog-lib.sh"
 # shellcheck source=bin/fm-public-followup-lib.sh
 . "$SCRIPT_DIR/fm-public-followup-lib.sh"
 # shellcheck source=bin/fm-trace-context-lib.sh
@@ -923,7 +925,17 @@ EOF
 # truncated tail must never take.
 stage fleet-state
 section "FLEET STATE"
-print_backlog_compact "$DATA/backlog.md" "data/backlog.md"
+if fm_shared_backlog_read_open "$DATA"; then
+  if [ -n "$FM_SHARED_BACKLOG_OWNER" ]; then
+    print_backlog_compact "$FM_SHARED_BACKLOG_READ_PATH" "shared backlog (owner $FM_SHARED_BACKLOG_OWNER)"
+  else
+    print_backlog_compact "$FM_SHARED_BACKLOG_READ_PATH" "data/backlog.md"
+  fi
+else
+  subsection "data/backlog.md"
+  printf 'UNREADABLE: %s\n' "${FM_BACKLOG_TRANSITION_ERROR:-the shared backlog link is not trusted}"
+fi
+fm_shared_backlog_read_done
 
 subsection "Work under way (state/*.meta)"
 META_FOUND=0

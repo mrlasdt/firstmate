@@ -97,6 +97,8 @@ MAIN_BACKLOG="$DATA/backlog.md"
 . "$SCRIPT_DIR/fm-public-followup-lib.sh"
 # shellcheck source=bin/fm-pending-reply-lib.sh
 . "$SCRIPT_DIR/fm-pending-reply-lib.sh"
+# shellcheck source=bin/fm-shared-backlog-lib.sh
+. "$SCRIPT_DIR/fm-shared-backlog-lib.sh"
 
 RECEIVER_WAKE_MESSAGE='New routed work is in your backlog. Run bin/fm-session-start.sh now, then act on the routed task.'
 
@@ -951,7 +953,23 @@ RAW_HOME=$(secondmate_home "$ID") || exit 1
 SUB_HOME=$(validate_secondmate_home "$ID" "$RAW_HOME") || exit 1
 SUB_BACKLOG="$SUB_HOME/data/backlog.md"
 validate_backlog_file "main backlog" "$MAIN_BACKLOG" || exit 1
-validate_backlog_file "secondmate backlog" "$SUB_BACKLOG" || exit 1
+
+# A local secondmate shares this home's one task list (docs/configuration.md
+# "Shared task store"), so a handoff only changes who owns the task and the
+# secondmate's own backlog file is never read or written.
+SHARED_MATE=0
+SHARED_RC=0
+fm_shared_backlog_resolve "$SUB_HOME/data" || SHARED_RC=$?
+if [ "$SHARED_RC" -ne 0 ]; then
+  echo "error: ${FM_BACKLOG_TRANSITION_ERROR:-the backlog record of secondmate $ID cannot be trusted}" >&2
+  exit 1
+fi
+if [ "$FM_SHARED_BACKLOG_OWNER" = "$ID" ] && [ "${FM_SHARED_BACKLOG_DATA%/}" -ef "${DATA%/}" ]; then
+  SHARED_MATE=1
+  SUB_BACKLOG=$MAIN_BACKLOG
+else
+  validate_backlog_file "secondmate backlog" "$SUB_BACKLOG" || exit 1
+fi
 
 # Classify every key before changing anything: move-from-main, already-in-sub, or
 # missing. Abort with no changes if any key matches neither backlog.
@@ -961,10 +979,24 @@ MISSING=()
 IN_FLIGHT=()
 DONE=()
 NOT_QUEUED=()
+OTHER_OWNER=()
 for key in "$@"; do
-  if backlog_key_section "$SUB_BACKLOG" "$key" >/dev/null; then
+  if [ "$SHARED_MATE" = 1 ]; then
+    if section=$(backlog_key_section "$MAIN_BACKLOG" "$key"); then
+      key_owner=$(fm_shared_backlog_owner_of "$DATA" "$key")
+      if [ "$key_owner" = "$ID" ]; then
+        ALREADY+=("$key")
+        continue
+      elif [ "$key_owner" != main ]; then
+        OTHER_OWNER+=("$key=$key_owner")
+        continue
+      fi
+    fi
+  elif backlog_key_section "$SUB_BACKLOG" "$key" >/dev/null; then
     ALREADY+=("$key")
-  elif section=$(backlog_key_section "$MAIN_BACKLOG" "$key"); then
+    continue
+  fi
+  if section=$(backlog_key_section "$MAIN_BACKLOG" "$key"); then
     case "$section" in
     "## Queued") TO_MOVE+=("$key") ;;
     "## In flight") IN_FLIGHT+=("$key") ;;
@@ -987,6 +1019,10 @@ if [ "${#DONE[@]}" -gt 0 ]; then
 fi
 if [ "${#NOT_QUEUED[@]}" -gt 0 ]; then
   echo "error: refusing to hand off non-queued backlog items: ${NOT_QUEUED[*]}; handoffs move in-scope queued work only." >&2
+  FAILED=1
+fi
+if [ "${#OTHER_OWNER[@]}" -gt 0 ]; then
+  echo "error: refusing to hand off tasks another secondmate already owns (task=owner): ${OTHER_OWNER[*]}" >&2
   FAILED=1
 fi
 if [ "${#MISSING[@]}" -gt 0 ]; then
@@ -1019,6 +1055,7 @@ fi
 
 FAILED=0
 for key in "${TO_MOVE[@]}"; do
+  [ "$SHARED_MATE" = 0 ] || break
   while IFS= read -r line; do
     printf 'error: refusing to hand off %s: non-2-space continuation line: %s\n' \
       "$key" "$line" >&2
@@ -1060,11 +1097,13 @@ receiver_wake_mark_prepared "$ID" "$REQUESTED_BATCH" || {
 # does not exist yet, so the moved item lands under the right section. (Left to
 # create the file itself, tasks-axi mv writes its own `# Backlog` title format,
 # which is not firstmate's home-backlog convention.)
-mkdir -p "$SUB_HOME/data"
 SUB_CREATED=0
-if [ ! -f "$SUB_BACKLOG" ]; then
-  printf '## In flight\n\n## Queued\n\n## Done\n' >"$SUB_BACKLOG"
-  SUB_CREATED=1
+if [ "$SHARED_MATE" = 0 ]; then
+  mkdir -p "$SUB_HOME/data"
+  if [ ! -f "$SUB_BACKLOG" ]; then
+    printf '## In flight\n\n## Queued\n\n## Done\n' >"$SUB_BACKLOG"
+    SUB_CREATED=1
+  fi
 fi
 
 # Delegate the move to tasks-axi. Passing the whole in-scope set to one call is a
@@ -1072,7 +1111,34 @@ fi
 # together and, on any failure, neither backlog's content changes - the only
 # cleanup is a scaffold we just created. tasks-axi writes both its success and
 # error output to stdout, so capture it and surface it only on failure.
-if ! MV_OUT=$(tasks-axi mv "${TO_MOVE[@]}" --file "$MAIN_BACKLOG" --to "$SUB_BACKLOG" --backend markdown 2>&1); then
+if [ "$SHARED_MATE" = 1 ]; then
+  # One locked pass: re-check every key is still unowned, then record the owner
+  # for all of them, or for none.
+  MV_OUT=$(
+    fm_shared_backlog_lock_acquire "$DATA" || { printf '%s\n' "${FM_BACKLOG_TRANSITION_ERROR:-the shared backlog is locked}"; exit 1; }
+    for key in "${TO_MOVE[@]}"; do
+      if [ "$(fm_shared_backlog_owner_of "$DATA" "$key")" != main ]; then
+        printf 'task %s changed owner while this handoff ran\n' "$key"
+        fm_shared_backlog_lock_release
+        exit 1
+      fi
+    done
+    done_keys=()
+    for key in "${TO_MOVE[@]}"; do
+      if ! fm_shared_backlog_owner_set "$DATA" "$key" "$ID"; then
+        for undo in ${done_keys[@]+"${done_keys[@]}"}; do fm_shared_backlog_owner_set "$DATA" "$undo" main || true; done
+        printf 'could not record the owner of %s\n' "$key"
+        fm_shared_backlog_lock_release
+        exit 1
+      fi
+      done_keys+=("$key")
+    done
+    fm_shared_backlog_lock_release
+  ) && MV_STATUS=0 || MV_STATUS=$?
+else
+  MV_OUT=$(tasks-axi mv "${TO_MOVE[@]}" --file "$MAIN_BACKLOG" --to "$SUB_BACKLOG" --backend markdown 2>&1) && MV_STATUS=0 || MV_STATUS=$?
+fi
+if [ "$MV_STATUS" -ne 0 ]; then
   if [ "$SUB_CREATED" -eq 1 ]; then
     rm -f "$SUB_BACKLOG"
   fi

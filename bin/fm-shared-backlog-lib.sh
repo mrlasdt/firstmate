@@ -1,0 +1,373 @@
+# shellcheck shell=bash disable=SC2034 # Output globals are read by the sourcing callers.
+# Shared task store: one backlog for the primary home and every local secondmate.
+#
+# A secondmate home whose .fm-secondmate-parent record is a local route has no
+# backlog of its own. Every backlog read and write it makes lands in its parent
+# home's data/ (the primary, following a chain of nested mates to the top), and
+# the mate sees only the tasks it owns. The primary sees every task.
+#
+# Owner rule (the one rule; the fleet pane's --filter reads the same file):
+#   - the owner of a task is recorded in <primary data>/backlog-owners.tsv,
+#     one "<id><TAB><owner>" line per task, where <owner> is a secondmate id;
+#   - a task with no line is owned by main;
+#   - `add` records the owner of the home that adds the task.
+# fm_shared_backlog_owner_of is the single reader of that rule.
+#
+# A remote-route mate cannot share a local file and keeps its own backlog, as
+# does a legacy mate home that has no parent record; both resolve to an empty
+# owner and an unchanged data directory. A present but unreadable parent record
+# is an error, never a silent fork of the list.
+#
+# Writes are serialized through one lock directory beside the shared file
+# (<primary data>/.backlog.lock). The lock is reentrant inside one shell through
+# FM_SHARED_BACKLOG_LOCK_DEPTH, which is deliberately never exported: an exec'd
+# child firstmate script must take the lock itself, so a caller must not hold it
+# across such a child.
+#
+# docs/configuration.md ("Shared task store") owns the operator-facing contract.
+
+FM_SHARED_BACKLOG_LIB_DIR="$(d=${BASH_SOURCE[0]%/*}; [ "$d" != "${BASH_SOURCE[0]}" ] || d=.; cd "${d:-/}" && pwd)"
+# shellcheck source=bin/fm-primary-scope-lib.sh disable=SC1091
+. "$FM_SHARED_BACKLOG_LIB_DIR/fm-primary-scope-lib.sh"
+# shellcheck source=bin/fm-secondmate-parent-lib.sh disable=SC1091
+. "$FM_SHARED_BACKLOG_LIB_DIR/fm-secondmate-parent-lib.sh"
+
+export -n FM_SHARED_BACKLOG_LOCK_DEPTH 2>/dev/null || true
+FM_SHARED_BACKLOG_LOCK_DEPTH=${FM_SHARED_BACKLOG_LOCK_DEPTH:-0}
+FM_SHARED_BACKLOG_LOCK_WAIT=${FM_SHARED_BACKLOG_LOCK_WAIT:-120}
+FM_SHARED_BACKLOG_OWNERS_NAME=backlog-owners.tsv
+
+FM_SHARED_BACKLOG_DATA=
+FM_SHARED_BACKLOG_OWNER=
+FM_SHARED_BACKLOG_HELD_LOCK=
+
+# The id a secondmate home carries in its marker, empty for any other home.
+fm_shared_backlog_mate_id() {  # <home>
+  local id
+  fm_root_is_secondmate_home "$1" || return 1
+  IFS= read -r id < "$1/.fm-secondmate-home" || true
+  id=${id//[[:space:]]/}
+  printf '%s\n' "$id"
+}
+
+# Resolve <data-dir> to the data directory that holds its tasks.
+# Sets FM_SHARED_BACKLOG_DATA (the directory the caller must use) and
+# FM_SHARED_BACKLOG_OWNER (the owner filter: a secondmate id, or empty for an
+# unfiltered view). An ordinary home resolves to itself with no owner. Returns 2
+# with FM_BACKLOG_TRANSITION_ERROR set on a record that cannot be trusted.
+fm_shared_backlog_resolve() {  # <data-dir>
+  local data=$1 home hops=0 mate_id='' next
+  FM_SHARED_BACKLOG_DATA=$data
+  FM_SHARED_BACKLOG_OWNER=
+  while [ "$hops" -lt 8 ]; do
+    hops=$((hops + 1))
+    case "$data" in
+      */data|*/data/) ;;
+      *) return 0 ;;
+    esac
+    home=${data%/}
+    home=${home%/data}
+    [ -n "$home" ] || return 0
+    fm_root_is_secondmate_home "$home" || return 0
+    if [ -z "$mate_id" ]; then
+      mate_id=$(fm_shared_backlog_mate_id "$home") || return 0
+    fi
+    if [ ! -e "$home/.fm-secondmate-parent" ] && [ ! -L "$home/.fm-secondmate-parent" ]; then
+      # A legacy mate home predating the parent record keeps its own list.
+      return 0
+    fi
+    if ! fm_secondmate_parent_record_parse "$home/.fm-secondmate-parent"; then
+      FM_BACKLOG_TRANSITION_ERROR="secondmate parent record at $home/.fm-secondmate-parent is unreadable; refusing to guess which backlog this home shares"
+      return 2
+    fi
+    [ "$FM_SECONDMATE_PARENT_ROUTE" = local ] || return 0
+    next=$FM_SECONDMATE_PARENT_HOME/data
+    if [ ! -d "$next" ]; then
+      FM_BACKLOG_TRANSITION_ERROR="the shared backlog directory $next of secondmate $mate_id does not exist"
+      return 2
+    fi
+    data=$next
+    FM_SHARED_BACKLOG_DATA=$data
+    FM_SHARED_BACKLOG_OWNER=$mate_id
+  done
+  FM_BACKLOG_TRANSITION_ERROR="secondmate parent chain from $1 is too deep or loops"
+  return 2
+}
+
+# Print the effective data directory for <data-dir> (the mapping alone).
+fm_shared_backlog_map() {  # <data-dir>
+  fm_shared_backlog_resolve "$1" || return $?
+  printf '%s\n' "$FM_SHARED_BACKLOG_DATA"
+}
+
+fm_shared_backlog_owners_file() {  # <effective-data-dir>
+  printf '%s/%s\n' "${1%/}" "$FM_SHARED_BACKLOG_OWNERS_NAME"
+}
+
+# True when the shared list has any secondmate-owned task recorded.
+fm_shared_backlog_has_owners() {  # <effective-data-dir>
+  [ -s "$(fm_shared_backlog_owners_file "$1")" ]
+}
+
+# The one owner reader: prints the owner of <id> ("main" when unrecorded).
+fm_shared_backlog_owner_of() {  # <effective-data-dir> <id>
+  local owners owner=''
+  owners=$(fm_shared_backlog_owners_file "$1")
+  if [ -f "$owners" ]; then
+    owner=$(awk -F '\t' -v id="$2" '$1 == id { v = $2 } END { if (v != "") print v }' "$owners")
+  fi
+  printf '%s\n' "${owner:-main}"
+}
+
+# Record <owner> for <id> ("main" removes the entry). Caller holds the lock.
+fm_shared_backlog_owner_set() {  # <effective-data-dir> <id> <owner>
+  local owners tmp
+  owners=$(fm_shared_backlog_owners_file "$1")
+  if [ ! -f "$owners" ] && [ "$3" = main ]; then
+    return 0
+  fi
+  tmp=$(mktemp "${owners}.XXXXXX") || return 1
+  if [ -f "$owners" ]; then
+    awk -F '\t' -v id="$2" '$1 != id' "$owners" > "$tmp" || { rm -f "$tmp"; return 1; }
+  fi
+  if [ "$3" != main ]; then
+    printf '%s\t%s\n' "$2" "$3" >> "$tmp" || { rm -f "$tmp"; return 1; }
+  fi
+  chmod 600 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$owners"
+}
+
+# Build in <out> the view of <backlog> an owner may see: headings and free text
+# stay, and a task row (with its indented body) stays only when <owner> owns it.
+fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out>
+  local owners=$2
+  [ -f "$owners" ] || owners=/dev/null
+  if [ ! -f "$1" ]; then
+    : > "$4"
+    return 0
+  fi
+  awk -v owner="$3" -v owners="$owners" '
+    function rowid(s,   t) {
+      if (match(s, /^- \[[ xX]\] [^ ]+ - /)) {
+        t = substr(s, 1, RLENGTH); sub(/^- \[[ xX]\] /, "", t); sub(/ - $/, "", t); return t
+      }
+      if (match(s, /^- \*\*[^*]+\*\* - /)) {
+        t = substr(s, 1, RLENGTH); sub(/^- \*\*/, "", t); sub(/\*\* - $/, "", t); return t
+      }
+      return ""
+    }
+    BEGIN {
+      FS = "\001"
+      while ((getline line < owners) > 0) {
+        n = index(line, "\t")
+        if (n > 0) own[substr(line, 1, n - 1)] = substr(line, n + 1)
+      }
+      keep = 1; inrow = 0
+    }
+    {
+      line = $0
+      if (line ~ /^#/) { inrow = 0; keep = 1; print line; next }
+      id = rowid(line)
+      if (id != "") {
+        inrow = 1
+        keep = (((id in own) ? own[id] : "main") == owner)
+        if (keep) print line
+        next
+      }
+      if (line == "") { print line; next }
+      if (inrow && line ~ /^[ \t]/) { if (keep) print line; next }
+      inrow = 0; keep = 1; print line
+    }
+  ' "$1" > "$4"
+}
+
+# Print the path of a temporary file holding <owner>'s view of the shared list;
+# the caller removes it.
+# Direct readers of backlog.md (digests, snapshots) call this once and read
+# FM_SHARED_BACKLOG_READ_PATH: the home's own file unchanged for a primary or a
+# home that keeps its own list, or a temporary owner view for a shared mate.
+# fm_shared_backlog_read_done removes any temporary view. Returns 2 on a record
+# that cannot be trusted, with FM_BACKLOG_TRANSITION_ERROR set.
+FM_SHARED_BACKLOG_READ_PATH=
+FM_SHARED_BACKLOG_READ_TMP=
+fm_shared_backlog_read_open() {  # <data-dir>
+  local rc=0
+  FM_SHARED_BACKLOG_READ_PATH=${1%/}/backlog.md
+  FM_SHARED_BACKLOG_READ_TMP=
+  fm_shared_backlog_resolve "$1" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  FM_SHARED_BACKLOG_READ_PATH=${FM_SHARED_BACKLOG_DATA%/}/backlog.md
+  [ -n "$FM_SHARED_BACKLOG_OWNER" ] || return 0
+  FM_SHARED_BACKLOG_READ_TMP=$(fm_shared_backlog_make_view "$FM_SHARED_BACKLOG_DATA" "$FM_SHARED_BACKLOG_OWNER") || {
+    FM_SHARED_BACKLOG_READ_TMP=
+    FM_BACKLOG_TRANSITION_ERROR="cannot build the owner view of the shared backlog"
+    return 2
+  }
+  FM_SHARED_BACKLOG_READ_PATH=$FM_SHARED_BACKLOG_READ_TMP
+}
+
+fm_shared_backlog_read_done() {
+  [ -z "$FM_SHARED_BACKLOG_READ_TMP" ] || rm -f "$FM_SHARED_BACKLOG_READ_TMP"
+  FM_SHARED_BACKLOG_READ_TMP=
+}
+
+fm_shared_backlog_make_view() {  # <effective-data-dir> <owner>
+  local tmp
+  tmp=$(mktemp "${TMPDIR:-/tmp}/fm-backlog-view.XXXXXX") || return 1
+  if ! fm_shared_backlog_view "${1%/}/backlog.md" "$(fm_shared_backlog_owners_file "$1")" "$2" "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  printf '%s\n' "$tmp"
+}
+
+# Print every task id in <backlog> one per line.
+fm_shared_backlog_row_ids() {  # <backlog>
+  awk '
+    /^## / { s = $0; next }
+    {
+      if (match($0, /^- \[[ xX]\] [^ ]+ - /)) { t = substr($0, 1, RLENGTH); sub(/^- \[[ xX]\] /, "", t); sub(/ - $/, "", t); print t; next }
+      if (match($0, /^- \*\*[^*]+\*\* - /)) { t = substr($0, 1, RLENGTH); sub(/^- \*\*/, "", t); sub(/\*\* - $/, "", t); print t }
+    }
+  ' "$1"
+}
+
+fm_shared_backlog_lock_path() {  # <effective-data-dir>
+  printf '%s/.backlog.lock\n' "${1%/}"
+}
+
+_fm_shared_backlog_require_lock() {
+  command -v fm_lock_acquire_wait_max >/dev/null 2>&1 && return 0
+  # shellcheck source=bin/fm-wake-lib.sh disable=SC1091
+  . "$FM_SHARED_BACKLOG_LIB_DIR/fm-wake-lib.sh"
+}
+
+# Take the shared write lock (reentrant in this shell). Release with
+# fm_shared_backlog_lock_release in the same shell.
+fm_shared_backlog_lock_acquire() {  # <effective-data-dir>
+  local lock
+  if [ "$FM_SHARED_BACKLOG_LOCK_DEPTH" -gt 0 ]; then
+    FM_SHARED_BACKLOG_LOCK_DEPTH=$((FM_SHARED_BACKLOG_LOCK_DEPTH + 1))
+    return 0
+  fi
+  _fm_shared_backlog_require_lock
+  lock=$(fm_shared_backlog_lock_path "$1")
+  if ! fm_lock_acquire_wait_max "$lock" "$FM_SHARED_BACKLOG_LOCK_WAIT"; then
+    FM_BACKLOG_TRANSITION_ERROR="the shared backlog is locked by another writer ($lock); retry"
+    return 1
+  fi
+  FM_SHARED_BACKLOG_HELD_LOCK=$lock
+  FM_SHARED_BACKLOG_LOCK_DEPTH=1
+  _fm_shared_backlog_sweep_strays "$lock"
+}
+
+# A contender that loses the lock race can leave its owner link inside the
+# winner's owner directory after the winner has already released, which keeps
+# that directory from ever being removed. A real owner or staging directory
+# holds files and never a symlink, so a directory of only symlinks is a leak.
+# The caller holds the lock, so no live owner directory can match.
+_fm_shared_backlog_sweep_strays() {  # <lock>
+  local dir entry live
+  live=$(readlink "$1" 2>/dev/null || true)
+  for dir in "$1".owner.*; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    [ "$dir" != "$live" ] || continue
+    for entry in "$dir"/* "$dir"/.[!.]*; do
+      [ -e "$entry" ] || [ -L "$entry" ] || continue
+      [ -L "$entry" ] || continue 2
+      rm -f "$entry" 2>/dev/null || true
+    done
+    rmdir "$dir" 2>/dev/null || true
+  done
+}
+
+fm_shared_backlog_lock_release() {
+  [ "$FM_SHARED_BACKLOG_LOCK_DEPTH" -gt 0 ] || return 0
+  FM_SHARED_BACKLOG_LOCK_DEPTH=$((FM_SHARED_BACKLOG_LOCK_DEPTH - 1))
+  if [ "$FM_SHARED_BACKLOG_LOCK_DEPTH" -eq 0 ]; then
+    fm_lock_release "$FM_SHARED_BACKLOG_HELD_LOCK"
+    FM_SHARED_BACKLOG_HELD_LOCK=
+  fi
+}
+
+# Verbs that name one task as their first positional argument.
+fm_shared_backlog_verb_class() {  # <verb>
+  case "$1" in
+    show|view|list|ready|'') printf 'read\n' ;;
+    add|create) printf 'add\n' ;;
+    start|done|close|reopen|update|edit|rm|delete|block|unblock|hold|unhold) printf 'task\n' ;;
+    mv) printf 'move\n' ;;
+    prune) printf 'prune\n' ;;
+    render) printf 'render\n' ;;
+    *) printf 'other\n' ;;
+  esac
+}
+
+# Prune one owner's rows of <state> through tasks-axi itself, so its keep and
+# public-followup rules apply unchanged, while other owners' rows stay out of
+# the count. Caller holds the lock. [keep] defaults to the root's done_keep.
+fm_shared_backlog_prune_owner() {  # <effective-data-dir> <root> <owner> <state> [keep]
+  local data=${1%/} root=$2 owner=$3 state=$4 keep=${5:-} file owners tmpdir sum_before sum_after
+  local -a keep_args=()
+  file=$data/backlog.md
+  [ -f "$file" ] || return 0
+  owners=$(fm_shared_backlog_owners_file "$data")
+  tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/fm-backlog-prune.XXXXXX") || return 1
+  [ -z "$keep" ] || keep_args=(--keep "$keep")
+  sum_before=$(cksum < "$file")
+  fm_shared_backlog_view "$file" "$owners" "$owner" "$tmpdir/view.md"
+  fm_shared_backlog_row_ids "$tmpdir/view.md" | sort > "$tmpdir/before.ids"
+  if ! (cd "$root" && TASKS_AXI_FILE="$tmpdir/view.md" tasks-axi prune --state "$state" "${keep_args[@]+"${keep_args[@]}"}") > "$tmpdir/prune.out" 2>&1; then
+    FM_BACKLOG_TRANSITION_ERROR=$(sed -n '1p' "$tmpdir/prune.out")
+    rm -rf "$tmpdir"
+    return 1
+  fi
+  fm_shared_backlog_row_ids "$tmpdir/view.md" | sort > "$tmpdir/after.ids"
+  comm -23 "$tmpdir/before.ids" "$tmpdir/after.ids" > "$tmpdir/removed.ids"
+  if [ ! -s "$tmpdir/removed.ids" ]; then
+    rm -rf "$tmpdir"
+    return 0
+  fi
+  sum_after=$(cksum < "$file")
+  if [ "$sum_before" != "$sum_after" ]; then
+    FM_BACKLOG_TRANSITION_ERROR="the shared backlog changed while pruning; retry"
+    rm -rf "$tmpdir"
+    return 1
+  fi
+  # The configured archive already received the rows; a root with no archive
+  # setting made tasks-axi write beside the temporary view, so move that block
+  # to the default archive beside the real backlog.
+  if [ -f "$tmpdir/done-archive.md" ]; then
+    cat "$tmpdir/done-archive.md" >> "$data/done-archive.md" || {
+      FM_BACKLOG_TRANSITION_ERROR="cannot append to $data/done-archive.md"
+      rm -rf "$tmpdir"
+      return 1
+    }
+  fi
+  cp -p "$file" "$tmpdir/new.md" || { rm -rf "$tmpdir"; return 1; }
+  awk -v ids="$tmpdir/removed.ids" '
+    function rowid(s,   t) {
+      if (match(s, /^- \[[ xX]\] [^ ]+ - /)) { t = substr(s, 1, RLENGTH); sub(/^- \[[ xX]\] /, "", t); sub(/ - $/, "", t); return t }
+      if (match(s, /^- \*\*[^*]+\*\* - /)) { t = substr(s, 1, RLENGTH); sub(/^- \*\*/, "", t); sub(/\*\* - $/, "", t); return t }
+      return ""
+    }
+    BEGIN { FS = "\001"; while ((getline l < ids) > 0) gone[l] = 1; drop = 0 }
+    {
+      if ($0 ~ /^#/) { drop = 0; print; next }
+      id = rowid($0)
+      if (id != "") { drop = (id in gone); if (!drop) print; next }
+      if (drop && $0 ~ /^[ \t]/) next
+      if ($0 == "") { drop = 0 }
+      print
+    }
+  ' "$file" > "$tmpdir/new.md" || { rm -rf "$tmpdir"; return 1; }
+  if ! mv -f "$tmpdir/new.md" "$file"; then
+    FM_BACKLOG_TRANSITION_ERROR="cannot rewrite $file after archiving"
+    rm -rf "$tmpdir"
+    return 1
+  fi
+  while IFS= read -r removed; do
+    fm_shared_backlog_owner_set "$data" "$removed" main || true
+  done < "$tmpdir/removed.ids"
+  rm -rf "$tmpdir"
+}

@@ -517,9 +517,30 @@ Migrated-hold resolution on a beads home reads its graph path, binary, and prefi
 On an automatic-backend home, missing or incompatible `tasks-axi`, an unresolvable configured data directory, or one containing a control byte fails lifecycle work before mutation.
 An unreadable backend configuration can refuse lifecycle work before the no-backlog exemption applies; repair the configuration named in the diagnostic ([backend resolution contract](../bin/fm-tasks-axi-lib.sh)).
 
+### Shared task store
+
+A markdown backlog is one list shared by the primary home and every local-route secondmate.
+A secondmate home whose `.fm-secondmate-parent` record names `route=local` resolves its backlog and done archive to the primary home's `data/backlog.md` and `data/done-archive.md` ([`bin/fm-shared-backlog-lib.sh`](../bin/fm-shared-backlog-lib.sh) owns the mapping).
+A remote-route secondmate, a legacy secondmate with no parent record, and the primary home itself keep their own list; an unreadable parent record refuses the write rather than forking the list.
+
+Each task has an owner, either main or a secondmate id, kept in the sidecar `data/backlog-owners.tsv` beside the shared list (`<id>`, a tab, `<owner>`; a task with no line is owned by main).
+`bin/fm-tasks-axi.sh add` records the owner from the home that adds the task.
+In a secondmate home every read through `bin/fm-tasks-axi.sh`, the session-start digest, the fleet snapshot, and the inbox status shows only that owner's tasks, and every write on another owner's task is refused.
+The primary home sees every task and may change any of them, which is why a decision held in a secondmate home and answered in main is one record.
+`render` and `--file` are refused in a secondmate home because they would bypass the filter.
+
+Every write takes one lock, `data/.backlog.lock` beside the shared list, so concurrent writers from different homes serialize; a lock left by a dead process is recovered, and the wait is bounded by `FM_SHARED_BACKLOG_LOCK_WAIT` (default 120 seconds).
+The `done_keep` window prunes per owner, so one home's completions never archive another's recent Done entries.
+Handing a queued task to a local-route secondmate with `bin/fm-backlog-handoff.sh` changes its owner in the sidecar instead of moving a row.
+
+To fold the per-home lists into the shared one, update every secondmate first so each resolves to the shared list, then run [`bin/fm-backlog-merge.sh`](../bin/fm-backlog-merge.sh) from the primary home.
+It defaults to `--dry-run`, which prints every task it would move, every id collision with the rename it would use, and every near-duplicate (same title or a similar id) it keeps and only reports, and it writes nothing.
+`--apply` backs up every list, archive, and the owners file first, never creates a duplicate or drops a task, hold, write-up link, or decision record, refuses a mate list holding text that is not a task row, and is idempotent, so a rerun after an interruption resumes cleanly.
+Its header owns the exact action vocabulary.
+
 ### Handoffs between homes
 
-Secondmate handoffs bypass that routine-backend choice: `fm-backlog-handoff.sh` keeps only its own fleet-level validation and delegates the item move to `tasks-axi mv`; its [script header](../bin/fm-backlog-handoff.sh) owns route-specific wake outcomes and remote outbox release.
+Secondmate handoffs bypass that routine-backend choice: `fm-backlog-handoff.sh` keeps only its own fleet-level validation and delegates the item move to `tasks-axi mv`, except that a local-route secondmate on the shared store receives an owner change instead (see "Shared task store"); its [script header](../bin/fm-backlog-handoff.sh) owns route-specific wake outcomes and remote outbox release.
 It moves in-scope `## Queued` items only and refuses `## In flight` and historical `## Done` records, which stay with their home for pruning or archiving.
 
 Handoff item bodies must use at least two leading spaces, and the helper refuses a selected item with a single-space or tab-indented continuation rather than risk orphaning it.

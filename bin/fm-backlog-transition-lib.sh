@@ -86,6 +86,11 @@ if ! declare -F fm_pr_url_parse >/dev/null 2>&1; then
   . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm-pr-lib.sh"
 fi
 
+# fm-shared-backlog-lib.sh owns the shared task store: it maps a secondmate home's
+# data directory to its primary's, owns the owner filter and the write lock.
+# shellcheck source=bin/fm-shared-backlog-lib.sh disable=SC1091
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm-shared-backlog-lib.sh"
+
 # Latched when a row read hits its bound. fm_backlog_row_show runs inside a
 # command substitution, so the subshell can READ this latch but cannot set it;
 # the callers that capture its status own the write.
@@ -144,8 +149,9 @@ fm_backlog_data_absolute() {
 }
 
 fm_backlog_file() {  # <data-dir>
-  local data
-  data=$(fm_backlog_data_absolute "$1") || {
+  local data mapped
+  mapped=$(fm_shared_backlog_map "$1") || mapped=$1
+  data=$(fm_backlog_data_absolute "$mapped") || {
     FM_BACKLOG_TRANSITION_ERROR="data directory cannot be resolved: $1"
     return 1
   }
@@ -158,8 +164,9 @@ fm_backlog_file() {  # <data-dir>
 
 # The directory a backlog's own `.tasks.toml` is resolved from.
 fm_backlog_root() {  # <data-dir>
-  local data parent
-  data=$(fm_backlog_data_absolute "$1") || {
+  local data parent mapped
+  mapped=$(fm_shared_backlog_map "$1") || mapped=$1
+  data=$(fm_backlog_data_absolute "$mapped") || {
     FM_BACKLOG_TRANSITION_ERROR="data directory cannot be resolved: $1"
     return 1
   }
@@ -174,8 +181,9 @@ fm_backlog_root() {  # <data-dir>
 }
 
 fm_backlog_data_relative() {  # <data-dir>
-  local data root
-  data=$(fm_backlog_data_absolute "$1") || {
+  local data root mapped
+  mapped=$(fm_shared_backlog_map "$1") || mapped=$1
+  data=$(fm_backlog_data_absolute "$mapped") || {
     FM_BACKLOG_TRANSITION_ERROR="data directory cannot be resolved: $1"
     return 1
   }
@@ -237,7 +245,8 @@ fm_backlog_config_present() {  # <root> <authorized-root>
 # backlog's regular-file requirement is adapter-specific: another adapter keeps
 # its rows in its own workspace and need not carry <data>/backlog.md at all.
 fm_backlog_source_present() {  # <data-dir> <authorized-data-dir> [root authorized-root]
-  local data=$1 authorized_data=$2 root=${3:-} authorized_root=${4:-} file backend
+  local data=$1 authorized_data=$2 root=${3:-} authorized_root=${4:-} file backend mapped
+  mapped=$(fm_shared_backlog_map "$authorized_data") && authorized_data=$mapped
   if [ -z "$root" ]; then
     root=$(fm_backlog_root "$data") || return 1
     authorized_root=$(fm_backlog_authorized_root "$authorized_data")
@@ -271,8 +280,15 @@ fm_backlog_source_present() {  # <data-dir> <authorized-data-dir> [root authoriz
 # interruption contract counts on not existing.
 fm_backlog_tasks_axi_addressing() {  # <data-dir>
   FM_BACKLOG_AXI_FILE=
+  FM_BACKLOG_AXI_DATA=
+  FM_BACKLOG_AXI_OWNER=
   local data root backend
-  data=$(fm_backlog_data_absolute "$1") || return $?
+  fm_shared_backlog_resolve "$1" || return 2
+  data=$(fm_backlog_data_absolute "$FM_SHARED_BACKLOG_DATA") || return $?
+  # The effective data directory and the owner filter of the home asked about:
+  # a secondmate sharing its primary's list reads only its own rows of it.
+  FM_BACKLOG_AXI_DATA=$data
+  FM_BACKLOG_AXI_OWNER=$FM_SHARED_BACKLOG_OWNER
   root=$(fm_backlog_root "$data") || return $?
   backend=$(fm_tasks_axi_backend "$root" 2>&1) || {
     FM_BACKLOG_TRANSITION_ERROR=$backend
@@ -295,7 +311,11 @@ fm_backlog_transition_applies() {  # <config-dir> <data-dir> <kind>
     FM_BACKLOG_TRANSITION_SKIP="config/backlog-backend selects manual editing"
     return 1
   fi
-  if ! data=$(fm_backlog_data_absolute "$2"); then
+  if ! fm_shared_backlog_resolve "$2"; then
+    return 2
+  fi
+  authorized_data=$FM_SHARED_BACKLOG_DATA
+  if ! data=$(fm_backlog_data_absolute "$authorized_data"); then
     FM_BACKLOG_TRANSITION_ERROR="data directory cannot be resolved: $2"
     return 2
   fi
@@ -387,13 +407,23 @@ fm_backlog_row_show() {  # <resolved-data-dir> <id> [flag...]
     printf 'tasks-axi show %s skipped: the backlog backend already exceeded its %ss read bound\n' "$id" "$secs"
     return 124
   fi
+  local view=''
   if [ -n "$FM_BACKLOG_AXI_FILE" ]; then
-    set -- "$@" --file "$FM_BACKLOG_AXI_FILE"
+    if [ -n "$FM_BACKLOG_AXI_OWNER" ]; then
+      view=$(fm_shared_backlog_make_view "$FM_BACKLOG_AXI_DATA" "$FM_BACKLOG_AXI_OWNER") || {
+        printf 'cannot build the owner view of the shared backlog\n'
+        return 1
+      }
+      set -- "$@" --file "$view"
+    else
+      set -- "$@" --file "$FM_BACKLOG_AXI_FILE"
+    fi
   fi
   # shellcheck disable=SC2016  # Expansion is deliberately deferred to the child shell.
   out=$(fm_run_timed "$secs" bash -c 'cd "$1" 2>/dev/null || exit 1; shift; exec tasks-axi show "$@"' \
     _ "$FM_BACKLOG_AXI_ROOT" "$id" "$@" 2>&1)
   status=$?
+  [ -z "$view" ] || rm -f "$view"
   # A backend that wrote a header or a progress line before wedging leaves that
   # fragment as the first output line, and every caller reads the first line as
   # the failure reason. Whatever a timed-out read managed to emit is incomplete
@@ -415,7 +445,17 @@ fm_backlog_row_list() {  # <resolved-data-dir> [flag...]
     [ -z "${FM_BACKLOG_TRANSITION_ERROR:-}" ] || printf '%s\n' "$FM_BACKLOG_TRANSITION_ERROR" >&2
     return "$addressing_status"
   fi
-  if [ -n "$FM_BACKLOG_AXI_FILE" ]; then
+  if [ -n "$FM_BACKLOG_AXI_FILE" ] && [ -n "$FM_BACKLOG_AXI_OWNER" ]; then
+    local view list_status
+    view=$(fm_shared_backlog_make_view "$FM_BACKLOG_AXI_DATA" "$FM_BACKLOG_AXI_OWNER") || {
+      printf 'cannot build the owner view of the shared backlog\n'
+      return 1
+    }
+    (cd "$FM_BACKLOG_AXI_ROOT" 2>/dev/null && fm_tasks_axi list "$@" --file "$view" 2>&1)
+    list_status=$?
+    rm -f "$view"
+    return "$list_status"
+  elif [ -n "$FM_BACKLOG_AXI_FILE" ]; then
     (cd "$FM_BACKLOG_AXI_ROOT" 2>/dev/null && fm_tasks_axi list "$@" --file "$FM_BACKLOG_AXI_FILE" 2>&1)
   else
     (cd "$FM_BACKLOG_AXI_ROOT" 2>/dev/null && fm_tasks_axi list "$@" 2>&1)
@@ -424,12 +464,23 @@ fm_backlog_row_list() {  # <resolved-data-dir> [flag...]
 
 fm_backlog_row_probe() {  # <data-dir> <id>
   local data authorized_data=$1 id=$2 out state held blocked hold_kind command_status source_status
-  if ! data=$(fm_backlog_data_absolute "$1"); then
+  FM_BACKLOG_TRANSITION_ERROR=
+  if ! fm_shared_backlog_resolve "$1"; then
+    FM_BACKLOG_ROW_RESULT=error
+    FM_BACKLOG_ROW_STATE=
+    FM_BACKLOG_ROW_ERROR=$FM_BACKLOG_TRANSITION_ERROR
+    return 2
+  fi
+  authorized_data=$FM_SHARED_BACKLOG_DATA
+  if ! data=$(fm_backlog_data_absolute "$authorized_data"); then
     FM_BACKLOG_ROW_RESULT=error
     FM_BACKLOG_ROW_STATE=
     FM_BACKLOG_ROW_ERROR="data directory cannot be resolved: $1"
     return 1
   fi
+  # fm_backlog_row_show below maps the owner view itself from the home asked
+  # about, so it is handed the original directory.
+  local asked=$1
   FM_BACKLOG_ROW_RESULT=error
   FM_BACKLOG_ROW_STATE=
   FM_BACKLOG_ROW_HOLD_KIND=
@@ -440,7 +491,7 @@ fm_backlog_row_probe() {  # <data-dir> <id>
     FM_BACKLOG_ROW_ERROR=$FM_BACKLOG_TRANSITION_ERROR
     return "$source_status"
   fi
-  out=$(fm_backlog_row_show "$data" "$id")
+  out=$(fm_backlog_row_show "$asked" "$id")
   command_status=$?
   [ "$command_status" -ne 124 ] || FM_BACKLOG_ROW_SHOW_WEDGED=1
   if [ "$command_status" -ne 0 ]; then
@@ -480,25 +531,49 @@ fm_backlog_row_probe() {  # <data-dir> <id>
 # authorized through fm_backlog_source_present first; fm_backlog_tasks_axi owns
 # how the selected adapter is addressed (ADDRESSING above).
 fm_backlog_mutate() {  # <data-dir> <verb> <id> [flag...]
-  local data authorized_data=$1 verb=$2 id=$3 out command_status source_status
-  if ! data=$(fm_backlog_data_absolute "$1"); then
+  local data authorized_data=$1 verb=$2 id=$3 out command_status source_status owner
+  FM_BACKLOG_TRANSITION_ERROR=
+  if ! fm_shared_backlog_resolve "$1"; then
+    return 2
+  fi
+  authorized_data=$FM_SHARED_BACKLOG_DATA
+  owner=$FM_SHARED_BACKLOG_OWNER
+  if ! data=$(fm_backlog_data_absolute "$authorized_data"); then
     FM_BACKLOG_TRANSITION_ERROR="data directory cannot be resolved: $1"
     return 1
   fi
   shift 3
-  FM_BACKLOG_TRANSITION_ERROR=
   fm_backlog_source_present "$data" "$authorized_data"
   source_status=$?
   [ "$source_status" -eq 0 ] || return "$source_status"
   fm_backlog_tasks_axi_addressing "$data"
   source_status=$?
   [ "$source_status" -eq 0 ] || return "$source_status"
+  # Every write to the one shared list is serialized, whichever home makes it.
   if [ -n "$FM_BACKLOG_AXI_FILE" ]; then
-    out=$(cd "$FM_BACKLOG_AXI_ROOT" 2>/dev/null && fm_tasks_axi "$verb" "$id" "$@" --file "$FM_BACKLOG_AXI_FILE" 2>&1)
+    fm_shared_backlog_lock_acquire "$data" || return 1
+    if [ -n "$owner" ] && [ "$(fm_shared_backlog_owner_of "$data" "$id")" != "$owner" ]; then
+      fm_shared_backlog_lock_release
+      FM_BACKLOG_TRANSITION_ERROR="task $id is not owned by $owner in the shared backlog"
+      return 1
+    fi
+    if [ "$verb" = "done" ] && fm_shared_backlog_has_owners "$data"; then
+      # tasks-axi would prune the whole list; keep done_keep per owner instead.
+      out=$(cd "$FM_BACKLOG_AXI_ROOT" 2>/dev/null && fm_tasks_axi "$verb" "$id" "$@" --no-prune --file "$FM_BACKLOG_AXI_FILE" 2>&1)
+      command_status=$?
+      if [ "$command_status" -eq 0 ]; then
+        fm_shared_backlog_prune_owner "$data" "$FM_BACKLOG_AXI_ROOT" "${owner:-main}" "done" || command_status=$?
+        [ "$command_status" -eq 0 ] || out=$FM_BACKLOG_TRANSITION_ERROR
+      fi
+    else
+      out=$(cd "$FM_BACKLOG_AXI_ROOT" 2>/dev/null && fm_tasks_axi "$verb" "$id" "$@" --file "$FM_BACKLOG_AXI_FILE" 2>&1)
+      command_status=$?
+    fi
+    fm_shared_backlog_lock_release
   else
     out=$(cd "$FM_BACKLOG_AXI_ROOT" 2>/dev/null && fm_tasks_axi "$verb" "$id" "$@" 2>&1)
+    command_status=$?
   fi
-  command_status=$?
   [ "$command_status" -ne 0 ] || return 0
   FM_BACKLOG_TRANSITION_ERROR=$(printf '%s\n' "$out" | sed -n '1p')
   if [ -z "$FM_BACKLOG_TRANSITION_ERROR" ]; then
@@ -592,7 +667,7 @@ fm_backlog_retain() {  # <data-dir> <id> [flag...]
     previous_arg=$arg
   done
   if [ -n "$deliverable" ]; then
-    out=$(fm_backlog_row_show "$data" "$id" --full)
+    out=$(fm_backlog_row_show "$authorized_data" "$id" --full)
     command_status=$?
     [ "$command_status" -ne 124 ] || FM_BACKLOG_ROW_SHOW_WEDGED=1
     if [ "$command_status" -ne 0 ]; then

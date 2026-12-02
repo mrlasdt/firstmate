@@ -369,7 +369,8 @@ Reach the captain immediately for:
 
 The configured `tasks-axi` backend is the durable queue; the tracked default is `data/backlog.md`.
 It tracks work items only, never agents; persistent secondmates never appear as backlog items.
-Work routed to a secondmate is recorded in that secondmate home's own backlog, not the main backlog.
+There is one task list: a local-route secondmate reads and writes the primary home's list, filtered to its own tasks by an owner record, so a decision made in either home is one record (`docs/configuration.md` "Shared task store" owns the contract).
+A remote-route or legacy secondmate keeps its own list.
 A decision is simply a task held for the captain: create the task with `bin/fm-tasks-axi.sh add` when needed, then always hold it through `bin/fm-captain-hold.sh hold <id> --reason "<reason>" --brief-file <write-up>` (`captain-hold-lifecycle` owns the write-up), with `--until <date>` when the captain defers it.
 When a main-side thread such as a pending captain decision or relay reminder is worth durable tracking, file it as its own work item and hold it through that wrapper.
 Captain calls discovered by investigations or visual reviews follow `captain-hold-lifecycle`, which owns their completion gate and recorded-answer rules.

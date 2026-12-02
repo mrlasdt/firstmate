@@ -232,6 +232,8 @@ esac
 . "$SCRIPT_DIR/fm-merge-authority-lib.sh"
 # shellcheck source=bin/fm-hold-reason-lib.sh
 . "$SCRIPT_DIR/fm-hold-reason-lib.sh"
+# shellcheck source=bin/fm-shared-backlog-lib.sh
+. "$SCRIPT_DIR/fm-shared-backlog-lib.sh"  # a secondmate reads its owner view of the shared backlog
 
 usage() {
   cat <<'EOF'
@@ -2014,7 +2016,13 @@ scout_report_lines() {
     | jq -s 'sort_by(.id)'
 }
 
-BACKLOG_JSON=$(backlog_json) || { echo "fm-fleet-snapshot: backlog read failed" >&2; exit 1; }
+fm_shared_backlog_read_open "$DATA" || { echo "fm-fleet-snapshot: backlog read failed: ${FM_BACKLOG_TRANSITION_ERROR:-untrusted shared backlog}" >&2; exit 1; }
+# A secondmate on the shared store sees only its own tasks; the recorded path stays this home's own.
+BACKLOG_JSON=$(backlog_json "$FM_SHARED_BACKLOG_READ_PATH") \
+  || { fm_shared_backlog_read_done; echo "fm-fleet-snapshot: backlog read failed" >&2; exit 1; }
+fm_shared_backlog_read_done
+BACKLOG_JSON=$(printf '%s' "$BACKLOG_JSON" | jq --arg path "$BACKLOG" '.path = $path') \
+  || { echo "fm-fleet-snapshot: backlog read failed" >&2; exit 1; }
 contribution_tasks_json() {
   local meta id merge_authority
   for meta in "$STATE"/*.meta; do
