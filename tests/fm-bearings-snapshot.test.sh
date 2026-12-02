@@ -857,6 +857,79 @@ EOF
   pass "parent evidence reconciliation distinguishes matching holds, blocks, and decisions"
 }
 
+# One captain hold is written in two record shapes: the parent channel line
+# `needs-decision [key=captain-hold-<task>-<n>]` and the home's own held task
+# `<task>`. They are matched by the task they belong to.
+test_parent_captain_hold_matches_home_hold_by_task() {
+  local home fakebin canonical name mate
+  home=$(make_home hold-by-task)
+  for name in held gone ids; do
+    mate="$TMP_ROOT/hold-by-task-$name-home"
+    make_valid_secondmate_home "$name" "$mate"
+    append_secondmate_registry "$home" "$name" "$mate"
+    fm_write_secondmate_meta "$home/state/$name.meta" "$mate" "firstmate:fm-$name" sample
+  done
+  # held: the home holds the task for the captain and the parent line is open.
+  cat > "$TMP_ROOT/hold-by-task-held-home/data/backlog.md" <<'EOF'
+## In flight
+
+## Queued
+- [ ] proto-s3-measure - Measure slice 3 (repo: sample) (kind: captain) (hold: captain call pending) (hold-kind: captain)
+
+## Done
+EOF
+  printf 'needs-decision [key=captain-hold-proto-s3-measure-2]: measure slice 3\n' > "$home/state/held.status"
+  # gone: the parent line is open but the home no longer holds the task (closed,
+  # landed, or never held); this is a real disagreement.
+  cat > "$TMP_ROOT/hold-by-task-gone-home/data/backlog.md" <<'EOF'
+## In flight
+
+## Queued
+
+## Done
+- [x] closed-call - Closed call (repo: sample) (kind: captain) (done 2026-07-10) (hold: captain call pending) (hold-kind: captain)
+EOF
+  printf 'needs-decision [key=captain-hold-closed-call-1]: closed call\n' > "$home/state/gone.status"
+  printf 'needs-decision [key=captain-hold-never-held-3]: never held\n' >> "$home/state/gone.status"
+  # ids: the home holds build-2 and deploy; only the exact task id may match.
+  cat > "$TMP_ROOT/hold-by-task-ids-home/data/backlog.md" <<'EOF'
+## In flight
+
+## Queued
+- [ ] build-2 - Build two (repo: sample) (kind: captain) (hold: captain call pending) (hold-kind: captain)
+- [ ] deploy - Deploy (repo: sample) (kind: captain) (hold: captain call pending) (hold-kind: captain)
+
+## Done
+EOF
+  {
+    printf 'needs-decision [key=captain-hold-build-2-3]: build two\n'
+    printf 'needs-decision [key=captain-hold-deploy-1]: deploy\n'
+    printf 'needs-decision [key=captain-hold-build-1]: build, a different task\n'
+    printf 'needs-decision [key=captain-hold-deploy-prod-1]: deploy-prod, a different task\n'
+  } > "$home/state/ids.status"
+  fakebin=$(make_fakebin "$home")
+  refresh_local_secondmate_ledgers "$home"
+  canonical=$(PATH="$fakebin:$PATH" FM_HOME="$home" FM_SNAPSHOT_NOW=2026-07-11T18:00:00Z \
+    "$ROOT/bin/fm-fleet-snapshot.sh" --json)
+  printf '%s' "$canonical" | jq -e '
+    def verdict($r; $k): [$r.parent_event.reconciliation.decisions[] | select(.key == $k) | .verdict];
+    (.secondmate_current.records[] | select(.id == "held") as $r
+      | $r.contradiction == false
+        and verdict($r; "captain-hold-proto-s3-measure-2") == ["corroborates"])
+    and (.secondmate_current.records[] | select(.id == "gone") as $r
+      | $r.contradiction == true
+        and verdict($r; "captain-hold-closed-call-1") == ["contradicts"]
+        and verdict($r; "captain-hold-never-held-3") == ["contradicts"])
+    and (.secondmate_current.records[] | select(.id == "ids") as $r
+      | $r.contradiction == true
+        and verdict($r; "captain-hold-build-2-3") == ["corroborates"]
+        and verdict($r; "captain-hold-deploy-1") == ["corroborates"]
+        and verdict($r; "captain-hold-build-1") == ["contradicts"]
+        and verdict($r; "captain-hold-deploy-prod-1") == ["contradicts"])
+  ' >/dev/null || fail "a parent captain-hold line was not matched to the home hold by task: $canonical"
+  pass "a parent captain-hold line matches the home's held task by exact task id"
+}
+
 test_nonprogressing_child_states_are_explicit() {
   local home mate fakebin canonical
   home=$(make_home child-state-classification)
@@ -3471,6 +3544,7 @@ fm_test_run \
   test_secondmate_and_child_bounds_are_disclosed \
   test_parent_decision_is_untrusted_contradiction_only \
   test_parent_evidence_reconciles_by_verb_and_key \
+  test_parent_captain_hold_matches_home_hold_by_task \
   test_nonprogressing_child_states_are_explicit \
   test_registry_unavailability_and_bounds_are_explicit \
   test_current_landed_baseline_is_repeatable_and_prior_report_independent \

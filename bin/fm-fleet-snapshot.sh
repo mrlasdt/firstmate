@@ -1682,6 +1682,11 @@ parent_evidence_reconciliation_json() {  # <summary-json-file> <activities-json>
     ($summary[0]) as $summary
     |
     def keyed: . != null and . != "" and . != "default";
+    # One captain hold is written in two record shapes: the parent channel carries
+    # `needs-decision [key=captain-hold-<task>-<n>]` (bin/fm-captain-hold.sh), the
+    # home summary carries the held task under its own id. The final `-<digits>` is
+    # always the sequence number, so the greedy capture is the exact task id.
+    def hold_task($key): ($key // "") | capture("^captain-hold-(?<task>.+)-[0-9]+$").task? // null;
     def result($e; $matches; $complete; $surface):
       $e + {
         verdict:(if ($e.key | keyed | not) then "inconclusive"
@@ -1710,7 +1715,23 @@ parent_evidence_reconciliation_json() {  # <summary-json-file> <activities-json>
            $e + {verdict:"inconclusive",compared_to:null,matched:null}
          end ]) as $activity_results
     | ([ $decisions[] as $e
-         | if $e.verb == "needs-decision" then
+         | if $e.verb == "needs-decision" and (hold_task($e.key) != null) then
+             hold_task($e.key) as $task
+             | ([ $summary.decisions_open[]
+                  | select(.verb == "captain-hold" and .id == $task)
+                  | {surface:"decisions_open",id,key,verb}]
+                + [ $summary.queued[]
+                    | select(.id == $task and .hold_kind != null)
+                    | {surface:"queued",id,key:null,verb:"captain-hold"}]
+                + [ $summary.holds[]
+                    | select(.id == $task)
+                    | {surface:"holds",id,key:(.blocked_by // null),verb:"captain-hold"}]) as $matches
+             | result($e; $matches;
+                 ($summary.counts.decisions_open == ($summary.decisions_open | length)
+                  and $summary.counts.queued == ($summary.queued | length)
+                  and $summary.counts.holds == ($summary.holds | length));
+                 "decisions_open_queued_or_holds")
+           elif $e.verb == "needs-decision" then
              ([ $summary.decisions_open[]
                 | select(.verb == "needs-decision")
                 | select(if ($e.key | keyed) then .key == $e.key else true end)
