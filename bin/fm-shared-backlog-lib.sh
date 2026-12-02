@@ -174,8 +174,11 @@ FM_SHARED_BACKLOG_AWK_ROWS='
 # default `readable` scope also keeps every row another owner holds that a kept
 # row is blocked by, directly or through other blockers, so blocked work never
 # reads as ready; writes to those rows are still refused by the owner check.
-# The `owned` scope keeps only <owner>'s own rows.
-fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out> [readable|owned]
+# The `owned` scope keeps only <owner>'s own rows. The `mine` scope keeps the
+# same rows for tasks-axi, which reads a blocker missing from its file as
+# resolved: an open row blocked by an open row of another owner also names
+# itself as a blocker there, so it still reads as blocked and never as ready.
+fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out> [readable|owned|mine]
   local owners=$2
   [ -f "$owners" ] || owners=/dev/null
   if [ ! -f "$1" ]; then
@@ -183,10 +186,17 @@ fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out> [readable|ow
     return 0
   fi
   awk -v owner="$3" -v owners="$owners" -v scope="${5:-readable}" "$FM_SHARED_BACKLOG_AWK_ROWS"'
+    function selfblocked(s, id,   t) {
+      t = ""
+      while (match(s, / \([^()]*\)$/)) { t = substr(s, RSTART) t; s = substr(s, 1, RSTART - 1) }
+      return s " blocked-by: " id t
+    }
     NR == FNR {
+      if ($0 ~ /^## /) { done = ($0 ~ /^## +Done[ \t]*$/); next }
       id = rowid($0)
       if (id != "") {
         rows[id] = 1
+        if (!done && $0 !~ /^- \[[xX]\] /) open[id] = 1
         by[id] = blockers($0)
         if (((id in own) ? own[id] : "main") == owner) { kept[id] = 1; todo[++ntodo] = id }
       }
@@ -208,6 +218,10 @@ fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out> [readable|ow
       if (id != "") {
         inrow = 1
         keep = (id in kept)
+        if (keep && scope == "mine" && (id in open)) {
+          n = split(by[id], ids, " ")
+          for (j = 1; j <= n; j++) if ((ids[j] in open) && !(ids[j] in kept)) { line = selfblocked(line, id); break }
+        }
         if (keep) print line
         next
       }
@@ -218,12 +232,13 @@ fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out> [readable|ow
   ' "$1" "$1" > "$4"
 }
 
-# Print, one per line, every open task outside <owner>'s rows that is linked to
-# one of <id>... by a blocked-by edge in either direction, followed transitively:
-# the rest of the connected set a handoff of <id>... to <owner> would strand.
-# Done rows block nothing and are not followed. Empty output means the named ids
-# carry their whole connected set.
-fm_shared_backlog_handoff_strays() {  # <effective-data-dir> <owner> <id>...
+# Check the connected set a handoff of <id>... to <owner> moves: the open tasks
+# linked to <id>... by blocked-by edges in either direction, followed through
+# main's open tasks. Prints `stray <id>` for each main task the handoff would
+# strand (none means the named ids carry the set), and `link <text>` for each
+# edge to a task another secondmate already owns, which stays as it is.
+# Done rows block nothing and are not followed.
+fm_shared_backlog_handoff_set() {  # <effective-data-dir> <owner> <id>...
   local data=${1%/} owner=$2 owners
   shift 2
   [ -f "$data/backlog.md" ] || return 0
@@ -236,41 +251,51 @@ fm_shared_backlog_handoff_strays() {  # <effective-data-dir> <owner> <id>...
       if (id == "" || done || $0 ~ /^- \[[xX]\] /) next
       open[id] = 1
       n = split(blockers($0), ids, " ")
-      for (j = 1; j <= n; j++) { nb[id] = nb[id] " " ids[j]; nb[ids[j]] = nb[ids[j]] " " id }
+      for (j = 1; j <= n; j++) { nb[id] = nb[id] " " ids[j]; nb[ids[j]] = nb[ids[j]] " " id; blk[id, ids[j]] = 1 }
     }
     END {
       n = split(named, todo, " ")
       for (i = 1; i <= n; i++) seen[todo[i]] = 1
       for (i = 1; i <= n; i++) {
-        m = split(nb[todo[i]], ids, " ")
+        x = todo[i]
+        m = split(nb[x], ids, " ")
         for (j = 1; j <= m; j++) {
           o = ids[j]
-          if ((o in seen) || !(o in open) || ((o in own) ? own[o] : "main") == owner) continue
-          seen[o] = 1; todo[++n] = o; print o
+          if (!(o in open) || ((x, o) in told)) continue
+          told[x, o] = 1
+          w = (o in own) ? own[o] : "main"
+          if (w == owner) continue
+          if (w != "main") {
+            if ((o, x) in blk) print "link " o " (owner " w ") blocked-by " x
+            if ((x, o) in blk) print "link " x " blocked-by " o " (owner " w ")"
+            continue
+          }
+          if (o in seen) continue
+          seen[o] = 1; todo[++n] = o; print "stray " o
         }
       }
     }
   ' "$data/backlog.md"
 }
 
-# Print the path of a temporary file holding <owner>'s view of the shared list;
-# the caller removes it.
 # Direct readers of backlog.md (digests, snapshots) call this once and read
 # FM_SHARED_BACKLOG_READ_PATH: the home's own file unchanged for a primary or a
-# home that keeps its own list, or a temporary owner view for a shared mate.
+# home that keeps its own list, or a temporary view of a shared mate's own rows
+# (the `owned` scope, or `mine` for a reader that runs tasks-axi on it), so no
+# other owner's task counts as the mate's work.
 # fm_shared_backlog_read_done removes any temporary view. Returns 2 on a record
 # that cannot be trusted, with FM_BACKLOG_TRANSITION_ERROR set.
 FM_SHARED_BACKLOG_READ_PATH=
 FM_SHARED_BACKLOG_READ_TMP=
-fm_shared_backlog_read_open() {  # <data-dir>
-  local rc=0
+fm_shared_backlog_read_open() {  # <data-dir> [owned|mine]
+  local rc=0 scope=${2:-owned}
   FM_SHARED_BACKLOG_READ_PATH=${1%/}/backlog.md
   FM_SHARED_BACKLOG_READ_TMP=
   fm_shared_backlog_resolve "$1" || rc=$?
   [ "$rc" -eq 0 ] || return "$rc"
   FM_SHARED_BACKLOG_READ_PATH=${FM_SHARED_BACKLOG_DATA%/}/backlog.md
   [ -n "$FM_SHARED_BACKLOG_OWNER" ] || return 0
-  FM_SHARED_BACKLOG_READ_TMP=$(fm_shared_backlog_make_view "$FM_SHARED_BACKLOG_DATA" "$FM_SHARED_BACKLOG_OWNER") || {
+  FM_SHARED_BACKLOG_READ_TMP=$(fm_shared_backlog_make_view "$FM_SHARED_BACKLOG_DATA" "$FM_SHARED_BACKLOG_OWNER" "$scope") || {
     FM_SHARED_BACKLOG_READ_TMP=
     FM_BACKLOG_TRANSITION_ERROR="cannot build the owner view of the shared backlog"
     return 2
@@ -283,10 +308,12 @@ fm_shared_backlog_read_done() {
   FM_SHARED_BACKLOG_READ_TMP=
 }
 
-fm_shared_backlog_make_view() {  # <effective-data-dir> <owner>
+# Print the path of a temporary file holding <owner>'s view of the shared list
+# in [scope] (see fm_shared_backlog_view); the caller removes it.
+fm_shared_backlog_make_view() {  # <effective-data-dir> <owner> [readable|owned|mine]
   local tmp
   tmp=$(mktemp "${TMPDIR:-/tmp}/fm-backlog-view.XXXXXX") || return 1
-  if ! fm_shared_backlog_view "${1%/}/backlog.md" "$(fm_shared_backlog_owners_file "$1")" "$2" "$tmp"; then
+  if ! fm_shared_backlog_view "${1%/}/backlog.md" "$(fm_shared_backlog_owners_file "$1")" "$2" "$tmp" "${3:-readable}"; then
     rm -f "$tmp"
     return 1
   fi

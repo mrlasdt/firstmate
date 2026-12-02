@@ -1112,9 +1112,9 @@ fi
 # cleanup is a scaffold we just created. tasks-axi writes both its success and
 # error output to stdout, so capture it and surface it only on failure.
 if [ "$SHARED_MATE" = 1 ]; then
-  # One locked pass: re-check every key is still unowned and carries its whole
-  # connected set, as tasks-axi mv requires, then record the owner for all of
-  # them, or for none.
+  # One locked pass: re-check every key is still unowned and carries every main
+  # task of its connected set, then record the owner for all of them, or for
+  # none. Links to tasks another secondmate owns stay and are reported.
   MV_OUT=$(
     fm_shared_backlog_lock_acquire "$DATA" || { printf '%s\n' "${FM_BACKLOG_TRANSITION_ERROR:-the shared backlog is locked}"; exit 1; }
     for key in "${TO_MOVE[@]}"; do
@@ -1124,13 +1124,14 @@ if [ "$SHARED_MATE" = 1 ]; then
         exit 1
       fi
     done
-    if ! strays=$(fm_shared_backlog_handoff_strays "$DATA" "$ID" "${TO_MOVE[@]}"); then
+    if ! set_out=$(fm_shared_backlog_handoff_set "$DATA" "$ID" "${TO_MOVE[@]}"); then
       printf 'cannot read the blocked-by links of the shared backlog\n'
       fm_shared_backlog_lock_release
       exit 1
     fi
+    strays=$(printf '%s\n' "$set_out" | sed -n 's/^stray //p' | paste -sd' ' -)
     if [ -n "$strays" ]; then
-      printf 'Cannot hand off %s alone: its connected set (blockers and dependents) must move together; also hand off: %s\n' "${TO_MOVE[*]}" "$(printf '%s\n' "$strays" | paste -sd' ' -)"
+      printf 'Cannot hand off %s alone: its connected set (blockers and dependents) must move together; also hand off: %s\n' "${TO_MOVE[*]}" "$strays"
       fm_shared_backlog_lock_release
       exit 1
     fi
@@ -1145,6 +1146,7 @@ if [ "$SHARED_MATE" = 1 ]; then
       done_keys+=("$key")
     done
     fm_shared_backlog_lock_release
+    printf '%s\n' "$set_out" | sed -n 's/^link /  kept link: /p'
   ) && MV_STATUS=0 || MV_STATUS=$?
 else
   MV_OUT=$(tasks-axi mv "${TO_MOVE[@]}" --file "$MAIN_BACKLOG" --to "$SUB_BACKLOG" --backend markdown 2>&1) && MV_STATUS=0 || MV_STATUS=$?
@@ -1166,6 +1168,7 @@ fi
 
 echo "handed off ${#TO_MOVE[@]} item(s) to $ID: ${TO_MOVE[*]}"
 echo "  into $SUB_BACKLOG"
+[ "$SHARED_MATE" != 1 ] || [ -z "$MV_OUT" ] || printf '%s\n' "$MV_OUT"
 receiver_wake_promote_prepared "$ID" "$REQUESTED_BATCH" || {
   echo "error: handed off work to secondmate $ID, but durable receiver wake state could not be recorded" >&2
   exit 1

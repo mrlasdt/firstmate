@@ -465,6 +465,87 @@ EOF
   pass "a handoff to a shared mate takes a whole connected set or changes nothing"
 }
 
+test_handoff_keeps_links_to_another_mates_task() {
+  local primary mate beta out rc
+  primary=$(mk_primary link-main)
+  mate=$(mk_mate "$primary" link-mate bv1)
+  beta=$(mk_mate "$primary" link-beta beta)
+  add_task "$primary" m "Main blocker" || fail "add failed"
+  tx "$primary" add p "Main dependent" --kind ship --repo alpha --blocked-by m >/dev/null 2>&1 || fail "blocked add failed"
+  tx "$mate" add q "Mate dependent" --kind ship --repo alpha --blocked-by m >/dev/null 2>&1 || fail "mate blocked add failed"
+  cat > "$primary/state/beta.meta" <<EOF
+window=firstmate:fm-beta
+kind=secondmate
+harness=claude
+backend=tmux
+home=$beta
+worktree=$beta
+EOF
+  rc=0
+  out=$(FM_HOME="$primary" FM_ROOT_OVERRIDE="$ROOT" FM_FAKE_TMUX_WINDOW='firstmate:fm-beta' \
+    "$ROOT/bin/fm-backlog-handoff.sh" beta m 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "handing off m without its main dependent p succeeded: $out"
+  assert_contains "$out" "also hand off: p"$'\n' "the refusal names more than the main-owned rest of the set: $out"
+  assert_equals "" "$(owner_line "$primary" m)" "a refused handoff changed an owner"
+  out=$(FM_HOME="$primary" FM_ROOT_OVERRIDE="$ROOT" FM_FAKE_TMUX_WINDOW='firstmate:fm-beta' \
+    "$ROOT/bin/fm-backlog-handoff.sh" beta m p 2>&1) || fail "a handoff linked to another mate's task was refused: $out"
+  assert_contains "$out" "kept link: q (owner bv1) blocked-by m" "the handoff does not name the kept cross-owner link: $out"
+  assert_equals "beta" "$(owner_line "$primary" m)" "m was not handed off"
+  assert_equals "beta" "$(owner_line "$primary" p)" "p was not handed off"
+  assert_equals "bv1" "$(owner_line "$primary" q)" "the other mate's task changed owner"
+  out=$(tx "$mate" show q 2>&1) || fail "the mate cannot show its task: $out"
+  assert_contains "$out" "blocked: yes" "the kept link no longer blocks the other mate's task"
+  pass "a handoff keeps and names links to a task another mate owns"
+}
+
+test_mate_reads_count_only_its_own_rows() {
+  local primary mate out verb id
+  primary=$(mk_primary own-main)
+  mate=$(mk_mate "$primary" own-mate ow1)
+  add_task "$primary" main-fly "Main in flight" || fail "add failed"
+  tx "$primary" start main-fly >/dev/null 2>&1 || fail "start failed"
+  add_task "$primary" main-q "Main queued" || fail "add failed"
+  add_task "$primary" main-held "Main held" || fail "add failed"
+  tx "$primary" hold main-held --reason "captain call" --kind captain >/dev/null 2>&1 || fail "hold failed"
+  tx "$mate" add mate-r1 "Mate after flight" --kind ship --repo alpha --blocked-by main-fly >/dev/null 2>&1 || fail "mate blocked add failed"
+  tx "$mate" add mate-r2 "Mate after queued" --kind ship --repo alpha --blocked-by main-q >/dev/null 2>&1 || fail "mate blocked add failed"
+  tx "$mate" add mate-r3 "Mate after held" --kind ship --repo alpha --blocked-by main-held >/dev/null 2>&1 || fail "mate blocked add failed"
+  add_task "$mate" mate-free "Mate free" || fail "mate add failed"
+  for verb in ready ''; do
+    out=$(tx "$mate" ${verb:+"$verb"} 2>&1) || fail "the mate's tasks-axi ${verb:-dashboard} failed: $out"
+    assert_contains "$out" mate-free "the mate's free task is missing from ${verb:-the dashboard}"
+    for id in main-fly main-q main-held; do
+      assert_not_contains "$out" "$id" "main's task $id reads as the mate's work in ${verb:-the dashboard}"
+    done
+  done
+  out=$(tx "$mate" ready --include-held 2>&1)
+  for id in mate-r1 mate-r2 mate-r3 main-held; do
+    assert_not_contains "$out" "$id" "$id reads as the mate's ready or held work"
+  done
+  assert_contains "$(tx "$mate" show mate-r2 2>&1)" "blocked: yes" "the mate's task blocked by main's queued task is not blocked"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-fleet-snapshot.sh" 2>/dev/null) || fail "the mate's snapshot failed"
+  assert_equals '["blocked_by","blocked_by_ids","unresolved_blocker_ids"]' \
+    "$(printf '%s' "$out" | jq -c '[paths(strings | select(. == "main-fly" or . == "main-q" or . == "main-held")) | map(strings) | last] | unique')" \
+    "the mate's snapshot names main's tasks other than as its own tasks' blockers"
+  assert_equals "[]" "$(printf '%s' "$out" | jq -c '.main_inventory.orphan_in_flight')" \
+    "the mate's snapshot reports main's in-flight task as an orphan"
+  assert_equals '["main-fly","main-q","main-held"]' "$(printf '%s' "$out" | jq -c '[.backlog.records[] | select(.id | test("^mate-r[0-9]$")) | .unresolved_blocker_ids[]]')" \
+    "the mate's snapshot does not read its tasks as blocked by main's open tasks"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-session-start.sh" 2>&1) || true
+  assert_contains "$out" mate-free "the mate's digest lacks its own task"
+  for id in main-fly main-q main-held; do
+    assert_not_contains "$out" "$id" "the mate's digest lists main's task $id"
+  done
+  assert_not_contains "$(printf '%s\n' "$out" | sed -n '/^ready queued/,/^(shown/p')" mate-r2 "the mate's digest lists its blocked task as ready"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-inbox.sh" status 2>&1) || true
+  assert_not_contains "$out" main-fly "the mate's inbox status lists main's in-flight task"
+  out=$(bash -c '. "$1/bin/fm-tasks-axi-lib.sh"; . "$1/bin/fm-backlog-transition-lib.sh"
+    fm_backlog_row_probe "$2" main-q; printf "%s\n" "$FM_BACKLOG_ROW_RESULT"
+    fm_backlog_row_probe "$2" mate-r2; printf "%s|%s\n" "$FM_BACKLOG_ROW_RESULT" "$FM_BACKLOG_ROW_STATE"' _ "$ROOT" "$mate/data" 2>&1)
+  assert_equals "not_found"$'\n'"found|queued no yes" "$out" "the dispatch probe reports main's task as the mate's or loses the mate's blocked state"
+  pass "a mate's ready, digest, snapshot, inbox, and dispatch reads count only its own rows"
+}
+
 merge_run() {  # <primary> [args]
   local primary=$1
   shift
@@ -797,6 +878,8 @@ fm_test_run \
   test_session_start_reads_the_filtered_list \
   test_handoff_to_a_shared_mate_changes_the_owner \
   test_handoff_to_a_shared_mate_moves_whole_connected_sets \
+  test_handoff_keeps_links_to_another_mates_task \
+  test_mate_reads_count_only_its_own_rows \
   test_merge_dry_run_reports_and_changes_nothing \
   test_merge_apply_keeps_every_task \
   test_merge_apply_is_idempotent \

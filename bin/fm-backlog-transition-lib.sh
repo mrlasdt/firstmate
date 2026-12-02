@@ -480,7 +480,7 @@ fm_backlog_row_list() {  # <resolved-data-dir> [flag...]
 }
 
 fm_backlog_row_probe() {  # <data-dir> <id>
-  local data authorized_data=$1 id=$2 out state held blocked hold_kind command_status source_status
+  local data authorized_data=$1 id=$2 out state held blocked hold_kind command_status source_status owner
   FM_BACKLOG_TRANSITION_ERROR=
   if ! fm_shared_backlog_resolve "$1"; then
     FM_BACKLOG_ROW_RESULT=error
@@ -489,6 +489,7 @@ fm_backlog_row_probe() {  # <data-dir> <id>
     return 2
   fi
   authorized_data=$FM_SHARED_BACKLOG_DATA
+  owner=$FM_SHARED_BACKLOG_OWNER
   if ! data=$(fm_backlog_data_absolute "$authorized_data"); then
     FM_BACKLOG_ROW_RESULT=error
     FM_BACKLOG_ROW_STATE=
@@ -507,6 +508,10 @@ fm_backlog_row_probe() {  # <data-dir> <id>
   if [ "$source_status" -ne 0 ]; then
     FM_BACKLOG_ROW_ERROR=$FM_BACKLOG_TRANSITION_ERROR
     return "$source_status"
+  fi
+  if [ -n "$owner" ] && [ "$(fm_shared_backlog_owner_of "$authorized_data" "$id")" != "$owner" ]; then
+    FM_BACKLOG_ROW_RESULT=not_found
+    return 1
   fi
   out=$(fm_backlog_row_show "$asked" "$id")
   command_status=$?

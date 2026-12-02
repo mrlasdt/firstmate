@@ -925,7 +925,7 @@ EOF
 # truncated tail must never take.
 stage fleet-state
 section "FLEET STATE"
-if fm_shared_backlog_read_open "$DATA"; then
+if fm_shared_backlog_read_open "$DATA" mine; then
   if [ -n "$FM_SHARED_BACKLOG_OWNER" ]; then
     print_backlog_compact "$FM_SHARED_BACKLOG_READ_PATH" "shared backlog (owner $FM_SHARED_BACKLOG_OWNER)"
   else

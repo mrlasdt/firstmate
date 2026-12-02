@@ -201,7 +201,8 @@ esac
 case "$KIND" in
   read)
     if [ -n "$OWNER" ]; then
-      VIEW=$(fm_shared_backlog_make_view "$SHARED" "$OWNER") || fail "cannot build the owner view of the shared backlog"
+      case "$VERB" in show|view|list) scope=readable ;; *) scope=mine ;; esac
+      VIEW=$(fm_shared_backlog_make_view "$SHARED" "$OWNER" "$scope") || fail "cannot build the owner view of the shared backlog"
       export TASKS_AXI_FILE="$VIEW"
     fi
     case "$VERB" in
