@@ -351,11 +351,11 @@ test_merge_dry_run_reports_and_changes_nothing() {
   before=$(cat "$MG_PRIMARY/data/backlog.md" "$MG_MATE_A/data/backlog.md" "$MG_MATE_B/data/backlog.md")
   out=$(merge_run "$MG_PRIMARY" 2>&1) || fail "the dry run failed: $out"
   assert_contains "$out" "dry run" "the default mode did not say it is a dry run"
-  assert_contains "$out" "MAP      amate  shared-id  a different record of this id (owner main) stays the one record" \
-    "the id collision with main was not mapped onto main's record"
-  assert_contains "$out" "MAP      bmate  shared-id  a different record of this id (owner main)" \
+  assert_contains "$out" "MAP      amate  shared-id  amate [queued] onto the record [queued] owned by main, which stays the one record" \
+    "the id collision with main was not mapped onto main's record with both sections"
+  assert_contains "$out" "MAP      bmate  shared-id  bmate [queued] onto the record [queued] owned by main" \
     "the second mate's collision with main was not its own mapping line"
-  assert_contains "$out" "MAP      bmate  mates-id  a different record of this id (owner amate)" \
+  assert_contains "$out" "MAP      bmate  mates-id  bmate [queued] onto the record [queued] owned by amate" \
     "the id collision between mates was not mapped onto the first mate's record"
   assert_not_contains "$out" "amate-shared-id" "the dry run still plans a renamed copy"
   assert_contains "$out" "DUP      amate  dup-id" "an identical task was not reported as a duplicate"
@@ -476,6 +476,100 @@ EOF
   pass "a merge interrupted before the mate lists and archive were reset resumes without adding a task, note, or archive twice"
 }
 
+test_merge_leaves_state_conflicts_untouched() {
+  local primary mate out main_before mate_rows
+  primary=$(mk_primary mg-conflict-main)
+  mate=$(mk_mate "$primary" mg-conflict-a cmate)
+  cat > "$primary/data/backlog.md" <<'EOF'
+## In flight
+
+## Queued
+- [ ] live-id - main copy, queued (since 2026-11-01)
+- [ ] held-id - main copy, held (since 2026-11-01) (hold: captain decision pending) (hold-kind: captain)
+- [ ] mate-held - main copy, unheld (since 2026-11-01)
+- [ ] done-id - main copy, still open (since 2026-11-01)
+- [ ] same-id - main copy (since 2026-11-01)
+
+## Done
+EOF
+  cat > "$mate/data/backlog.md" <<'EOF'
+## In flight
+- [ ] live-id - mate copy, being worked (since 2026-11-02)
+  Mate running child note.
+
+## Queued
+- [ ] held-id - mate copy, unheld (since 2026-11-02)
+- [ ] mate-held - mate copy, held (since 2026-11-02) (hold: waiting on vendor) (hold-kind: external)
+- [ ] same-id - mate copy (since 2026-11-02)
+- [ ] mate-only - a plain mate task (since 2026-11-02)
+
+## Done
+- [x] done-id - mate copy, finished (done 2026-11-03)
+EOF
+  main_before=$(cat "$primary/data/backlog.md")
+  out=$(merge_run "$primary" 2>&1) || fail "the dry run failed: $out"
+  assert_contains "$out" "CONFLICT cmate  live-id  cmate [in flight] differs in state from the record [queued] owned by main" \
+    "an in-flight mate copy of a queued id was not a conflict naming both sections"
+  assert_contains "$out" "CONFLICT cmate  held-id  cmate [queued] differs in state from the record [queued, hold: captain decision pending]" \
+    "a held main copy was not a conflict naming its hold"
+  assert_contains "$out" "CONFLICT cmate  mate-held  cmate [queued, hold: waiting on vendor] differs in state from the record [queued]" \
+    "a held mate copy was not a conflict naming its hold"
+  assert_contains "$out" "CONFLICT cmate  done-id  cmate [done] differs in state from the record [queued]" \
+    "a Done mate copy of an open id was not a conflict"
+  assert_contains "$out" "MAP      cmate  same-id  cmate [queued] onto the record [queued] owned by main" \
+    "a same-section unheld copy no longer maps"
+  assert_contains "$out" "4 conflict(s) left for a human" "the summary does not count the conflicts"
+  out=$(merge_run "$primary" --apply 2>&1) || fail "apply with conflicts failed: $out"
+  assert_contains "$out" "4 conflicting record(s) stay in their mate lists" "apply did not say the conflicts were left"
+  assert_equals "1" "$(grep -c 'Merge note' "$primary/data/backlog.md")" "a conflict gained a merge note, or the mapping lost its note"
+  assert_equals "$main_before" "$(grep -v -e '^  Merge note' -e '^  |' -e '^- \[ \] mate-only ' "$primary/data/backlog.md")" \
+    "apply changed a main record that was in conflict"
+  assert_grep "mate copy (since 2026-11-02)" "$primary/data/backlog.md" "the mapped copy's text was not carried as a note"
+  for id in live-id held-id mate-held done-id same-id; do
+    assert_equals "" "$(owner_line "$primary" "$id")" "apply gave the mate the record $id"
+  done
+  assert_equals "cmate" "$(owner_line "$primary" mate-only)" "the plain mate task did not move"
+  mate_rows=$(grep -e '^- ' -e '^  ' "$mate/data/backlog.md")
+  assert_equals "- [ ] live-id - mate copy, being worked (since 2026-11-02)
+  Mate running child note.
+- [ ] held-id - mate copy, unheld (since 2026-11-02)
+- [ ] mate-held - mate copy, held (since 2026-11-02) (hold: waiting on vendor) (hold-kind: external)
+- [x] done-id - mate copy, finished (done 2026-11-03)" "$mate_rows" "the mate's conflicting records did not survive byte-exact in its own list"
+  assert_grep "## In flight" "$mate/data/backlog.md" "the mate list lost its sections"
+  main_before=$(cat "$primary/data/backlog.md" "$mate/data/backlog.md" "$primary/data/backlog-owners.tsv")
+  out=$(merge_run "$primary" --apply 2>&1) || fail "the rerun with conflicts failed: $out"
+  assert_contains "$out" "nothing to merge" "a rerun with only conflicts left wanted to write"
+  assert_equals "$main_before" "$(cat "$primary/data/backlog.md" "$mate/data/backlog.md" "$primary/data/backlog-owners.tsv")" \
+    "a rerun with only conflicts left changed a list"
+  pass "a same-id copy in another section or under a hold is a conflict both records survive, and a same-section unheld copy still maps"
+}
+
+test_merge_apply_keeps_a_write_made_while_it_waits() {
+  local tmpd holder pid rc=0 waited=0
+  seed_merge_fixture mg-race
+  tmpd="$TMP_ROOT/mg-race-tmp"
+  mkdir -p "$tmpd"
+  sleep 60 &
+  holder=$!
+  mkdir "$MG_PRIMARY/data/.backlog.lock"
+  printf '%s\n' "$holder" > "$MG_PRIMARY/data/.backlog.lock/pid"
+  (TMPDIR="$tmpd" FM_SHARED_BACKLOG_LOCK_WAIT=30 merge_run "$MG_PRIMARY" --apply > "$TMP_ROOT/mg-race.out" 2>&1) &
+  pid=$!
+  while [ -z "$(ls "$tmpd")" ] && [ "$waited" -lt 100 ]; do sleep 0.1; waited=$((waited + 1)); done
+  waited=0
+  while ! ls "$tmpd"/*/plan.tsv >/dev/null 2>&1 && [ "$waited" -lt 20 ]; do sleep 0.1; waited=$((waited + 1)); done
+  # Another home's write lands under the lock while the merge waits for it.
+  { cat "$MG_PRIMARY/data/backlog.md"; printf -- '- [x] late-write - finished by another home during the merge (done 2026-11-04)\n'; } \
+    > "$MG_PRIMARY/data/backlog.md.late" && mv "$MG_PRIMARY/data/backlog.md.late" "$MG_PRIMARY/data/backlog.md"
+  rm -rf "$MG_PRIMARY/data/.backlog.lock"
+  kill "$holder" 2>/dev/null || true
+  wait "$pid" || rc=$?
+  [ "$rc" -eq 0 ] || fail "apply failed after the lock was released: $(cat "$TMP_ROOT/mg-race.out")"
+  assert_grep "late-write" "$MG_PRIMARY/data/backlog.md" "apply overwrote a write another home made while the merge ran"
+  assert_grep "a-blocker" "$MG_PRIMARY/data/backlog.md" "apply did not merge after waiting for the lock"
+  pass "apply reads the main list only under the shared-store lock, so a concurrent write is kept"
+}
+
 test_merge_refuses_text_it_would_lose() {
   local out rc=0
   seed_merge_fixture mg-stray
@@ -528,6 +622,8 @@ fm_test_run \
   test_merge_apply_keeps_every_task \
   test_merge_apply_is_idempotent \
   test_merge_recovers_after_an_interrupted_apply \
+  test_merge_leaves_state_conflicts_untouched \
+  test_merge_apply_keeps_a_write_made_while_it_waits \
   test_merge_refuses_text_it_would_lose \
   test_merge_skips_remote_and_legacy_mates \
   test_merge_runs_only_from_the_primary

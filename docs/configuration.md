@@ -534,11 +534,14 @@ The `done_keep` window prunes per owner, so one home's completions never archive
 Handing a queued task to a local-route secondmate with `bin/fm-backlog-handoff.sh` changes its owner in the sidecar instead of moving a row.
 
 To fold the per-home lists into the shared one, update every secondmate first so each resolves to the shared list, then run [`bin/fm-backlog-merge.sh`](../bin/fm-backlog-merge.sh) from the primary home.
-It defaults to `--dry-run`, which prints every task it would move, every id it would map onto an existing record, and every near-duplicate (same title or a similar id) it keeps and only reports, and it writes nothing.
-A mate task with the same id and identical text as one already in the list is not copied again, and a main-owned record becomes the mate's.
-A mate task with the same id but different text is mapped onto the existing record, which keeps its id and owner and gains the mate's row and body as a dated `Merge note` in its body; each mapping is its own dry-run line.
+It defaults to `--dry-run`, which prints every task it would move, every id it would map onto an existing record, every same-id conflict it leaves alone, and every near-duplicate (same title or a similar id) it keeps and only reports, and it writes nothing.
+A mate task with the same id, section, and text as one already in the list is not copied again, and a main-owned record becomes the mate's.
+A mate task with the same id but different text is mapped onto the existing record only when both copies are in the same section and neither carries a hold: that record keeps its id, owner, section, and hold state and gains the mate's row and body as a dated `Merge note` in its body.
+Any other same-id pair (a different section, such as In flight or Done against Queued, or a hold on either copy) is a conflict: `--apply` changes neither record, and the mate's copy stays byte-exact in its own list until a human settles the pair and runs the merge again.
+Each mapping and each conflict is its own dry-run line naming both copies' sections and any hold.
 Near-duplicates with different ids are only reported and never mapped.
-`--apply` backs up every list, archive, and the owners file first, never creates a duplicate or drops a task, hold, write-up link, or decision record, refuses a mate list holding text that is not a task row, and is idempotent, so a rerun after an interruption resumes cleanly without adding a task, note, or done archive twice.
+`--apply` holds the shared-store lock from before it reads the main list and the owners file until it finishes, so a write from another home during the run is never lost.
+It backs up every list, archive, and the owners file first, never creates a duplicate or drops a task, hold, write-up link, or decision record, refuses a mate list holding text that is not a task row, and is idempotent, so a rerun after an interruption resumes cleanly without adding a task, note, or done archive twice.
 Its header owns the exact action vocabulary.
 
 ### Handoffs between homes

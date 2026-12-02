@@ -8,13 +8,16 @@
 #
 # --dry-run (the default) changes nothing and prints the whole plan:
 #   MOVE     a task that goes into the main list owned by the mate, byte-exact
-#   DUP      the same id with an identical task already in the merged list; no
-#            second copy is made and a main-owned task becomes the mate's (one
-#            another mate already owns keeps that owner)
-#   MAP      the same id with a different text already in the merged list; that
-#            record stays the one record with its owner, and the mate's row and
-#            body are added to it as a dated "Merge note" (the backup keeps the
-#            originals)
+#   DUP      the same id with an identical task in the same section already in
+#            the merged list; no second copy is made and a main-owned task
+#            becomes the mate's (one another mate already owns keeps that owner)
+#   MAP      the same id with a different text in the same section, neither
+#            copy held; that record stays the one record with its owner, and
+#            the mate's row and body are added to it as a dated "Merge note"
+#            (the backup keeps the originals)
+#   CONFLICT the same id in another section, or either copy held; both records
+#            are left as they are (the mate's stays in its own list) for a
+#            human to settle, and a later run picks it up once they agree
 #   ALREADY  a task or note a previous run already merged
 #   NEARDUP  a different id with the same title, or a near-identical id; both
 #            tasks are kept and the pair is only flagged for a human to look at
@@ -22,9 +25,10 @@
 #   SKIP     a mate that keeps its own list (remote route, legacy home without a
 #            parent record, or a parent record that names another home)
 # --apply backs up every list it will touch under
-# data/backlog-merge-backup/<stamp>/ first, merges under the shared-store lock,
-# appends each mate's done archive to the main archive, and leaves each mate list
-# as the empty three-section scaffold. It is idempotent: a second run finds
+# data/backlog-merge-backup/<stamp>/ first, plans and merges under one hold of the
+# shared-store lock, appends each mate's done archive to the main archive, and
+# leaves each mate list as the three-section scaffold holding only its CONFLICT
+# records. It is idempotent: a second run finds
 # nothing to merge and writes nothing, and a rerun after an interruption adds no
 # task, note, or archive text twice.
 #
@@ -75,6 +79,13 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+
+# --apply plans and writes under one hold of the shared-store lock, so a write
+# another home makes while the merge runs is either in the list it reads or
+# waits until the merge is done.
+if [ "$MODE" = apply ]; then
+  fm_shared_backlog_lock_acquire "$DATA" || fail "${FM_BACKLOG_TRANSITION_ERROR:-the shared backlog is locked}"
+fi
 
 # parse_list <file> <prefix>
 # Splits a backlog into one file per task block under $WORK (<prefix>.<seq>, the
@@ -169,6 +180,32 @@ render_note() {  # <mate> <section> <block-file>
   sed -e 's/^/  | /' -e 's/^  | $/  |/' "$3"
 }
 
+# "[<section>]", or "[<section>, hold: <reason>]" when the block's row carries a
+# tasks-axi hold.
+state_label() {  # <section> <block-file>
+  local hold
+  hold=$(head -1 "$2" | sed -n 's/.* (hold: \([^)]*\)).*/\1/p')
+  if [ -n "$hold" ]; then printf '[%s, hold: %s]' "$1" "$hold"; else printf '[%s]' "$1"; fi
+}
+
+# A mate list after --apply: the three-section scaffold with only the mate's
+# CONFLICT records, byte-exact, in their own sections.
+mate_rest_list() {  # <mate>
+  awk -F '\t' -v m="$1" -v w="$WORK" '
+    $1 == "CONFLICT" && $2 == m { keep[$5] = keep[$5] w "/m." m "." $3 "\n" }
+    END {
+      split("in flight|queued|done", secs, "|")
+      split("In flight|Queued|Done", names, "|")
+      for (i = 1; i <= 3; i++) {
+        if (i > 1) print ""
+        print "## " names[i]
+        n = split(keep[secs[i]], files, "\n")
+        for (j = 1; j < n; j++) { while ((getline l < files[j]) > 0) print l; close(files[j]) }
+      }
+    }
+  ' "$ACTIONS"
+}
+
 backup_one() {  # <label> <file>
   [ -e "$2" ] || return 0
   mkdir -p "$BACKUP_DIR/$1" || return 1
@@ -183,15 +220,15 @@ if [ -s "$WORK/main.stray" ]; then
   sed 's/^/  /' "$WORK/main.stray" >&2
 fi
 
-# PLAN: id<TAB>owner<TAB>blockfile (main tasks first, then planned moves), so a
-# collision between two mates is detected like one with main. Notes planned for
-# a kept record go to <blockfile>.notes.
+# PLAN: id<TAB>owner<TAB>blockfile<TAB>section (main tasks first, then planned
+# moves), so a collision between two mates is detected like one with main. Notes
+# planned for a kept record go to <blockfile>.notes.
 TABX=$(printf '\t')
 NOTE_DATE=$(date +%Y-%m-%d)
 PLAN="$WORK/plan.tsv"
 : > "$PLAN"
-while IFS="$TABX" read -r seq _sec id _norm _title; do
-  printf '%s\t%s\t%s\n' "$id" "$(fm_shared_backlog_owner_of "$DATA" "$id")" "$WORK/main.$seq" >> "$PLAN"
+while IFS="$TABX" read -r seq sec id _norm _title; do
+  printf '%s\t%s\t%s\t%s\n' "$id" "$(fm_shared_backlog_owner_of "$DATA" "$id")" "$WORK/main.$seq" "$sec" >> "$PLAN"
 done < "$MAIN_MAN"
 
 ACTIONS="$WORK/actions.tsv"   # action mate seq id section
@@ -201,16 +238,17 @@ REPORT="$WORK/report.txt"
 ERRORS=0
 MATES=""
 
-plan_lookup() {  # <id> -> sets PLAN_OWNER PLAN_BLOCK, returns 1 when absent
+plan_lookup() {  # <id> -> sets PLAN_OWNER PLAN_BLOCK PLAN_SEC, returns 1 when absent
   local line
   line=$(awk -F '\t' -v id="$1" '$1 == id { print; exit }' "$PLAN")
   [ -n "$line" ] || return 1
   PLAN_OWNER=$(printf '%s' "$line" | cut -f2)
   PLAN_BLOCK=$(printf '%s' "$line" | cut -f3)
+  PLAN_SEC=$(printf '%s' "$line" | cut -f4)
 }
 
 plan_mate() {  # <mate-id> <home>
-  local mate=$1 home=$2 backlog man seq sec id norm title blk
+  local mate=$1 home=$2 backlog man seq sec id norm title blk mate_state kept_state
   backlog="$home/data/backlog.md"
   if [ ! -f "$backlog" ] || [ -L "$backlog" ]; then
     printf 'SKIP     %s  no readable list at %s\n' "$mate" "$backlog" >> "$REPORT"
@@ -229,7 +267,7 @@ plan_mate() {  # <mate-id> <home>
     blk="$WORK/m.$mate.$seq"
     if plan_lookup "$id"; then
       strip_notes "$PLAN_BLOCK" > "$WORK/kept.cmp"
-      if cmp -s "$blk" "$WORK/kept.cmp"; then
+      if [ "$sec" = "$PLAN_SEC" ] && cmp -s "$blk" "$WORK/kept.cmp"; then
         if [ "$PLAN_OWNER" = "$mate" ]; then
           printf 'ALREADY  %s  %s  already merged\n' "$mate" "$id" >> "$REPORT"
           printf 'ALREADY\t%s\t%s\t%s\t%s\n' "$mate" "$seq" "$id" "$sec" >> "$ACTIONS"
@@ -249,14 +287,23 @@ plan_mate() {  # <mate-id> <home>
         printf 'ALREADY\t%s\t%s\t%s\t%s\n' "$mate" "$seq" "$id" "$sec" >> "$ACTIONS"
         continue
       fi
+      mate_state=$(state_label "$sec" "$blk")
+      kept_state=$(state_label "$PLAN_SEC" "$PLAN_BLOCK")
+      if [ "$mate_state" != "[$sec]" ] || [ "$kept_state" != "[$sec]" ]; then
+        printf 'CONFLICT %s  %s  %s %s differs in state from the record %s owned by %s; both are left untouched for a human to settle\n' \
+          "$mate" "$id" "$mate" "$mate_state" "$kept_state" "$PLAN_OWNER" >> "$REPORT"
+        printf 'CONFLICT\t%s\t%s\t%s\t%s\n' "$mate" "$seq" "$id" "$sec" >> "$ACTIONS"
+        continue
+      fi
       cat "$WORK/note" >> "$PLAN_BLOCK.notes"
-      printf 'MAP      %s  %s  a different record of this id (owner %s) stays the one record; %s'"'"'s text is added to it as a dated merge note\n' "$mate" "$id" "$PLAN_OWNER" "$mate" >> "$REPORT"
+      printf 'MAP      %s  %s  %s %s onto the record %s owned by %s, which stays the one record; %s'"'"'s text is added to it as a dated merge note\n' \
+        "$mate" "$id" "$mate" "$mate_state" "$kept_state" "$PLAN_OWNER" "$mate" >> "$REPORT"
       printf 'MAP\t%s\t%s\t%s\t%s\n' "$mate" "$seq" "$id" "$sec" >> "$ACTIONS"
       continue
     fi
     printf 'MOVE     %s  %s  [%s]  %s\n' "$mate" "$id" "$sec" "$title" >> "$REPORT"
     printf 'MOVE\t%s\t%s\t%s\t%s\n' "$mate" "$seq" "$id" "$sec" >> "$ACTIONS"
-    printf '%s\t%s\t%s\n' "$id" "$mate" "$blk" >> "$PLAN"
+    printf '%s\t%s\t%s\t%s\n' "$id" "$mate" "$blk" "$sec" >> "$PLAN"
     # Near duplicates: another task with a different id and the same title, or
     # a near-identical id. Kept, never merged or dropped.
     local nid oid oth_id oth_norm oth_label
@@ -315,6 +362,7 @@ fi
 
 MOVES=$(awk -F '\t' '$1 == "MOVE" || $1 == "MAP" || $1 == "DUP" { n++ } END { print n + 0 }' "$ACTIONS")
 LEFTOVER=$(awk -F '\t' '$1 == "ALREADY" { n++ } END { print n + 0 }' "$ACTIONS")
+CONFLICTS=$(awk -F '\t' '$1 == "CONFLICT" { n++ } END { print n + 0 }' "$ACTIONS")
 ARCHIVE_MATES=""
 for mate in $MATES; do
   home=$(secondmate_registry_field "$REG" "$mate" home)
@@ -335,7 +383,7 @@ else
 fi
 printf 'main list: %s (%s tasks)\n' "$MAIN_BACKLOG" "$(wc -l < "$MAIN_MAN" | tr -d ' ')"
 cat "$REPORT"
-printf 'summary: %s task(s) to merge, %s error(s)\n' "$MOVES" "$ERRORS"
+printf 'summary: %s task(s) to merge, %s conflict(s) left for a human, %s error(s)\n' "$MOVES" "$CONFLICTS" "$ERRORS"
 
 [ "$ERRORS" -eq 0 ] || { echo "fm-backlog-merge: refusing; fix the errors above, nothing was written" >&2; exit 1; }
 [ "$MODE" = apply ] || exit 0
@@ -345,8 +393,6 @@ if [ "$MOVES" -eq 0 ] && [ "$LEFTOVER" -eq 0 ] && [ -z "$ARCHIVE_MATES" ]; then
 fi
 
 # ---------------------------------------------------------------- apply
-fm_shared_backlog_lock_acquire "$DATA" || fail "${FM_BACKLOG_TRANSITION_ERROR:-the shared backlog is locked}"
-
 STAMP=${FM_BACKLOG_MERGE_STAMP:-$(date +%Y%m%dT%H%M%S)}
 BACKUP_DIR="$DATA/backlog-merge-backup/$STAMP"
 n=1
@@ -473,9 +519,12 @@ for mate in $ARCHIVE_MATES; do
 done
 for mate in $MATES; do
   home=$(secondmate_registry_field "$REG" "$mate" home)
-  if ! printf '## In flight\n\n## Queued\n\n## Done\n' > "$home/data/backlog.md.merge.tmp" \
+  if ! mate_rest_list "$mate" > "$home/data/backlog.md.merge.tmp" \
     || ! mv -f "$home/data/backlog.md.merge.tmp" "$home/data/backlog.md"; then
     fail "cannot reset the list of $mate"
   fi
 done
-echo "merged $MOVES task(s); mate lists are now empty and every read goes through the shared list"
+echo "merged $MOVES task(s); every read now goes through the shared list"
+if [ "$CONFLICTS" -gt 0 ]; then
+  echo "$CONFLICTS conflicting record(s) stay in their mate lists; settle each by hand and run the merge again"
+fi
