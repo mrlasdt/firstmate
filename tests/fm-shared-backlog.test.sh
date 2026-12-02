@@ -161,6 +161,98 @@ test_foreign_writes_are_refused() {
   pass "a mate's write on a task it does not own is refused and main may change any task"
 }
 
+test_minted_add_is_owned_under_its_real_id() {
+  local primary mate out minted
+  primary=$(mk_primary mint-main)
+  mate=$(mk_mate "$primary" mint-mate mint1)
+  out=$(tx "$mate" add "Quick note here" --mint 2>&1) || fail "the mate's minted add failed: $out"
+  minted=$(ids_in "$primary/data/backlog.md")
+  [ -n "$minted" ] || fail "the minted add left no row in the shared list: $out"
+  assert_equals "mint1" "$(owner_line "$primary" "$minted")" "the minted id is not owned by the adding mate"
+  assert_equals "" "$(owner_line "$primary" "Quick note here")" "an owner line is keyed by the title"
+  assert_contains "$(tx "$mate" list 2>&1)" "$minted" "the mate does not see the task it minted"
+  tx "$mate" update "$minted" --title "Renamed note" >/dev/null 2>&1 || fail "the mate cannot update the task it minted"
+  out=$(tx "$primary" add "Main note" --mint 2>&1) || fail "the primary's minted add failed: $out"
+  assert_equals "mint1" "$(cut -f2 "$primary/data/backlog-owners.tsv" | LC_ALL=C sort -u)" "the primary's minted add recorded an owner other than main"
+  pass "an add records its owner under the id it really created, minted or given"
+}
+
+test_every_moved_id_is_checked_and_whole_list_verbs_are_refused() {
+  local primary mate out rc dest before
+  primary=$(mk_primary mv-main)
+  mate=$(mk_mate "$primary" mv-mate mv1)
+  dest="$TMP_ROOT/mv-dest/backlog.md"
+  mkdir -p "${dest%/*}"
+  printf '%s' "$SCAFFOLD" > "$dest"
+  add_task "$primary" main-task "Main task" || fail "main add failed"
+  add_task "$mate" alpha-task "Alpha task" || fail "mate add failed"
+  add_task "$mate" beta-task "Beta task" || fail "mate add failed"
+  before=$(cat "$primary/data/backlog.md")
+  rc=0
+  out=$(tx "$mate" mv alpha-task main-task --to "$dest" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "the mate moved a main task by naming it second: $out"
+  assert_equals "$before" "$(cat "$primary/data/backlog.md")" "a refused move changed the shared list"
+  assert_equals "" "$(ids_in "$dest")" "a refused move reached the destination"
+  rc=0
+  out=$(tx "$mate" public-followup list 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a whole-list verb ran in a mate home: $out"
+  out=$(tx "$primary" mv alpha-task beta-task --to "$dest" 2>&1) || fail "the primary could not move two mate tasks: $out"
+  assert_equals "alpha-task
+beta-task" "$(ids_in "$dest")" "the primary's move did not land both tasks"
+  assert_equals "" "$(owner_line "$primary" alpha-task)$(owner_line "$primary" beta-task)" "a moved task kept its owner line"
+  pass "a mate move checks every id it names, whole-list verbs are refused, and a move clears every moved owner"
+}
+
+# lib_call <function> <data-dir> [args...]: runs one backlog library function in a
+# fresh shell, printing the recorded error when it fails.
+lib_call() {
+  # shellcheck disable=SC2016
+  bash -c '. "$1/bin/fm-tasks-axi-lib.sh"; . "$1/bin/fm-backlog-transition-lib.sh"; shift
+    FM_BACKLOG_TRANSITION_ERROR=
+    "$@"; rc=$?
+    [ "$rc" -eq 0 ] || printf "%s\n" "$FM_BACKLOG_TRANSITION_ERROR" >&2
+    exit "$rc"' _ "$ROOT" "$@"
+}
+
+test_untrusted_parent_or_backend_refuses_every_backlog_path() {
+  local primary mate broken shim log real out rc fn call
+  primary=$(mk_primary trust-main)
+  mate=$(mk_mate "$primary" trust-mate tr1)
+  broken=$(mk_mate "$primary" trust-broken trb broken)
+  for fn in fm_backlog_file fm_backlog_root fm_backlog_data_relative; do
+    rc=0
+    out=$(lib_call "$fn" "$broken/data" 2>/dev/null) || rc=$?
+    [ "$rc" -ne 0 ] || fail "$fn fell back to the broken home's own list: $out"
+    assert_equals "" "$out" "$fn printed a path through a broken parent record"
+  done
+  rc=0
+  out=$(tx "$broken" list 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "a list through a broken parent record succeeded: $out"
+
+  add_task "$mate" own-task "Own task" || fail "mate add failed"
+  printf 'backend = "beads"\n' > "$primary/.tasks.toml"
+  real=$(command -v tasks-axi)
+  shim="$TMP_ROOT/trust-shim"
+  log="$TMP_ROOT/trust-shim.log"
+  mkdir -p "$shim"
+  : > "$log"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$log" "$real" > "$shim/tasks-axi"
+  chmod +x "$shim/tasks-axi"
+  for fn in "fm_backlog_row_list" "fm_backlog_row_show own-task" "fm_backlog_mutate start own-task"; do
+    read -r -a call <<< "$fn"
+    rc=0
+    out=$(PATH="$shim:$PATH" lib_call "${call[0]}" "$mate/data" ${call[@]+"${call[@]:1}"} 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "$fn ran for a mate whose primary is not markdown: $out"
+    assert_contains "$out" "markdown backlog adapter" "$fn did not name the unsupported backend"
+  done
+  rc=0
+  out=$(PATH="$shim:$PATH" tx "$mate" list 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "the wrapper listed for a mate whose primary is not markdown: $out"
+  assert_not_contains "$(cat "$log")" "own-task" "tasks-axi ran on the mate's task through a non-markdown primary"
+  assert_equals "" "$(grep -E '^(list|show|start)( |$)' "$log")" "tasks-axi read or wrote for a mate whose primary is not markdown"
+  pass "a broken parent record and a non-markdown primary refuse every backlog read and write"
+}
+
 test_concurrent_writers_lose_nothing() {
   local primary m1 m2 m3 i pids='' p total ids dup
   primary=$(mk_primary conc-main)
@@ -612,6 +704,9 @@ fm_test_run \
   test_remote_legacy_and_broken_records \
   test_owner_is_recorded_and_filters_reads \
   test_foreign_writes_are_refused \
+  test_minted_add_is_owned_under_its_real_id \
+  test_every_moved_id_is_checked_and_whole_list_verbs_are_refused \
+  test_untrusted_parent_or_backend_refuses_every_backlog_path \
   test_concurrent_writers_lose_nothing \
   test_stale_lock_is_recovered \
   test_done_pruning_is_per_owner \

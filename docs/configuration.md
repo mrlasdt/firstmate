@@ -521,13 +521,14 @@ An unreadable backend configuration can refuse lifecycle work before the no-back
 
 A markdown backlog is one list shared by the primary home and every local-route secondmate.
 A secondmate home whose `.fm-secondmate-parent` record names `route=local` resolves its backlog and done archive to the primary home's `data/backlog.md` and `data/done-archive.md` ([`bin/fm-shared-backlog-lib.sh`](../bin/fm-shared-backlog-lib.sh) owns the mapping).
-A remote-route secondmate, a legacy secondmate with no parent record, and the primary home itself keep their own list; an unreadable parent record refuses the write rather than forking the list.
+A remote-route secondmate, a legacy secondmate with no parent record, and the primary home itself keep their own list; an unreadable parent record refuses every backlog read and write rather than forking the list.
+A local-route secondmate whose primary uses a backlog backend other than markdown is refused on every backlog read and write, because the shared store needs the markdown adapter.
 
 Each task has an owner, either main or a secondmate id, kept in the sidecar `data/backlog-owners.tsv` beside the shared list (`<id>`, a tab, `<owner>`; a task with no line is owned by main).
-`bin/fm-tasks-axi.sh add` records the owner from the home that adds the task.
-In a secondmate home every read through `bin/fm-tasks-axi.sh`, the session-start digest, the fleet snapshot, and the inbox status shows only that owner's tasks, and every write on another owner's task is refused.
+`bin/fm-tasks-axi.sh add` records the home that adds the task as owner of the row it created, under that row's real id, so a minted id (`add "<title>" --mint`) is owned too.
+In a secondmate home every read through `bin/fm-tasks-axi.sh`, the session-start digest, the fleet snapshot, and the inbox status shows only that owner's tasks, and every write on another owner's task is refused; `mv` checks every id it names.
 The primary home sees every task and may change any of them, which is why a decision held in a secondmate home and answered in main is one record.
-`render` and `--file` are refused in a secondmate home because they would bypass the filter.
+`render`, `--file`, and whole-list verbs such as `public-followup` are refused in a secondmate home because they would bypass the filter.
 
 Every write takes one lock, `data/.backlog.lock` beside the shared list, so concurrent writers from different homes serialize; a lock left by a dead process is recovered, and the wait is bounded by `FM_SHARED_BACKLOG_LOCK_WAIT` (default 120 seconds).
 The `done_keep` window prunes per owner, so one home's completions never archive another's recent Done entries.
