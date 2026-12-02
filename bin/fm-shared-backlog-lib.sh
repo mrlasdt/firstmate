@@ -179,7 +179,8 @@ FM_SHARED_BACKLOG_AWK_ROWS='
 # resolved: an open row blocked by an open row of another owner also names
 # itself as a blocker there, so it still reads as blocked and never as ready.
 # That stand-in is for tasks-axi's counting only; fm_shared_backlog_real_blockers
-# puts the real blockers back into any listing a person reads.
+# (tasks-axi listings) and fm_shared_backlog_drop_standins (title-line listings)
+# keep it out of any listing a person reads.
 fm_shared_backlog_view() {  # <backlog> <owners-file> <owner> <out> [readable|owned|mine]
   local owners=$2
   [ -f "$owners" ] || owners=/dev/null

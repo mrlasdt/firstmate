@@ -531,7 +531,7 @@ In a secondmate home every read through `bin/fm-tasks-axi.sh`, the session-start
 `show` and `list` also show, read-only, every task of another owner that one of the secondmate's tasks is blocked by, directly or through other blockers.
 The other reads (`ready`, the no-argument dashboard, the session-start digest, the fleet snapshot, the inbox status, the record-hygiene check, the return brief's held list, and the dispatch check in `fm-spawn.sh`) count only the secondmate's own tasks, so another owner's task is never the secondmate's ready, held, in-flight, queued, or dispatchable work, and a secondmate task blocked by another owner's open task still reads as blocked.
 Each of those reads settles a blocker the way the primary does, so once the other owner finishes the blocking task, the secondmate's task stops reading as blocked everywhere at once.
-The dashboard and the digest, including its manual-backend listing, name that other owner's task as the blocker, for example `mate-r2 ... blocked_by main-q`.
+The dashboard and the digest, including its title-line listing on the manual backend or when tasks-axi is unavailable or fails, name that other owner's task as the blocker, for example `mate-r2 ... blocked_by main-q`.
 The primary home sees every task and may change any of them, which is why a decision held in a secondmate home and answered in main is one record.
 `render`, `--file`, and whole-list verbs such as `public-followup` are refused in a secondmate home because they would bypass the filter.
 
