@@ -1,0 +1,31 @@
+# /quiet off in the quiet lab home: bin/fm-afk-return.sh
+fm-afk-launch: away-posture record archived at <quiet-home>/state/afk-contracts/1796203874.afk-contract
+fm-afk-launch: away mode stopped; no daemon terminal was running, .afk cleared, and the posture record archived
+=== Return brief (away 2026-12-02T09:31:14Z -> 2026-12-02T09:31:57Z, 43s) ===
+Supervisor health:
+  - GAP: the away daemon was not running at return (the away flag stood with no live daemon)
+  - GAP: the watcher beat was 999999s old at return (grace 300s)
+Your instructions:
+  (no away instructions recorded)
+  the away session took no action under them.
+Waiting on you:
+  (nothing)
+Tried and failed, or could not be fixed:
+  (nothing)
+Landed, cleanup due:
+  (nothing)
+Handled while away:
+  0 outcome(s) handled by the away session (0 routine, 0 escalated above)
+  (no routine outcomes recorded in the store for this window)
+Cost: 0 supervision outcome(s) recorded (0 routine, 0 captain); 0 task(s) live at return.
+catch-up health: GAP: the away daemon was not running at return (the away flag stood with no live daemon)
+catch-up health: GAP: the watcher beat was 999999s old at return (grace 300s)
+fm-afk-return: catch-up clear; ordinary captain work may proceed
+return exit=0
+$ ls -A state
+.wake-queue
+afk-contracts
+$ bin/fm-afk-return.sh guard
+guard exit=0
+$ bin/fm-bearings-snapshot.sh
+bearings exit=0

@@ -1,0 +1,41 @@
+# Away lab home: real /afk entry (FM_AFK_MODE=away enter + start-native)
+enter exit=0
+fm-afk-launch: the away daemon is not launched on this claude home, which runs the supervision host (docs/supervision-host.md); the away-posture record is the posture here (run bin/fm-afk-launch.sh enter and stop)
+start-native exit=1
+$ head -1 state/.afk; fm-afk-contract.sh mode
+head: <away-home>/state/.afk: No such file or directory
+away
+$ bin/fm-afk-return.sh guard
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+exit=3
+$ bin/fm-bearings-snapshot.sh
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+exit=3
+
+# Mixed sources in the quiet lab home (each mutated then restored)
+## flag reads away, record reads quiet
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+guard exit=3
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+bearings exit=3
+## flag has an unreadable/garbage mode line, record quiet
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+guard exit=3
+## flag empty file, record quiet
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+guard exit=3
+## flag reads quiet, record reads away (away record copied from the away lab)
+away
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+guard exit=3
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+bearings exit=3
+## no flag, away record only
+fm-afk-return: away mode is still active; run bin/fm-afk-return.sh before ordinary captain work
+guard exit=3
+## no flag, quiet record only
+guard exit=0
+## quiet flag only, no record
+guard exit=0
+## restored quiet flag + quiet record
+guard exit=0

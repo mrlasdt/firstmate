@@ -1,0 +1,10 @@
+# Read-only guard: home with no state directory
+$ ls state
+ls: <home>/state: No such file or directory
+guard exit=0
+$ ls state (after)
+ls: <home>/state: No such file or directory
+
+# Read-only guard: quiet home (flag + record) file listing before/after guard
+guard exit=0
+state/ unchanged: .afk .afk-contract .afk-daemon-terminal 
