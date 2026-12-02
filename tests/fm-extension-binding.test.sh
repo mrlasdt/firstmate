@@ -1184,10 +1184,15 @@ H_CORE_REPLAY="$HOMES/core-replay"; new_home "$H_CORE_REPLAY"
 bind_package "$H_CORE_REPLAY" "$P_MATRIX" ext-matrix >/dev/null
 core_registration=$(FM_HOME="$H_CORE_REPLAY" "$PROCEVENT" register-extension ext-matrix replay-source --config-ref replay-no-result)
 core_token=$(printf '%s\n' "$core_registration" | sed -n 's/^owner-token: //p')
-FM_HOME="$H_CORE_REPLAY" "$PROCEVENT" start replay-source >/dev/null
+# A resultless round is clean, so its runner chains the retry itself after the
+# launch floor; wait for that chained round rather than starting another.
 FM_HOME="$H_CORE_REPLAY" "$PROCEVENT" start replay-source >/dev/null
 core_request_ids="$H_CORE_REPLAY/state/extensions/org.example.matrix/request-ids"
-[ "$(wc -l < "$core_request_ids" | tr -d ' ')" = 2 ] || fail "core replay fixture did not receive two requests"
+for _ in $(seq 1 600); do
+  [ "$(wc -l < "$core_request_ids" | tr -d ' ')" -ge 2 ] && break
+  sleep 0.05
+done
+[ "$(wc -l < "$core_request_ids" | tr -d ' ')" -ge 2 ] || fail "core replay fixture did not receive a chained retry"
 [ "$(sort -u "$core_request_ids" | wc -l | tr -d ' ')" = 1 ] \
   || fail "retry before durable capture changed the request identity"
 [ "$(cat "$H_CORE_REPLAY/state/extensions/org.example.matrix/side-effect-count")" = 1 ] \
@@ -1241,7 +1246,7 @@ fi
 if section_enabled lifecycle-host-errors; then
 host_error_case() {
   local shape=$1 case_root="$TMP_ROOT/host-error-$1" home package installed binding_file saved_binding
-  local source="host-error-$1" owner_token expected_code poll_count result_count command round log runner_pid result
+  local source="host-error-$1" owner_token expected_code poll_count result_count command round log runner_pid round_pid result
   local HOME XDG_STATE_HOME FM_PROCEVENT_CLAIM_ROOT PROCEVENT=$PROCEVENT
   mkdir -p "$case_root/user-home"
   export HOME="$case_root/user-home" XDG_STATE_HOME="$case_root/xdg"
@@ -1279,31 +1284,51 @@ host_error_case() {
   settle_listener
   poll_count="$home/state/extensions/org.example.$shape/request-ids"
   [ "$(wc -l < "$poll_count" | tr -d ' ')" -eq 1 ] || fail "healthy poll did not reach adapter"
+  host_fault() {  # on|off
+    case "$shape:$1" in
+      package:on) mv "$installed" "$installed.saved" ;;
+      package:off) mv "$installed.saved" "$installed" ;;
+      conflict:on)
+        node -e 'const fs=require("fs"); const p=process.argv[1]; const b=JSON.parse(fs.readFileSync(p)); b.capabilities[0].adapter_names=["ext-host-error"]; fs.writeFileSync(p,JSON.stringify(b)+"\n");' \
+          "$home/config/extensions.d/org.example.other.json"
+        ;;
+      conflict:off) cp "$case_root/other-binding.saved" "$home/config/extensions.d/org.example.other.json" ;;
+      barrier:on)
+        mv "$case_root/code/bin/fm-extension-launch-barrier.mjs" "$case_root/code/bin/fm-extension-launch-barrier.original.mjs"
+        printf '%s\n' 'await new Promise(resolve => setTimeout(resolve, 15000));' \
+          'await import("./fm-extension-launch-barrier.original.mjs");' > "$case_root/code/bin/fm-extension-launch-barrier.mjs"
+        ;;
+      barrier:off) mv "$case_root/code/bin/fm-extension-launch-barrier.original.mjs" "$case_root/code/bin/fm-extension-launch-barrier.mjs" ;;
+    esac
+  }
+  # The host failure also refuses registration, so the fault is lifted while
+  # the failing round's chained successor is retired and the source registered
+  # again.
+  settle_failing_listener() {
+    FM_HOME="$home" "$PROCEVENT" retire "$source" --if-owner "$owner_token" >/dev/null \
+      || fail "cannot retire the $shape successor listener"
+    host_fault off
+    register_source
+    host_fault on
+  }
   case "$shape" in
-    package)
-      mv "$installed" "$installed.saved"
-      expected_code='package-missing'
-      ;;
+    package) expected_code='package-missing' ;;
     conflict)
       make_package "$case_root/other-package" org.example.other ext-other
       node -e 'const fs=require("fs"); const p=process.argv[1]; const m=JSON.parse(fs.readFileSync(p)); m.capabilities[0].adapter_names.push("ext-host-error"); fs.writeFileSync(p,JSON.stringify(m)+"\n");' \
         "$case_root/other-package/firstmate-extension.json"
       bind_package "$home" "$case_root/other-package" ext-other >/dev/null
       cp "$home/config/extensions.d/org.example.other.json" "$case_root/other-binding.saved"
-      node -e 'const fs=require("fs"); const p=process.argv[1]; const b=JSON.parse(fs.readFileSync(p)); b.capabilities[0].adapter_names=["ext-host-error"]; fs.writeFileSync(p,JSON.stringify(b)+"\n");' \
-        "$home/config/extensions.d/org.example.other.json"
       expected_code='adapter-conflict'
       ;;
     barrier)
       mkdir -p "$case_root/code"
       cp -R "$ROOT/bin" "$case_root/code/bin"
-      mv "$case_root/code/bin/fm-extension-launch-barrier.mjs" "$case_root/code/bin/fm-extension-launch-barrier.original.mjs"
-      printf '%s\n' 'await new Promise(resolve => setTimeout(resolve, 15000));' \
-        'await import("./fm-extension-launch-barrier.original.mjs");' > "$case_root/code/bin/fm-extension-launch-barrier.mjs"
       PROCEVENT="$case_root/code/bin/fm-procevent.sh"
       expected_code=timeout
       ;;
   esac
+  host_fault on
   for round in 1 2 3 4 5; do
     command=start
     [ "$round" -lt 3 ] || command=reconcile
@@ -1313,9 +1338,19 @@ host_error_case() {
     else
       FM_HOME="$home" "$PROCEVENT" reconcile > "$log" 2>&1 || fail "$shape reconcile failed: $(cat "$log")"
       assert_contains "$(cat "$log")" 'started=1' "$shape reconcile did not launch a recovery poll"
+      # Reconcile confirms a launch, not completion. The round ends when its
+      # runner hands the claim on to the successor it chains.
+      round_pid=$(sed -n '2p' "$FM_PROCEVENT_CLAIM_ROOT/$source.claim" 2>/dev/null || true)
+      for _ in $(seq 1 600); do
+        [ "$(sed -n '2p' "$FM_PROCEVENT_CLAIM_ROOT/$source.claim" 2>/dev/null || true)" = "$round_pid" ] || break
+        sleep 0.05
+      done
     fi
-    # Reconcile confirms a launch, not completion. Wait on this private source's
-    # recorded runner and claim, so the next command exercises a settled retry.
+    # A host error is a failed round, so it chains a successor that waits out
+    # the failed-round backoff. Retire that successor and register the source
+    # again, then wait on this private source's recorded runner and claim, so
+    # the next command exercises a settled retry.
+    settle_failing_listener
     for _ in $(seq 1 600); do
       runner_pid=$(sed -n '2p' "$FM_PROCEVENT_CLAIM_ROOT/$source.claim" 2>/dev/null || true)
       if [ ! -e "$home/state/procevent/$source.runner" ] && [ -z "$runner_pid" ]; then break; fi
@@ -1333,11 +1368,7 @@ host_error_case() {
     [ "$(wc -l < "$poll_count" | tr -d ' ')" -eq 1 ] || fail "$shape failure entered adapter polling"
   done
   assert_contains "$(wake_payloads "$home")" "procevent ext-host-error $source 1" "$shape first failure was suppressed"
-  case "$shape" in
-    package) mv "$installed.saved" "$installed" ;;
-    conflict) cp "$case_root/other-binding.saved" "$home/config/extensions.d/org.example.other.json" ;;
-    barrier) mv "$case_root/code/bin/fm-extension-launch-barrier.original.mjs" "$case_root/code/bin/fm-extension-launch-barrier.mjs" ;;
-  esac
+  host_fault off
   clean_round "$case_root/recovery.out" "$shape recovery failed" 1
   assert_contains "$(cat "$case_root/recovery.out")" 'no-result:' "$shape recovery did not complete"
   [ "$(wc -l < "$poll_count" | tr -d ' ')" -eq 2 ] || fail "$shape recovery was blocked by old evidence"
@@ -1353,6 +1384,8 @@ host_error_case() {
   cmp -s "$home/state/procevent-inbox/$source.1.result" "$home/state/procevent-inbox/$source.2.result" \
     && fail "$shape changed failure was not distinguishable"
   mv "$saved_binding" "$binding_file"
+  FM_HOME="$home" "$PROCEVENT" retire "$source" --if-owner "$owner_token" >/dev/null \
+    || fail "cannot retire the $shape successor listener"
   pass "$shape host failures coalesce across two starts and three reconciles, with recovery and changed evidence"
 }
 for host_error_shape in package conflict barrier; do
@@ -1388,19 +1421,25 @@ assert_absent "$H_IDENTICAL/state/procevent-inbox/identical-source.1.handled" "f
 assert_absent "$H_IDENTICAL/state/procevent-inbox/identical-source.2.handled" "second adapter result was acknowledged"
 pass "successful identical adapter results retain distinct sequences even with host-shaped output"
 identical_installed=$(binding_value "$H_IDENTICAL" org.example.identical package_root)
-mv "$identical_installed" "$identical_installed.saved"
-# A host failure is not chained and the package is gone, so these rounds run
-# plain starts against the fresh registration the genuine rounds left behind.
+# A host failure chains a successor under the failed-round backoff, so these
+# rounds also retire that successor and register the source again. The missing
+# package also refuses registration, so it is restored only while registering.
+identical_failure_round() {  # <output-file> <failure-message>
+  mv "$identical_installed" "$identical_installed.saved"
+  FM_HOME="$H_IDENTICAL" "$PROCEVENT" start identical-source > "$1" 2>&1 || fail "$2"
+  FM_HOME="$H_IDENTICAL" "$PROCEVENT" retire identical-source --if-owner "$identical_token" >/dev/null \
+    || fail "cannot retire the identical successor listener"
+  mv "$identical_installed.saved" "$identical_installed"
+  identical_register
+}
 for _ in 1 2; do
-  FM_HOME="$H_IDENTICAL" "$PROCEVENT" start identical-source > "$TMP_ROOT/identical-failure.out" \
-    || fail "host failure after genuine evidence failed"
+  identical_failure_round "$TMP_ROOT/identical-failure.out" "host failure after genuine evidence failed"
 done
 cmp "$H_IDENTICAL/state/procevent-inbox/identical-source.1.result" "$H_IDENTICAL/state/procevent-inbox/identical-source.3.result" \
   || fail "host and genuine result fixtures did not emit identical bytes"
 assert_absent "$H_IDENTICAL/state/procevent-inbox/identical-source.4.result" "repeated host failure allocated another result"
 FM_HOME="$H_IDENTICAL" "$PROCEVENT" handled identical-source 3 >/dev/null
-FM_HOME="$H_IDENTICAL" "$PROCEVENT" start identical-source > "$TMP_ROOT/identical-after-handled.out" \
-  || fail "host failure after acknowledgement failed"
+identical_failure_round "$TMP_ROOT/identical-after-handled.out" "host failure after acknowledgement failed"
 assert_present "$H_IDENTICAL/state/procevent-inbox/identical-source.4.result" "handled host evidence suppressed a fresh failure"
 assert_absent "$H_IDENTICAL/state/procevent-inbox/identical-source.4.handled" "fresh failure inherited acknowledgement"
 pass "genuine evidence cannot suppress the first host error, and handled errors do not suppress fresh failures"
