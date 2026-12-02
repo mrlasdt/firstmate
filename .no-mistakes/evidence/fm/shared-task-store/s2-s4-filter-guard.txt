@@ -1,0 +1,138 @@
+
+=================== S2 each mate loads only its own part (filter), main sees everything ===================
+$ [sandbox-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  sb-a,queued,ship,alpha,Sandbox task A
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+  -> exit=0
+$ [prep-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh ready
+count: 1
+ready[1]{id,state,kind,repo,title}:
+  prep-a,queued,ship,alpha,Prep task A
+ready_public_followups: 0 delivery-ready obligations
+help[1]:
+  - Run `tasks-axi start <id>` to dispatch one of these
+  -> exit=0
+$ [main] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh list
+count: 3
+tasks[3]{id,state,kind,repo,title}:
+  main-a,queued,ship,alpha,Main task A
+  sb-a,queued,ship,alpha,Sandbox task A
+  prep-a,queued,ship,alpha,Prep task A
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+  -> exit=0
+# sandbox-mate fleet snapshot backlog ids:
+["sb-a"]
+# main fleet snapshot backlog ids:
+["main-a","sb-a","prep-a"]
+
+=================== S3 adversarial: a mate tries to write another owner's task ===================
+$ [sandbox-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh start prep-a
+fm-tasks-axi: task prep-a is not owned by sandbox in the shared backlog
+  -> exit=2
+$ [sandbox-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh hold main-a --reason sneaky --kind captain
+fm-tasks-axi: task main-a is not owned by sandbox in the shared backlog
+  -> exit=2
+$ [sandbox-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh mv sb-a prep-a --to done
+fm-tasks-axi: task prep-a is not owned by sandbox in the shared backlog
+  -> exit=2
+$ [sandbox-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh render
+fm-tasks-axi: render acts on the whole shared list; run it from the primary home
+  -> exit=2
+# prep-a and main-a after the attempts (main view):
+$ [main] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh show prep-a
+task:
+  id: prep-a
+  title: Prep task A
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+  -> exit=0
+$ [main] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh show main-a
+task:
+  id: main-a
+  title: Main task A
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+  -> exit=0
+
+=================== S4 foreign blocker shown read-only, never counted as mate's own work ===================
+$ [sandbox-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh
+bin: /opt/homebrew/bin/tasks-axi
+description: "Agent ergonomic task & backlog manager for the current workspace. Prefer this over hand-editing backlog.md for task state, dependency, or hold changes."
+in_flight: 0 tasks
+summary:
+  queued: 2
+  ready: 1
+queued[2]{id,title,kind,blocked_by}:
+  sb-a,Sandbox task A,ship,none
+  sb-after,Sandbox after main-q,ship,main-q
+public_followups: 0 obligations
+done: 0 retained
+help[4]:
+  - Run `tasks-axi ready` to see only unblocked work
+  - Run `tasks-axi list` for the full backlog
+  - Run `tasks-axi ready` to see unblocked queued work
+  - "Run `tasks-axi add <id> \"<title>\" --start` to add and start a task"
+  -> exit=0
+$ [sandbox-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh show sb-after
+task:
+  id: sb-after
+  title: Sandbox after main-q
+  state: queued
+  blocked: yes
+  blocked_by: main-q
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: "blocked-by:main-q"
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi unblock sb-after --by <other>` to clear a blocker
+  - Run `tasks-axi start sb-after` to move it to in flight
+  -> exit=0
+$ [sandbox-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh ready
+count: 1
+ready[1]{id,state,kind,repo,title}:
+  sb-a,queued,ship,alpha,Sandbox task A
+ready_public_followups: 0 delivery-ready obligations
+help[1]:
+  - Run `tasks-axi start <id>` to dispatch one of these
+  -> exit=0

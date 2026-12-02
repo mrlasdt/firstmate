@@ -1,0 +1,54 @@
+
+=================== S1 decision made with monbot-mate directly reaches main (one record) ===================
+$ [monbot-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-captain-hold.sh hold mb-pick --title Pick the retry policy --reason captain must pick A or B --repo alpha
+mb-pick
+  -> exit=0
+$ [main] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh show mb-pick --full
+task:
+  id: mb-pick
+  title: Pick the retry policy
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: yes
+  hold_reason: "captain must pick A or B"
+  hold_kind: captain
+  hold_until: "-"
+  kind: captain
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain hold set: 2026-12-02T14:32:33Z"
+  -> exit=0
+# captain answers in the MATE home, not in main
+$ [monbot-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-captain-hold.sh answer mb-pick --release --decision-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.q4Eegj/answer.txt
+released: mb-pick
+  -> exit=0
+# main reads the same record
+$ [main] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh show mb-pick --full
+task:
+  id: mb-pick
+  title: Pick the retry policy
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: captain
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: none
+  links: none
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 951197c1bd5b1db460c74ce737dc491dfd76c051ca79a7bb26e481ece735876a\nResolution mode: released\n\nCaptain decision:\nChosen: B - exponential backoff, cap 5 tries"
+  -> exit=0
+# only ONE backlog file holds the task:
+/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.q4Eegj/main/data/backlog.md
+owners.tsv:
+mb-pick	monbot

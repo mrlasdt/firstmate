@@ -1,0 +1,158 @@
+task rows before: main=4 monbot=5 sandbox=4 prep=2
+checksum of all lists before dry run: 677c60dd5017
+
+$ [main] fm-backlog-merge.sh            (default = dry run)
+fm-backlog-merge: dry run, nothing was changed
+main list: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.FHgFl4/main/data/backlog.md (4 tasks)
+MAP      monbot  retry-policy  monbot [queued] onto the record [queued] owned by main, which stays the one record; monbot's text is added to it as a dated merge note
+DUP      monbot  same-task  identical to the main task; no copy is made and monbot becomes its owner
+MOVE     monbot  mb-alerts  [queued]  tune monbot alerts (since 2026-11-05) (hold: which pager) (hold-kind: captain)
+MOVE     monbot  mb-cleanup  [queued]  clean old monitors (since 2026-11-05)
+MOVE     monbot  mb-old  [done]  shipped monitor v1 (done 2026-10-01)
+MOVE     sandbox  sb-live  [in flight]  sandbox experiment running (since 2026-11-10)
+MOVE     sandbox  dash-fixes  [queued]  Fix the dashboard chart (since 2026-11-10)
+NEARDUP  sandbox  dash-fixes  looks like main task dash-fix (the same title); both are kept, review before relying on either
+MOVE     sandbox  sb-next  [queued]  next sandbox idea (since 2026-11-10) blocked-by: sb-live
+CONFLICT sandbox  dash-fix  sandbox [queued, hold: pick chart lib] differs in state from the record [queued] owned by main; both are left untouched for a human to settle
+MAP      prep  main-live  prep [in flight] onto the record [in flight] owned by main, which stays the one record; prep's text is added to it as a dated merge note
+MOVE     prep  prep-a  [queued]  prepare release notes (since 2026-11-12)
+summary: 10 task(s) to merge, 1 conflict(s) left for a human, 0 error(s)
+  -> exit=0
+checksum after dry run: 677c60dd5017 (unchanged: yes)
+owners file written by dry run: no
+
+$ [main] fm-backlog-merge.sh --apply
+fm-backlog-merge: apply
+main list: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.FHgFl4/main/data/backlog.md (4 tasks)
+MAP      monbot  retry-policy  monbot [queued] onto the record [queued] owned by main, which stays the one record; monbot's text is added to it as a dated merge note
+DUP      monbot  same-task  identical to the main task; no copy is made and monbot becomes its owner
+MOVE     monbot  mb-alerts  [queued]  tune monbot alerts (since 2026-11-05) (hold: which pager) (hold-kind: captain)
+MOVE     monbot  mb-cleanup  [queued]  clean old monitors (since 2026-11-05)
+MOVE     monbot  mb-old  [done]  shipped monitor v1 (done 2026-10-01)
+MOVE     sandbox  sb-live  [in flight]  sandbox experiment running (since 2026-11-10)
+MOVE     sandbox  dash-fixes  [queued]  Fix the dashboard chart (since 2026-11-10)
+NEARDUP  sandbox  dash-fixes  looks like main task dash-fix (the same title); both are kept, review before relying on either
+MOVE     sandbox  sb-next  [queued]  next sandbox idea (since 2026-11-10) blocked-by: sb-live
+CONFLICT sandbox  dash-fix  sandbox [queued, hold: pick chart lib] differs in state from the record [queued] owned by main; both are left untouched for a human to settle
+MAP      prep  main-live  prep [in flight] onto the record [in flight] owned by main, which stays the one record; prep's text is added to it as a dated merge note
+MOVE     prep  prep-a  [queued]  prepare release notes (since 2026-11-12)
+summary: 10 task(s) to merge, 1 conflict(s) left for a human, 0 error(s)
+backup: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.FHgFl4/main/data/backlog-merge-backup/demo
+merged 10 task(s); every read now goes through the shared list
+1 conflicting record(s) stay in their mate lists; settle each by hand and run the merge again
+  -> exit=0
+
+--- shared list after apply ---
+## In flight
+- [ ] main-live - main work in flight (since 2026-11-20)
+  Merge note 2026-12-02 from prep (in flight), whose own record of this id read:
+  | - [ ] main-live - prep copy of main's in-flight task (since 2026-11-21)
+- [ ] sb-live - sandbox experiment running (since 2026-11-10)
+
+## Queued
+- [ ] retry-policy - decide the retry policy (since 2026-11-01)
+  Main notes on retry.
+  Merge note 2026-12-02 from monbot (queued), whose own record of this id read:
+  | - [ ] retry-policy - monbot view of the retry policy (since 2026-11-05)
+  |   Captain told monbot directly: pick B, exponential backoff.
+- [ ] dash-fix - fix the dashboard chart (since 2026-11-01)
+- [ ] same-task - identical in main and monbot (since 2026-11-01)
+  Same body.
+- [ ] mb-alerts - tune monbot alerts (since 2026-11-05) (hold: which pager) (hold-kind: captain)
+- [ ] mb-cleanup - clean old monitors (since 2026-11-05)
+- [ ] dash-fixes - Fix the dashboard chart (since 2026-11-10)
+- [ ] sb-next - next sandbox idea (since 2026-11-10) blocked-by: sb-live
+- [ ] prep-a - prepare release notes (since 2026-11-12)
+
+## Done
+- [x] mb-old - shipped monitor v1 (done 2026-10-01)
+--- owners ---
+same-task	monbot
+mb-alerts	monbot
+mb-cleanup	monbot
+mb-old	monbot
+sb-live	sandbox
+dash-fixes	sandbox
+sb-next	sandbox
+prep-a	prep
+--- duplicate ids in shared list: []
+--- prep-mate own list (conflict kept for a human) ---
+## In flight
+
+## Queued
+
+## Done
+--- main archive ---
+(none)
+
+$ [monbot-mate] fm-tasks-axi.sh list
+count: 4
+tasks[4]{id,state,kind,repo,title}:
+  same-task,queued,task,"-",identical in main and monbot
+  mb-alerts,queued,task,"-",tune monbot alerts
+  mb-cleanup,queued,task,"-",clean old monitors
+  mb-old,done,task,"-",shipped monitor v1
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+
+$ [monbot-mate] fm-tasks-axi.sh show retry-policy --full
+error: "Task \"retry-policy\" not found in this backlog"
+code: NOT_FOUND
+help[1]: Run `tasks-axi list` to see existing tasks
+  -> exit=1
+
+$ [main] fm-tasks-axi.sh show retry-policy --full
+task:
+  id: retry-policy
+  title: decide the retry policy
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-11-01
+  closed: "-"
+  deps: none
+  links: none
+  body: "Main notes on retry.\nMerge note 2026-12-02 from monbot (queued), whose own record of this id read:\n| - [ ] retry-policy - monbot view of the retry policy (since 2026-11-05)\n|   Captain told monbot directly: pick B, exponential backoff."
+
+$ [main] fm-tasks-axi.sh show mb-alerts
+  id: mb-alerts
+  held: yes
+  hold_reason: which pager
+
+$ [sandbox-mate] fm-tasks-axi.sh list   (after merge; its conflicting dash-fix stays in its own list until settled)
+count: 3
+tasks[3]{id,state,kind,repo,title}:
+  sb-live,in_flight,task,"-",sandbox experiment running
+  dash-fixes,queued,task,"-",Fix the dashboard chart
+  sb-next,queued,task,"-",next sandbox idea
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+--- sandbox-mate own list ---
+## In flight
+
+## Queued
+- [ ] dash-fix - sandbox take on the dashboard chart (since 2026-11-10) (hold: pick chart lib) (hold-kind: captain)
+
+## Done
+
+$ [main] fm-backlog-merge.sh --apply   (rerun)
+fm-backlog-merge: apply
+main list: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.FHgFl4/main/data/backlog.md (11 tasks)
+CONFLICT sandbox  dash-fix  sandbox [queued, hold: pick chart lib] differs in state from the record [queued] owned by main; both are left untouched for a human to settle
+summary: 0 task(s) to merge, 1 conflict(s) left for a human, 0 error(s)
+nothing to merge
+  -> exit=0
+shared store unchanged by rerun: yes
+
+$ [sandbox-mate] fm-backlog-merge.sh --dry-run   (adversarial: not from primary)
+error: run the merge from the primary home, not from a secondmate home
+  -> exit=1

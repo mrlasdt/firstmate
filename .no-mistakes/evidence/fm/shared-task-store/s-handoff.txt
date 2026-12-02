@@ -1,0 +1,49 @@
+
+=================== S5 handoff to a mate keeps and names a link owned by a third mate ===================
+# (tmux stubbed only so the post-handoff wake ping goes nowhere; the owner change is real)
+handed off 1 item(s) to beta: m
+  into /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.LrEXHp/main/data/backlog.md
+  kept link: q (owner bv1) blocked-by m
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the requested message WILL still be sent.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+fm-send: doorbell not typed because the agent in firstmate:fm-beta has exited; the steer is durably recorded at /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.LrEXHp/main/state/beta.inbox/001.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+  -> exit=0
+owners.tsv:
+q	bv1
+m	beta
+$ [bv1-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh show q
+task:
+  id: q
+  title: bv1 task q
+  state: queued
+  blocked: yes
+  blocked_by: m
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-02
+  closed: "-"
+  deps: "blocked-by:m"
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi unblock q --by <other>` to clear a blocker
+  - Run `tasks-axi start q` to move it to in flight
+  -> exit=0
+$ [beta-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-tasks-axi.sh list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  m,queued,ship,alpha,Main blocker m
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+  -> exit=0

@@ -1,0 +1,40 @@
+
+=================== S6 adversarial: inbox status in a mate with an unreadable parent record ===================
+$ [broken-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.66KirS/broken-mate
+time     2026-12-02T14:33:02Z
+inbox    0 note(s) waiting for firstmate
+
+(backlog unreadable: secondmate parent record at /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.66KirS/broken-mate/.fm-secondmate-parent is unreadable; refusing to guess which backlog this home shares)
+
+(no workers on deck)
+
+Note: the last event line is history, not current state.
+  -> exit=0
+# compare: healthy local mate inbox status backlog section
+$ [ok-mate] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.66KirS/ok-mate
+time     2026-12-02T14:33:02Z
+inbox    0 note(s) waiting for firstmate
+
+--- in flight ---
+
+(no workers on deck)
+
+Note: the last event line is history, not current state.
+  -> exit=0
+# compare: a primary home with no backlog file
+$ [nobacklog] /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8VJ9CF4DYXABGJ2N8ZMKQBZ/bin/fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.66KirS/nobacklog
+time     2026-12-02T14:33:03Z
+inbox    0 note(s) waiting for firstmate
+
+(no backlog at /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.66KirS/nobacklog/data/backlog.md)
+
+(no workers on deck)
+
+Note: the last event line is history, not current state.
+  -> exit=0
