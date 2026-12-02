@@ -1,0 +1,144 @@
+
+===== S1 registry: fm-project-mode.sh --local-ci <project> =====
+demo     -> on (exit 0)
+dpr      -> on (exit 0)
+plain    -> off (exit 0)
+lonly    -> off (exit 0)
+          stderr: refused: +local-ci is registered for lonly but local-only opens no pull request, so there are no forge checks for local CI to stand in for; this reports local CI off
+gerr     -> off (exit 0)
+          stderr: refused: +local-ci is registered for gerr but is inactive for forge=gerrit, so this reports local CI off: it waives GitHub checks on a project with no forge binding only
+unknown  -> off (exit 0)
+          stderr: warn: project "unknown" not in registry; defaulting to no-mistakes off
+default posture for demo: no-mistakes on
+
+===== S2 brief: fm-brief.sh t-nm demo --mode no-mistakes --local-ci on =====
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.P7tnKA/data/t-nm/brief.md (ship, mode=no-mistakes local-ci=on; replace {TASK} and {FIRSTMATE_SPEC})
+2:Delivery contract: mode=no-mistakes local-ci=on
+9:Local CI is the CI on this project, because GitHub checks never run here: pass `--skip ci` on every `no-mistakes axi run` that starts a run, and skip no other step.
+40:Then append `done [at=<epoch>]: PR {url} local CI green` and stop. You are finished; do not wait on GitHub checks.
+
+===== S2b brief: direct-PR --local-ci on =====
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.P7tnKA/data/t-dpr/brief.md (ship, mode=direct-PR local-ci=on; replace {TASK} and {FIRSTMATE_SPEC})
+2:Delivery contract: mode=direct-PR local-ci=on
+6:Local CI is the CI on this project, because GitHub checks never run here: before you push, run the repository's own CI commands (its test, lint, and format checks) locally on your HEAD, fix every failure, and summarize the commands and their results in the PR body as the evidence.
+10:Once the PR is open and local CI is green, report done; do not wait on GitHub checks.
+11:Then append `done [at=<epoch>]: PR {url} local CI green` to the status file and stop.
+
+===== S2c brief: no-mistakes --pr manual --local-ci on =====
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.P7tnKA/data/t-man/brief.md (ship, mode=no-mistakes local-ci=on pr=manual; replace {TASK} and {FIRSTMATE_SPEC})
+2:Delivery contract: mode=no-mistakes local-ci=on pr=manual
+5:Pass `--skip pr,ci` on every `no-mistakes axi run` for this task, and skip nothing else: `review`, `test`, `document`, `lint`, and `push` still run, and `ci` has no pipeline-opened PR to watch.
+38:When the run's outcome is passed, passed-with-skips, or passed-with-override, write the PR title and body yourself and publish them with `gh-axi`:
+45:Then append `done [at=<epoch>]: PR {url} local CI green` and stop. You are finished.
+
+===== S2d brief: an ordinary no-mistakes brief (no --local-ci) =====
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.P7tnKA/data/t-plain/brief.md (ship, mode=no-mistakes; replace {TASK} and {FIRSTMATE_SPEC})
+2:Delivery contract: mode=no-mistakes
+39:Then append `done [at=<epoch>]: PR {url} checks green` and stop. You are finished.
+
+===== S2e adversarial: --local-ci on for local-only / forge=gerrit / bogus value =====
+error: fm-brief.sh --local-ci: local-ci=on ships mode=no-mistakes or mode=direct-PR only - mode=local-only opens no pull request
+exit=1
+error: fm-brief.sh --local-ci: local-ci=on ships on a GitHub-style forge with no forge binding only, not forge=gerrit
+exit=1
+error: fm-brief.sh --local-ci: unknown local-CI posture 'maybe' (expected on or off)
+exit=1
+
+===== S5 readiness: the gate accepts 'local CI green' as a ready report =====
+"PR https://github.com/o/r/pull/9 local CI green"    -> ready (url=https://github.com/o/r/pull/9)
+"PR https://github.com/o/r/pull/9 checks green"      -> ready (url=https://github.com/o/r/pull/9)
+"local CI green, no PR"                              -> not-ready (url=)
+
+===== S3 merge: +local-ci task, required check 'build' FAILED from billing =====
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+armed: state/task-x1.check.sh
+verified: https://github.com/example/repo/pull/90 is open and mergeable at head e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1, the head local CI verified; GitHub checks waived by local-ci
+verified: https://github.com/example/repo/pull/90 is merged (state=MERGED, merged=true, isInMergeQueue=false)
+exit=0
+--- forge calls: 1 merge call(s): pr merge 90 --repo example/repo --match-head-commit e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1 --squash
+--- second accepted merge call:
+verified: https://github.com/example/repo/pull/90 is merged (state=MERGED, merged=true, isInMergeQueue=false)
+exit=0
+--- merge_checks_waived lines in task record: 1
+
+===== S3b merge: +local-ci task, zero GitHub checks ever reported =====
+verified: https://github.com/example/repo/pull/90 is open and mergeable at head e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1, the head local CI verified; GitHub checks waived by local-ci
+verified: https://github.com/example/repo/pull/90 is merged (state=MERGED, merged=true, isInMergeQueue=false)
+exit=0
+
+===== S4 adversarial: same billing-failed PR WITHOUT +local-ci =====
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+armed: state/task-x1.check.sh
+error: refusing to merge https://github.com/example/repo/pull/90
+  - check 'build' is not green
+error: these checks are not green: build
+exit=1
+--- merge calls: 0; waiver lines: 0
+
+===== S4b adversarial: +local-ci, PR head moved off the local-CI-verified pr_head =====
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+armed: state/task-x1.check.sh
+error: refusing to merge https://github.com/example/repo/pull/90
+  - the live head is "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", not the recorded head e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3 that local CI verified
+exit=1
+--- merge calls: 0
+
+===== S4c adversarial: +local-ci, no recorded pr_head and no --expected-head =====
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+armed: state/task-x1.check.sh
+error: refusing to merge https://github.com/example/repo/pull/90
+  - no recorded pr_head or --expected-head binds the head local CI verified
+exit=1
+--- merge calls: 0
+
+===== S4d adversarial: +local-ci, draft PR =====
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+armed: state/task-x1.check.sh
+error: refusing to merge https://github.com/example/repo/pull/90
+  - the pull request is a draft
+exit=1
+--- merge calls: 0
+
+===== S4e adversarial: +local-ci, PR BEHIND base with --update-branch =====
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+armed: state/task-x1.check.sh
+verified: https://github.com/example/repo/pull/90 is open and mergeable at head e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1, the head local CI verified; GitHub checks waived by local-ci
+error: https://github.com/example/repo/pull/90 is behind its base; a +local-ci merge cannot update its source branch, because the updated head would not be the one local CI verified (update the branch and rerun local CI)
+exit=1
+--- update/merge calls: 0

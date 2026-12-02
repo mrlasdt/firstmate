@@ -1,0 +1,12 @@
+== registry billing=+local-ci, brief scaffolded WITHOUT --local-ci ==
+scaffolded: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.2Pnuk5/data/lc-a/brief.md (ship, mode=no-mistakes; replace {TASK} and {FIRSTMATE_SPEC})
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.2Pnuk5
+error: local-CI mismatch for lc-a: billing is registered local-ci=on but /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.2Pnuk5/data/lc-a/brief.md records local-ci=off; keep the filled ## Captain's intent and ## Firstmate spec bodies, remove /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.2Pnuk5/data/lc-a/brief.md, re-scaffold it with fm-brief.sh lc-a billing --mode no-mistakes --local-ci on, then re-fill those two subsections, so the worker waits on GitHub checks exactly when the project runs them
+exit=1
+task record published? no
+== registry normal (no token), brief scaffolded WITH --local-ci on ==
+scaffolded: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.2Pnuk5/data/lc-b/brief.md (ship, mode=direct-PR local-ci=on; replace {TASK} and {FIRSTMATE_SPEC})
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.2Pnuk5
+error: local-CI mismatch for lc-b: normal is registered local-ci=off but /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.2Pnuk5/data/lc-b/brief.md records local-ci=on; keep the filled ## Captain's intent and ## Firstmate spec bodies, remove /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.2Pnuk5/data/lc-b/brief.md, re-scaffold it with fm-brief.sh lc-b normal --mode direct-PR, then re-fill those two subsections, so the worker waits on GitHub checks exactly when the project runs them
+exit=1
+task record published? no

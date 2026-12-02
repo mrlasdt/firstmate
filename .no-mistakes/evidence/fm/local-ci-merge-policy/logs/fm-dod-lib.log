@@ -1,0 +1,12 @@
+ok - scout done: is not gated
+ok - unpushed ship done: is refused
+ok - no-mistakes pre-validation done: is not gated
+ok - named head on a remote-tracking ref is accepted
+ok - named head only on the no-mistakes gate mirror is refused, even after a refresh; on origin it is accepted
+ok - head origin holds through the gate clone is accepted after a refresh, and later reads see it
+ok - a project clone with its own git directory is refreshed too, and its origin's head is accepted
+ok - past the refresh deadline nothing is fetched and the refusal says it used the last-known refs
+ok - a failed refresh still refuses and says the verdict used the last-known refs
+ok - a remote that hangs and sorts before origin cannot take origin's refresh; origin's head is accepted and the hanging remote is named
+not ok - the hanging remote was not named as not refreshed: 'fork, origin (project clone)'
+exit=1
