@@ -3174,6 +3174,7 @@ The Lavish version floors and feature probe are owned by `bin/fm-bootstrap.sh`.
 
 - A second armer is refused with the current owner named, and the source list derives `listening`, `round-open`, or `dead` from the claim and handled captures without a second ownership record.
 - Task cleanup (`bin/fm-teardown.sh`) runs `bin/fm-procevent.sh release-task <task-id>` after the task's record is gone, which retires a board whose captured round already ended and hands any other board the task still owns back to this home, so a board still listening keeps listening for firstmate.
+- A handed-back board keeps any decision binding it had (`bin/fm-captain-hold.sh bind`), so keyed answers on it still record the decision.
 - `release-task` refuses while the task still has a record, and prints nothing when the task owns no board.
 - If the hosting worker cannot be recovered, relaunch a worker to re-host first; guarded firstmate adoption is an explicit last resort only after the old claim is proved dead.
 - The cross-home gap between worker rounds remains an accepted residual until lavish-axi's exclusive listener lands.

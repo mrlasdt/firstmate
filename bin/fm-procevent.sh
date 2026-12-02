@@ -2190,7 +2190,7 @@ cmd_handled() {
 }
 
 cmd_release_task() {
-  local task=${1-} registration id adapter pending result result_adapter terminal failed=0
+  local task=${1-} registration id adapter pending result result_adapter terminal binding failed=0
   [ "$#" -eq 1 ] || usage
   fm_pr_task_id_valid "$task" || die "task id is not valid: $task"
   owner_task_live "$task" && die "task $task still has a record; release its boards only after cleanup removes it"
@@ -2254,7 +2254,15 @@ EOF
     # No open round: a listener may still be waiting under the task's
     # registration generation, so stop it and arm the same listener as this
     # home's own board. The browser session keeps any feedback given meanwhile.
+    if ! binding=$("$SCRIPT_DIR/fm-captain-hold.sh" binding "$id" 2>&1) && [ -n "$binding" ]; then
+      printf 'cannot read the decision binding of %s, so it stays with task %s: %s\n' "$id" "$task" "$binding" >&2
+      failed=1
+      continue
+    fi
+    [ "$binding" != '(any)' ] || binding=--any-origin
     if "$SCRIPT_DIR/fm-procevent.sh" retire "$id" >/dev/null \
+      && { [ -z "$binding" ] || "$SCRIPT_DIR/fm-captain-hold.sh" bind "$id" "$binding" >/dev/null \
+        || { printf 'cannot restore the decision binding of %s\n' "$id" >&2; failed=1; }; } \
       && "$SCRIPT_DIR/fm-procevent.sh" register "$adapter" "$id" -- "${ARGV[@]}" >/dev/null; then
       "$SCRIPT_DIR/fm-procevent.sh" ensure-listening "$id" >/dev/null 2>&1 \
         || printf 'note: %s is handed back but not yet listening; the next reconcile restarts it\n' "$id" >&2

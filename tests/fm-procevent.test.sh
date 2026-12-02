@@ -1345,10 +1345,16 @@ assert_contains "$(cat "$TMP_ROOT/listen-release.err")" "still has a record" \
   "release-task did not refuse a task that still has a record"
 assert_contains "$(pe "$HLISTEN" list)" "task:worker-8/listening" \
   "a refused release-task still changed the live task's board"
+FM_HOME="$HLISTEN" "$ROOT/bin/fm-captain-hold.sh" bind "$listen_id" >/dev/null \
+  || fail "fixture invalid: could not bind the worker-owned board to the decision intake"
 rm -f "$HLISTEN/state/worker-8.meta"
 out=$(PATH="$LISTEN_BIN:$PATH" pe "$HLISTEN" release-task worker-8) \
   || fail "releasing the listening board of a cleaned-up task failed"
 assert_contains "$out" "handed-back: $listen_id" "release-task did not hand the listening board back"
+listen_binding=$(FM_HOME="$HLISTEN" "$ROOT/bin/fm-captain-hold.sh" binding "$listen_id") \
+  || fail "handing the listening board back dropped its decision binding"
+[ "$listen_binding" = '(any)' ] \
+  || fail "handing the listening board back changed its decision binding: $listen_binding"
 listen_owner=
 for _ in $(seq 1 100); do
   listen_owner=$(pe "$HLISTEN" list | awk -v id="$listen_id" '$1 == id { print $3 }')
@@ -1362,7 +1368,7 @@ wait_wake "$HLISTEN" "procevent lavish $listen_id 1" \
   || fail "a later answer on the handed-back board woke nobody: $(wake_payloads "$HLISTEN")"
 [ ! -e "$HLISTEN/state/worker-8.inbox/001.msg" ] \
   || fail "a later answer on the handed-back board went to the cleaned-up task's inbox"
-pass "a board still listening at cleanup keeps listening for firstmate"
+pass "a board still listening at cleanup keeps listening, and its decision binding, for firstmate"
 
 # --- end-user-aligned regression: acknowledging a delivered note stops the ring
 # The move into handled/ is the worker's own acknowledgement (the inbox
