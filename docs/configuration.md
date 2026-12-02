@@ -504,6 +504,7 @@ When a spawn is interrupted after launch delivery began, its exit path re-reads 
 
 Automatic transitions run from the configured data directory's parent, letting that home's effective tasks-axi configuration address its selected adapter while keeping relative scout-report links rooted there.
 A markdown backlog is additionally addressed by an explicit `--file` at `<data>/backlog.md`, so the change lands in the home that owns the task regardless of the caller's working directory.
+For a local-route secondmate that data directory is its primary's, so its transitions land in the shared list (see "Shared task store").
 
 Any other configured adapter is addressed by that root alone, because `--file` would override the adapter's own workspace path.
 
