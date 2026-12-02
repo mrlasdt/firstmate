@@ -388,7 +388,8 @@ state_line_note() { # <state-line>
 # Enforce the header's same-record pull-request contract. A scout never delivers
 # a PR, so it never carries one, exactly as pr_for_task rules for the
 # ledger-first path. Otherwise a status-log state carries a PR only in a mode's
-# ready-signal shape (`PR <url>`, `PR <url> checks green`, or Gerrit's
+# ready-signal shape (`PR <url>`, `PR <url> checks green`, `PR <url> local CI
+# green`, or Gerrit's
 # `PR <url> published for review`) naming a review URL bin/fm-pr-lib.sh parses,
 # so a PR a worker merely mentioned in prose is never the delivery.
 terminal_outcome_pr() { # <state-line> <kind>
@@ -429,7 +430,8 @@ terminal_outcome_corroborated() { # <state> <last-status-line> <state-line>
 
 # The task's delivered PR. Recorded meta pr= is authoritative; without one,
 # the fallback scrape accepts only a terminal line in a mode's ready-signal
-# shape (`done: PR <url>` or `done: PR <url> checks green`, optionally carrying
+# shape (`done: PR <url>`, `done: PR <url> checks green`, or a +local-ci task's
+# `done: PR <url> local CI green`, optionally carrying
 # an emission-time tag this scrape steps over without reading), so a PR a
 # worker merely mentioned in prose is never claimed as the delivery.
 # With the home's config/pr-register-scan opt-in present, the terminal line
@@ -446,7 +448,7 @@ pr_for_task() { # <meta> <terminal-line> <status-file>
   if [ ! -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/pr-register-scan" ]; then
     if [ -z "$value" ] && [ -n "$terminal" ]; then
       value=$(printf '%s\n' "$terminal" \
-        | sed -nE 's|^done( \[at=[^]]*\])?: PR (https?://[^[:space:])"]+/pull/[0-9]+)( checks green)?$|\2|p' \
+        | sed -nE 's#^done( \[at=[^]]*\])?: PR (https?://[^[:space:])"]+/pull/[0-9]+)( checks green| local CI green)?$#\2#p' \
         | head -1 || true)
     fi
     clean_field "$value"

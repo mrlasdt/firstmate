@@ -40,6 +40,11 @@ cat > "$DATA/projects.md" <<'EOF'
 - hand-forgejo [no-mistakes forge=forgejo pr=manual] - a bound forge (added 2026-01-01)
 - hand-empty [no-mistakes pr=] - an empty value (added 2026-01-01)
 - hand-auto [no-mistakes pr=auto] - auto is the absence of the token, not a value (added 2026-01-01)
+- ci-local [direct-PR +yolo +local-ci] - local CI stands in for forge checks (added 2026-01-01)
+- ci-local-first [+local-ci no-mistakes branch=] - local-ci token first, order must not matter (added 2026-01-01)
+- ci-local-prod [no-mistakes-prod-only +local-ci pr=manual] - conditional policy keeps the setting (added 2026-01-01)
+- ci-local-only [local-only +local-ci] - local-only opens no PR, so no checks to stand in for (added 2026-01-01)
+- ci-local-gerrit [no-mistakes forge=gerrit +local-ci] - a Gerrit change has no GitHub checks (added 2026-01-01)
 EOF
 
 run_mode() {
@@ -160,5 +165,35 @@ assert_contains "$err" "pr=manual" "the unknown pr value refusal did not name th
 err=$(FM_DATA_OVERRIDE="$DATA" "$PROJECT_MODE" --pr hand-direct 2>&1 >/dev/null)
 assert_contains "$err" "only a no-mistakes ship takes it" "the direct-PR refusal did not say why"
 pass "fm-project-mode: pr=manual refuses another mode, a bound forge, an empty value, and an unknown value, but leaves --forge answerable"
+
+run_local_ci() {
+  FM_DATA_OVERRIDE="$DATA" "$PROJECT_MODE" --local-ci "$1" 2>/dev/null
+}
+
+[ "$(run_local_ci legacy)" = "off" ] || fail "an entry with no +local-ci token must report off: $(run_local_ci legacy)"
+[ "$(run_local_ci flagged)" = "off" ] || fail "+yolo alone must not turn local CI on: $(run_local_ci flagged)"
+[ "$(run_local_ci missing-project)" = "off" ] || fail "a missing project must default --local-ci to off: $(run_local_ci missing-project)"
+[ "$(FM_DATA_OVERRIDE="$TMP_ROOT/no-such-dir" "$PROJECT_MODE" --local-ci legacy 2>/dev/null)" = "off" ] \
+  || fail "an absent registry file must default --local-ci to off"
+pass "fm-project-mode: an entry with no +local-ci token, a missing project, or an absent registry reports local CI off"
+
+[ "$(run_local_ci ci-local)" = "on" ] || fail "+local-ci did not resolve: $(run_local_ci ci-local)"
+[ "$(run_mode ci-local)" = "direct-PR on" ] || fail "+local-ci changed the two-word output: $(run_mode ci-local)"
+err=$(FM_DATA_OVERRIDE="$DATA" "$PROJECT_MODE" --local-ci ci-local 2>&1 >/dev/null)
+[ -z "$err" ] || fail "a registered +local-ci warned: $err"
+[ "$(run_local_ci ci-local-first)" = "on" ] || fail "+local-ci placed first did not resolve: $(run_local_ci ci-local-first)"
+[ "$(run_mode ci-local-first)" = "no-mistakes off" ] || fail "+local-ci placed first displaced the mode: $(run_mode ci-local-first)"
+[ "$(FM_DATA_OVERRIDE="$DATA" "$PROJECT_MODE" --branch-prefix ci-local-first 2>/dev/null)" = "" ] \
+  || fail "+local-ci placed first displaced the empty branch= override"
+[ "$(run_local_ci ci-local-prod)" = "on" ] || fail "+local-ci on the conditional policy did not resolve: $(run_local_ci ci-local-prod)"
+[ "$(run_pr ci-local-prod)" = "manual" ] || fail "+local-ci displaced pr=manual: $(run_pr ci-local-prod)"
+pass "fm-project-mode: +local-ci binds in any token order and leaves mode, yolo, pr, and branch alone"
+
+for name in ci-local-only ci-local-gerrit; do
+  [ "$(run_local_ci "$name")" = "off" ] || fail "$name must report local CI off: $(run_local_ci "$name")"
+  err=$(FM_DATA_OVERRIDE="$DATA" "$PROJECT_MODE" --local-ci "$name" 2>&1 >/dev/null)
+  assert_contains "$err" "+local-ci" "$name did not warn that its +local-ci is inactive"
+done
+pass "fm-project-mode: +local-ci on local-only or a bound forge reports off with a warning"
 
 echo "# fm-project-mode.test.sh: all assertions passed"

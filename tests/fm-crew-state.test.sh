@@ -1328,6 +1328,52 @@ test_ci_no_checks_status_log_override_stays_working() {
   pass "status-log override refuses a PR with no CI checks"
 }
 
+# A +local-ci task (local_ci=on in its record) treats the pipeline's local
+# test, lint, and format steps as the CI, so its "local CI green" ready report
+# reads done while GitHub checks never report or fail for billing. Without the
+# posture the same report stays working, and a fix round still holds it.
+test_local_ci_ready_report_reads_done_without_github_checks() {
+  reset_fakes
+  local d out logs id n=0
+  for logs in "no CI checks reported - still monitoring until merged or closed" \
+    "CI checks failed: build (billing)"; do
+    n=$((n + 1)); id=feat-lci$n
+    d=$(new_case "local-ci-ready-$n")
+    make_repo_on_branch "$d/wt" "fm/$id"
+    make_fakebin "$d" >/dev/null
+    fm_write_meta "$d/state/$id.meta" "window=fm:fm-$id" "worktree=$d/wt" "kind=ship" "local_ci=on"
+    printf 'done: PR https://github.com/o/r/pull/2 local CI green\n' > "$d/state/$id.status"
+    FM_FAKE_AXI_STATUS="$(run_ci_monitoring "fm/$id")"
+    FM_FAKE_CI_LOGS="$logs"
+    out=$(run_crew_state "$d" "$id")
+    assert_contains "$out" "state: done" "a local-CI ready report must read done over: $logs"
+    assert_contains "$out" "local CI green" "the done detail keeps the local-CI report"
+
+    id=feat-lcioff$n
+    d=$(new_case "local-ci-off-$n")
+    make_repo_on_branch "$d/wt" "fm/$id"
+    make_fakebin "$d" >/dev/null
+    fm_write_meta "$d/state/$id.meta" "window=fm:fm-$id" "worktree=$d/wt" "kind=ship"
+    printf 'done: PR https://github.com/o/r/pull/2 local CI green\n' > "$d/state/$id.status"
+    FM_FAKE_AXI_STATUS="$(run_ci_monitoring "fm/$id")"
+    FM_FAKE_CI_LOGS="$logs"
+    out=$(run_crew_state "$d" "$id")
+    assert_contains "$out" "state: working" "without local_ci=on the report must wait on GitHub checks: $logs"
+  done
+
+  id=feat-lcifix
+  d=$(new_case local-ci-fixing)
+  make_repo_on_branch "$d/wt" "fm/$id"
+  make_fakebin "$d" >/dev/null
+  fm_write_meta "$d/state/$id.meta" "window=fm:fm-$id" "worktree=$d/wt" "kind=ship" "local_ci=on"
+  printf 'done: PR https://github.com/o/r/pull/2 local CI green\n' > "$d/state/$id.status"
+  FM_FAKE_AXI_STATUS="$(run_ci_fixing "fm/$id")"
+  FM_FAKE_CI_LOGS="CI checks failed: build"
+  out=$(run_crew_state "$d" "$id")
+  assert_contains "$out" "state: working" "a local-CI task in a fix round must stay working"
+  pass "a local-CI ready report reads done without GitHub checks, and only with local_ci=on outside a fix round"
+}
+
 # The monitor logs a checks state only when it changes, and a base-branch
 # advance re-arms only its idle timeout, so a green PR on a busy base ends its
 # ci log with re-arm lines (the 2026-09-22 PR #5317 shape: green, then main
@@ -6780,6 +6826,7 @@ test_ci_monitoring_checks_green_surfaces_done
 test_top_level_ci_checks_green_surfaces_done
 test_ci_monitoring_no_checks_stays_working
 test_ci_no_checks_status_log_override_stays_working
+test_local_ci_ready_report_reads_done_without_github_checks
 test_ci_monitoring_green_then_rearm_stays_green
 test_ci_monitoring_green_before_log_tail_stays_green
 test_ci_monitoring_no_ci_declared_stays_working

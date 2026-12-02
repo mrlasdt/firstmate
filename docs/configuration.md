@@ -2499,6 +2499,17 @@ Firstmate passes it to `bin/fm-brief.sh --pr manual` at intake the same way it p
 The generated brief then has the worker pass `--skip pr,ci` on every `no-mistakes axi run`, write the PR title and body itself, open or update the PR with `gh-axi`, and wait for the PR's checks; `bin/fm-dod-lib.sh` owns that text.
 The token is the thin registry form of no-mistakes' own keep-text option, [kunchenguid/no-mistakes#1648](https://github.com/kunchenguid/no-mistakes/issues/1648), and is meant to map onto it once that exists.
 
+## Local CI (data/projects.md +local-ci token)
+
+A project with no `+local-ci` token keeps today's behavior: the worker waits for the PR's GitHub checks and the merge tool requires them green.
+A project whose GitHub checks cannot run, such as one on an account whose GitHub Actions billing is blocked, is registered with `+local-ci`, for example `[direct-PR +yolo +local-ci]`, and local CI is then the CI for every task on it.
+The token is off by default, orthogonal to the mode, yolo, branch prefix, and PR-text tokens, and read back by `bin/fm-project-mode.sh --local-ci <name>`, whose header owns the grammar.
+It applies to a `no-mistakes` or `direct-PR` project with no `forge=` binding; on `local-only`, which opens no PR, or beside a forge binding, the query reports off with a warning.
+Firstmate passes it to `bin/fm-brief.sh --local-ci on` at intake the same way it passes `--pr`, `bin/fm-spawn.sh` refuses a brief whose `local-ci=` disagrees with the registry, `bin/fm-promote.sh` reads it from the registry, and both record `local_ci=on` in the task metadata.
+The generated brief has the worker treat the pipeline's local run, or the repository's CI commands run locally on the PR head, as the CI, never wait on GitHub checks, and report `done: PR <url> local CI green` once the PR is open; `bin/fm-dod-lib.sh` owns that text and its readiness acceptance.
+`bin/fm-pr-merge.sh` then merges that GitHub pull request without its checks reported and despite failed ones, records `merge_checks_waived=local-ci` in the task metadata, and keeps every other guard: it still refuses a draft, a conflicted or unmergeable PR, a PR behind its base, and a head other than the one recorded when the worker reported ready.
+Merge authority is unchanged, so `+yolo` still decides whether firstmate or the captain approves the merge.
+
 ## GitHub Enterprise hosts (config/github-hosts)
 
 `config/github-hosts` is an optional local, gitignored file naming the GitHub Enterprise hosts whose pull request URLs this home accepts, one lowercase hostname per line, such as `leadsonline.ghe.com`.

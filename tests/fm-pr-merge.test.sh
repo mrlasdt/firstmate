@@ -4120,6 +4120,122 @@ test_github_red_checks_refuse_and_allow_red_waives_named() {
   pass "fm-pr-merge refuses red GitHub checks and waives only a named --allow-red check"
 }
 
+# A +local-ci task (local_ci=on) whose ready report was registered at <head>:
+# the record fm-pr-check.sh leaves, pr= and the pr_head= local CI verified.
+# Args: name head [recorded-head]; echoes the case directory.
+make_local_ci_case() {
+  local name=$1 head=$2 recorded=${3-$2} case_dir
+  case_dir=$(make_case "$name")
+  add_gh_mocks "$case_dir" "$head"
+  printf '%s\n' 'local_ci=on' 'pr=https://github.com/example/repo/pull/90' \
+    >> "$case_dir/state/task-x1.meta"
+  [ -z "$recorded" ] || printf 'pr_head=%s\n' "$recorded" >> "$case_dir/state/task-x1.meta"
+  printf '%s\n' "$case_dir"
+}
+
+run_local_ci_merge() {
+  local case_dir=$1 rc
+  shift
+  set +e
+  run_pr_merge "$case_dir" task-x1 https://github.com/example/repo/pull/90 "$@" \
+    > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  return "$rc"
+}
+
+# A +local-ci project's local CI is its CI, so GitHub checks that never report
+# or fail for billing do not hold the merge, which records the waiver; the same
+# pull request without local_ci=on is still refused.
+test_github_local_ci_merges_without_github_checks() {
+  local case_dir head label
+  head=e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1
+  for label in zero-checks billing-failed; do
+    case_dir=$(make_local_ci_case "local-ci-$label" "$head")
+    write_github_required "$case_dir" classic:build
+    case "$label" in
+      zero-checks) write_github_rollup_json "$case_dir" "$head" ;;
+      *) write_github_red_json "$case_dir" "$head" build ;;
+    esac
+    run_local_ci_merge "$case_dir" \
+      || fail "local-ci-$label: the merge should succeed: $(cat "$case_dir/stderr")"
+    assert_logged_gh_merge "$case_dir" 90 example/repo --squash
+    assert_grep 'GitHub checks waived by local-ci' "$case_dir/stderr" \
+      "local-ci-$label: the verified line did not name the waiver"
+    assert_grep 'merge_checks_waived=local-ci' "$case_dir/state/task-x1.meta" \
+      "local-ci-$label: the merge record did not record the waiver"
+
+    case_dir=$(make_local_ci_case "no-local-ci-$label" "$head")
+    grep -vx 'local_ci=on' "$case_dir/state/task-x1.meta" > "$case_dir/meta.tmp"
+    mv "$case_dir/meta.tmp" "$case_dir/state/task-x1.meta"
+    write_github_required "$case_dir" classic:build
+    case "$label" in
+      zero-checks) write_github_rollup_json "$case_dir" "$head" ;;
+      *) write_github_red_json "$case_dir" "$head" build ;;
+    esac
+    run_local_ci_merge "$case_dir" && fail "no-local-ci-$label: the merge should refuse"
+    case "$label" in
+      zero-checks) assert_grep "required check 'build' has not reported" "$case_dir/stderr" \
+        "no-local-ci-$label: the unreported required check was not named" ;;
+      *) assert_grep "check 'build' is not green" "$case_dir/stderr" \
+        "no-local-ci-$label: the red check was not named" ;;
+    esac
+    assert_no_grep 'pr merge' "$case_dir/gh.log" "no-local-ci-$label: gh pr merge ran"
+    assert_no_grep 'merge_checks_waived' "$case_dir/state/task-x1.meta" \
+      "no-local-ci-$label: a waiver was recorded without local CI"
+  done
+  pass "fm-pr-merge merges a +local-ci pull request without GitHub checks and records the waiver"
+}
+
+# The waiver covers GitHub checks only: a draft, a conflicted pull request, a
+# head local CI did not verify, an unbound head, and a branch update still refuse.
+test_github_local_ci_keeps_every_other_guard() {
+  local case_dir head other label
+  head=e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2
+  other=e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3
+  for label in draft dirty; do
+    case_dir=$(make_local_ci_case "local-ci-$label" "$head")
+    case "$label" in
+      draft) jq -c '.isDraft = true' "$case_dir/github-view.json" > "$case_dir/github-view.tmp" ;;
+      *) jq -c '.mergeable = "CONFLICTING" | .mergeStateStatus = "DIRTY"' \
+        "$case_dir/github-view.json" > "$case_dir/github-view.tmp" ;;
+    esac
+    mv "$case_dir/github-view.tmp" "$case_dir/github-view.json"
+    run_local_ci_merge "$case_dir" && fail "local-ci-$label: the merge should refuse"
+    case "$label" in
+      draft) assert_grep 'the pull request is a draft' "$case_dir/stderr" "local-ci-draft: not named" ;;
+      *) assert_grep 'mergeStateStatus is DIRTY' "$case_dir/stderr" "local-ci-dirty: not named" ;;
+    esac
+    assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-$label: gh pr merge ran"
+  done
+
+  case_dir=$(make_local_ci_case local-ci-head-moved "$head" "$other")
+  run_local_ci_merge "$case_dir" && fail "local-ci-head-moved: the merge should refuse"
+  assert_grep "not the recorded head $other that local CI verified" "$case_dir/stderr" \
+    "local-ci-head-moved: the head mismatch was not named"
+  assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-head-moved: gh pr merge ran"
+
+  case_dir=$(make_local_ci_case local-ci-unbound "$head" '')
+  run_local_ci_merge "$case_dir" && fail "local-ci-unbound: the merge should refuse"
+  assert_grep 'no recorded pr_head or --expected-head binds the head local CI verified' \
+    "$case_dir/stderr" "local-ci-unbound: the missing binding was not named"
+  assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-unbound: gh pr merge ran"
+  case_dir=$(make_local_ci_case local-ci-expected-head "$head" '')
+  run_local_ci_merge "$case_dir" --expected-head "$head" \
+    || fail "local-ci-expected-head: an --expected-head binding should merge: $(cat "$case_dir/stderr")"
+  assert_logged_gh_merge "$case_dir" 90 example/repo --squash
+
+  case_dir=$(make_local_ci_case local-ci-behind "$head")
+  jq -c '.mergeStateStatus = "BEHIND"' "$case_dir/github-view.json" > "$case_dir/github-view.tmp"
+  mv "$case_dir/github-view.tmp" "$case_dir/github-view.json"
+  run_local_ci_merge "$case_dir" --update-branch && fail "local-ci-behind: the merge should refuse"
+  assert_grep 'a +local-ci merge cannot update its source branch' "$case_dir/stderr" \
+    "local-ci-behind: the update refusal was not named"
+  assert_no_grep 'update-branch' "$case_dir/gh.log" "local-ci-behind: the branch was updated"
+  assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-behind: gh pr merge ran"
+  pass "fm-pr-merge keeps every non-check guard and the verified-head binding for a +local-ci pull request"
+}
+
 # A draft cannot be merged, and neither can a pull request whose draft state the
 # forge did not report as a boolean; both refuse before any merge call.
 test_github_draft_or_unreadable_draft_state_refuses() {
@@ -5515,6 +5631,8 @@ test_github_updated_head_failure_refuses_without_waiting_for_pending
 test_github_behind_updates_and_rechecks_before_merge
 test_github_red_checks_refuse_and_allow_red_waives_named
 test_github_draft_or_unreadable_draft_state_refuses
+test_github_local_ci_merges_without_github_checks
+test_github_local_ci_keeps_every_other_guard
 test_superseded_failed_check_run_no_longer_refuses
 test_check_runs_never_supersede_status_contexts
 test_current_failed_check_run_still_refuses

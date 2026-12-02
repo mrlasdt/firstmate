@@ -801,6 +801,59 @@ STUB
   pass "fm-promote: a promoted no-mistakes worker receives the registered pr=manual contract "
 }
 
+# A +local-ci project's promoted ship takes the posture from the registry with
+# no flag to remember, receives the same local-CI contract an ordinary brief
+# carries, and records local_ci=on for the merge and readiness tools; a
+# local-only promotion takes none.
+test_promotion_carries_the_local_ci_posture() {
+  local home sendroot meta out payload id
+  home="$TMP_ROOT/local-ci-promote/home"
+  sendroot="$TMP_ROOT/local-ci-promote/sendroot"
+  mkdir -p "$home/state" "$home/data" "$home/projects/proj" "$sendroot/bin"
+  printf '%s\n' '- proj [no-mistakes +local-ci] - fixture (added 2026-01-01)' > "$home/data/projects.md"
+  cat > "$sendroot/bin/fm-send.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s' "$2" > "$FM_TEST_CAPTURE"
+STUB
+  chmod +x "$sendroot/bin/fm-send.sh"
+
+  id="local-ci-p1"
+  meta="$home/state/$id.meta"
+  printf 'window=fm-%s\nkind=scout\nworktree=/tmp/wt\nproject=%s\n' "$id" "$home/projects/proj" > "$meta"
+  FM_HOME="$home" "$BRIEF" "$id" proj --scout >/dev/null 2>&1 \
+    || fail "scout brief generation should succeed"
+  fill_brief_subsections "$home/data/$id/brief.md" "Fix what the investigation found." "Carry over only the fix."
+  out=$(FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" "$PROMOTE" "$id" --mode no-mistakes --yolo off 2>&1) \
+    || fail "promotion should take the registered local-ci posture with no flag to remember: $out"
+  assert_contains "$out" "local-ci=on" "the promotion summary does not name the local-ci posture"
+  grep -qx 'local_ci=on' "$meta" || fail "the promoted task record does not carry local_ci=on"
+  payload="$TMP_ROOT/local-ci-promote/payload"
+  ( cd "$sendroot" \
+    && FM_TEST_CAPTURE="$payload" \
+       eval "$(printf '%s\n' "$out" | sed -n 's/^next: //p' | grep 'fm-send\.sh')" ) \
+    || fail "promotion's delivery command did not run"
+  grep -qx "Delivery contract: mode=no-mistakes local-ci=on" "$payload" \
+    || fail "the promoted worker did not receive local-ci=on in its delivery contract"
+  rm "$home/data/$id/brief.md"
+  FM_HOME="$home" "$BRIEF" "$id" proj --mode no-mistakes --local-ci on >/dev/null 2>&1 \
+    || fail "ordinary local-ci ship brief generation should succeed"
+  awk '/^# Definition of done$/ { emit=1 } emit' "$home/data/$id/brief.md" > "$TMP_ROOT/local-ci-promote/brief-dod"
+  awk '/^# Definition of done$/ { emit=1 } emit' "$payload" > "$TMP_ROOT/local-ci-promote/delivered-dod"
+  cmp -s "$TMP_ROOT/local-ci-promote/brief-dod" "$TMP_ROOT/local-ci-promote/delivered-dod" \
+    || fail "promotion and ordinary brief generation delivered different local-ci contracts"
+
+  id="local-ci-p2"
+  meta="$home/state/$id.meta"
+  printf 'window=fm-%s\nkind=scout\nworktree=/tmp/wt\nproject=%s\nlocal_ci=on\n' "$id" "$home/projects/proj" > "$meta"
+  FM_HOME="$home" "$BRIEF" "$id" proj --scout >/dev/null 2>&1 \
+    || fail "scout brief generation should succeed"
+  fill_brief_subsections "$home/data/$id/brief.md" "Fix it." "Carry over only the fix."
+  FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" "$PROMOTE" "$id" --mode local-only --yolo off >/dev/null 2>&1 \
+    || fail "a +local-ci project should promote to local-only"
+  ! grep -q '^local_ci=' "$meta" || fail "a local-only promotion kept a local_ci record"
+  pass "fm-promote: a promoted ship receives and records the registered +local-ci posture; local-only takes none"
+}
+
 # Spawn and promotion refuse leftover Task-subsection placeholders through the
 # public brief/spawn/promote path. Filling both subsections lets the spawn
 # delivery checks proceed (the fake tmux still fails later).
@@ -2004,6 +2057,7 @@ test_pr_manual_brief_hands_the_pr_text_to_the_worker
 test_pr_manual_is_refused_where_it_cannot_apply
 test_spawn_requires_the_brief_to_carry_the_registered_pr_text
 test_promotion_carries_the_pr_text_binding
+test_promotion_carries_the_local_ci_posture
 test_spawn_and_promote_require_filled_task_subsections
 test_project_mode_resolves_branch_prefix
 echo "# all fm-task-delivery tests passed"

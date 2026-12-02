@@ -673,6 +673,69 @@ EOF
   pass "promotion keeps a scout's recorded base branch and refuses local-only for it"
 }
 
+# A +local-ci project's ready report is `PR <url> local CI green`: it is a
+# CI-ready report like `checks green`, needs a real PR reference, yields its URL,
+# and passes through the same named-head gate.
+test_local_ci_ready_line_is_a_gated_ci_ready_report() {
+  local repo wt note url rc
+  for note in \
+    'PR https://github.com/o/r/pull/5 local CI green' \
+    'local CI green: PR #12'; do
+    fm_dod_note_reports_ci_ready "$note" \
+      || fail "local-CI ready report rejected: $note"
+  done
+  for note in 'PR local CI green' 'paused: PROD local CI green'; do
+    if fm_dod_note_reports_ci_ready "$note"; then
+      fail "local-CI note with no PR reference accepted: $note"
+    fi
+  done
+  url=$(fm_dod_ready_note_url 'PR https://github.com/o/r/pull/5 local CI green') \
+    || fail "the local-CI ready report yielded no URL"
+  [ "$url" = https://github.com/o/r/pull/5 ] || fail "the local-CI ready report yielded '$url'"
+  repo="$TMP_ROOT/local-ci-repo"
+  wt="$TMP_ROOT/local-ci-wt"
+  fm_git_worktree "$repo" "$wt" fm/local-ci
+  git -C "$wt" commit -q --allow-empty -m 'only in the disposable copy'
+  rc=0
+  accept_done ship no-mistakes "$wt" "$repo" 'done: PR https://github.com/o/r/pull/5 local CI green' >/dev/null || rc=$?
+  [ "$rc" -eq 1 ] || fail "a no-mistakes local-CI ready report skipped the named-head gate"
+  pass "a local-CI ready report is a CI-ready report behind the named-head gate"
+}
+
+# The local-CI DoD tells the worker its evidence is local and that it reports
+# ready once the PR is open, without waiting on GitHub checks.
+test_local_ci_dod_reports_ready_without_github_checks() {
+  local mode out
+  for mode in no-mistakes direct-PR; do
+    out="$TMP_ROOT/dod-local-ci-$mode.md"
+    fm_dod_block "$mode" lci-task fm/lci-task none '' '' auto on > "$out" \
+      || fail "$mode: the local-CI DoD did not render"
+    assert_grep "Delivery contract: mode=$mode local-ci=on" "$out" "$mode: the contract line does not carry local-ci=on"
+    assert_grep 'done [at=<epoch>]: PR {url} local CI green' "$out" "$mode: the DoD does not name the local-CI ready report"
+    assert_grep 'do not wait on GitHub checks' "$out" "$mode: the DoD does not release the worker from GitHub checks"
+    assert_no_grep 'checks green' "$out" "$mode: the local-CI DoD still asks for green GitHub checks"
+  done
+  assert_grep 'never abort' "$TMP_ROOT/dod-local-ci-no-mistakes.md" "no-mistakes: the DoD does not keep the run alive"
+  assert_no_grep 'Only a drive call' "$TMP_ROOT/dod-local-ci-no-mistakes.md" \
+    "no-mistakes: the local-CI DoD still waits on a drive call for a green PR"
+  out="$TMP_ROOT/dod-local-ci-manual.md"
+  fm_dod_block no-mistakes lci-task fm/lci-task none '' '' manual on > "$out" \
+    || fail "pr=manual: the local-CI DoD did not render"
+  assert_grep 'Delivery contract: mode=no-mistakes local-ci=on pr=manual' "$out" "pr=manual: the contract line does not carry local-ci=on"
+  assert_grep 'PR {url} local CI green' "$out" "pr=manual: the DoD does not name the local-CI ready report"
+  assert_no_grep 'pr checks <number> --watch' "$out" "pr=manual: the local-CI DoD still watches GitHub checks"
+  out="$TMP_ROOT/dod-no-local-ci.md"
+  fm_dod_block no-mistakes plain-task > "$out"
+  assert_no_grep 'local-ci' "$out" "an ordinary DoD names local-ci"
+  if fm_dod_block local-only lci-task fm/lci-task none '' '' auto on >/dev/null 2>&1; then
+    fail "a local-only DoD accepted local-ci=on"
+  fi
+  if fm_dod_block no-mistakes lci-task fm/lci-task gerrit '' '' auto on >/dev/null 2>&1; then
+    fail "a gerrit DoD accepted local-ci=on"
+  fi
+  pass "the local-CI DoD reports ready on local evidence and refuses local-only and a bound forge"
+}
+
 test_scout_done_is_not_gated
 test_unpushed_ship_done_is_refused
 test_no_mistakes_prevalidation_done_is_not_gated
@@ -701,6 +764,8 @@ test_non_done_lines_are_not_gated
 test_fenced_and_indented_captain_lines_are_not_intent
 test_pr_based_dod_draft_check_uses_gh_axi
 test_promotion_keeps_the_recorded_base_branch
+test_local_ci_ready_line_is_a_gated_ci_ready_report
+test_local_ci_dod_reports_ready_without_github_checks
 
 # The launch role is the generated text a worker receives. It must keep the
 # skill name, so a session that registers the skill loads it by name, and must

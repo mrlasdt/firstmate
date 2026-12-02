@@ -124,7 +124,10 @@
 #      a check of the full ci-step log overrides working -> done once checks read
 #      green, so a green PR is never silently read as still-validating. A ci log
 #      whose last marker reports no CI checks reads working (no-checks), and the
-#      crew's own checks-green report is not promoted over it. And a
+#      crew's own checks-green report is not promoted over it, unless the task
+#      record carries local_ci=on (a +local-ci project, where the pipeline's
+#      local steps are the CI): its ready report then reads done over no-checks
+#      or not-ready GitHub checks, outside a fix round. And a
 #      terminal failed or cancelled run whose only unfinished step is the ci
 #      monitor, after every substantive step completed (an explicitly skipped
 #      rebase is allowed) and the ci log's last marker reads checks green,
@@ -1417,8 +1420,15 @@ if [ "$HAVE_RUN" = 1 ]; then
     elif [ "$CI_STEP_STATUS" = fixing ]; then
       CI_LOG_STATE=not-ready
     fi
+    # A +local-ci task (local_ci=on in its record) treats the pipeline's own
+    # local test, lint, and format steps as the CI, so GitHub checks that never
+    # report or fail for billing do not hold its ready report at working. A fix
+    # round still does: the head is changing under it.
     if [ "$CI_LOG_STATE" != not-ready ] && [ "$CI_LOG_STATE" != no-checks ]; then
       emit_ship_status_done "run still monitoring PR"
+    elif [ "$(meta_value local_ci)" = on ] && [ "$RUN_STATUS" != fixing ] \
+      && [ "$CI_STEP_STATUS" != fixing ]; then
+      emit_ship_status_done "local CI is the CI; run still monitoring PR"
     fi
   fi
 
