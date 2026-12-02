@@ -231,17 +231,24 @@ jq_lib() { # jq options/program via final argument
 }
 
 read_saved() {
-  local file dir task
+  local file dir task oversized measure_each=1
   local -a files=() tasks=()
   ERRORS=0
   if [ -L "$DATA" ]; then
     ERRORS=1; printf '[]\n' > "$TMP/saved.json"; return 0
   fi
+  # One find answers the 1 MiB record bound for every home record at once; only
+  # when it names an oversized record, or cannot answer, is each file measured.
+  if oversized=$(find "$DATA" -mindepth 2 -maxdepth 2 -type f -name contributions.json -size +1048576c -print 2>/dev/null) \
+    && [ -z "$oversized" ]; then
+    measure_each=
+  fi
   for file in "$DATA"/*/contributions.json; do
     [ -e "$file" ] || [ -L "$file" ] || continue
     fm_dirname_to dir "$file"
     fm_basename_to task "$dir"
-    if [ -L "$file" ] || [ -L "$dir" ] || [ ! -f "$file" ] || [ "$(wc -c < "$file")" -gt 1048576 ]; then
+    if [ -L "$file" ] || [ -L "$dir" ] || [ ! -f "$file" ] \
+      || { [ -n "$measure_each" ] && [ "$(wc -c < "$file")" -gt 1048576 ]; }; then
       ERRORS=$((ERRORS + 1))
       continue
     fi

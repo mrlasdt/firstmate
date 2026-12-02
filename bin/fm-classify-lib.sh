@@ -528,10 +528,12 @@ _fm_status_until_date() {  # <status-line> <out-var> -> 0 date, 1 absent, 2 malf
   esac
 }
 
-status_line_at_epoch() {  # <status-line> -> epoch; nonzero when unknown
-  local epoch
-  _fm_status_at_epoch "$1" epoch || return 1
-  printf '%s' "$epoch"
+# Printed, or assigned to <out-var> (named unlike this function's local) when one
+# is given, as for status_line_verb; the <out-var> is left unchanged when unknown.
+status_line_at_epoch() {  # <status-line> [<out-var>] -> epoch; nonzero when unknown
+  local __fm_line_epoch
+  _fm_status_at_epoch "$1" __fm_line_epoch || return 1
+  if [ "$#" -gt 1 ]; then printf -v "$2" '%s' "$__fm_line_epoch"; else printf '%s' "$__fm_line_epoch"; fi
 }
 
 # Stamp only a newly emitted event. Preserve an existing tag, even malformed,
@@ -836,17 +838,24 @@ _fm_decision_key() {  # <status-line> [<keyless>] [<out-var>] -> key slug, or <k
 # Portable (no associative arrays) so the fold runs on bash 3.2 as well as 4+.
 # An <out-var> receives the set without its trailing newline, exactly as a
 # command substitution of the printed form would.
+# The set is split by newline-only IFS splitting, which drops empty lines in one
+# linear pass, rather than read from a here-document, which bash 3.2 writes to a
+# temporary file, or cut with ${var#*<newline>}, which bash rescans from the start
+# for every candidate prefix. The folds call this once per transition line.
 _fm_decision_drop() {  # <open-set> <key> [<out-var>]
-  local __fm_drop_line __fm_drop_out=''
-  while IFS= read -r __fm_drop_line; do
-    [ -n "$__fm_drop_line" ] || continue
+  local __fm_drop_line __fm_drop_out='' __fm_drop_glob=1 IFS=$'\n'
+  local -a __fm_drop_lines
+  case $- in *f*) __fm_drop_glob= ;; esac
+  set -f
+  # shellcheck disable=SC2206 # Splitting on newlines, with globbing off, is the point.
+  __fm_drop_lines=($1)
+  [ -z "$__fm_drop_glob" ] || set +f
+  for __fm_drop_line in ${__fm_drop_lines[@]+"${__fm_drop_lines[@]}"}; do
     case "$__fm_drop_line" in
       "$2"$'\t'*) : ;;
       *) __fm_drop_out="${__fm_drop_out}${__fm_drop_line}"$'\n' ;;
     esac
-  done <<EOF
-$1
-EOF
+  done
   if [ "$#" -gt 2 ]; then printf -v "$3" '%s' "${__fm_drop_out%$'\n'}"; else printf '%s' "$__fm_drop_out"; fi
 }
 # Fold ONE status line into an existing "<key>\t<verb>\t<note>\n"-per-line open
@@ -1018,20 +1027,53 @@ EOF
 # before any read - a cheap builtin, unlike fm_wake_latest_event's O_NOFOLLOW
 # subprocess read, which exists for that function's much narrower payload-driven
 # path resolution rather than this directory-local glob.
+#
+# Speed without a second statement of the rule: under a multibyte locale bash 3.2
+# sends every pattern operation through its wide-character path, which roughly
+# doubles this fold's cost on a long history. Each pattern the fold uses here -
+# [[:space:]], [0-9A-Fa-f], [!A-Za-z0-9._-] and literal text - gives the same
+# verdict on ASCII bytes in the C locale as in any ASCII-compatible one, so a line
+# is folded under LC_ALL=C when it, the open set it folds into, and the verbs and
+# reserved prefixes it compares against are all ASCII. Any other line is folded in
+# the caller's own locale, exactly as before; switching costs microseconds. Keep
+# single-case ranges such as [a-z] out of this path: a UTF-8 locale collates them
+# across both cases, so they would answer differently in the two locales.
 status_open_decisions() {  # <status-file> [<kind>]
-  local f=$1 kind=${2:-} line resolve held open='' folded verb
+  local f=$1 kind=${2:-} resolve held
   [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || return 0
   kind=$(_fm_status_kind "$f" "$kind")
   resolve=${FM_CLASSIFY_RESOLVE_VERB:-$FM_CLASSIFY_RESOLVE_VERB_DEFAULT}
   held=${FM_CLASSIFY_CAPTAIN_HELD_VERB:-$FM_CLASSIFY_CAPTAIN_HELD_VERB_DEFAULT}
+  # The subshell keeps the fold's locale switches away from the caller.
+  ( _fm_status_open_decisions_fold "$f" "$kind" "$resolve" "$held" )
+}
+
+# The fold loop status_open_decisions runs. It changes LC_ALL, so it runs only in
+# a subshell. The non-ASCII test runs under LC_ALL=C, where a byte above 0x7f is
+# neither printable nor a control character.
+_fm_status_open_decisions_fold() {  # <status-file> <kind> <resolve-verb> <held-verb>
+  local f=$1 kind=$2 resolve=$3 held=$4 line open='' folded verb
+  local caller_set=${LC_ALL+set} caller=${LC_ALL-} high='*[![:print:][:cntrl:]]*' always_caller='' in_caller
+  export LC_ALL=C
+  # shellcheck disable=SC2254 # $high is a pattern on purpose.
+  case "$resolve$held${FM_CLASSIFY_RESERVED_KEY_PREFIXES:-$FM_CLASSIFY_RESERVED_KEY_PREFIXES_DEFAULT}" in $high) always_caller=1 ;; esac
   while IFS= read -r line || [ -n "$line" ]; do
+    in_caller=$always_caller
+    # shellcheck disable=SC2254 # $high is a pattern on purpose.
+    case "$line$open" in $high) in_caller=1 ;; esac
+    if [ -n "$in_caller" ]; then
+      if [ -n "$caller_set" ]; then LC_ALL=$caller; else unset LC_ALL; fi
+    fi
     status_line_verb "$line" verb
-    case "$verb" in
-      needs-decision|blocked|done|failed|"$resolve"|"$held")
+    # Only these verb and kind pairs can move the set in _fm_decision_fold_line;
+    # every other line would come back unchanged, so it is not handed over at all.
+    case "$verb:$kind" in
+      needs-decision:*|blocked:*|"$resolve":*|"$held":*|done:ship|done:scout|failed:ship|failed:scout)
         _fm_decision_fold_line "$open" "$line" "$resolve" "$held" "$kind" '' folded
         open=$folded
         ;;
     esac
+    [ -z "$in_caller" ] || export LC_ALL=C
   done < "$f"
   printf '%s' "$open"
 }
@@ -1041,9 +1083,15 @@ status_open_decisions() {  # <status-file> [<kind>]
 # fold's most recently opened record supplies it; a standing declared wait, then
 # the latest recognized event, stands when nothing is open.
 # Actual run/pane evidence is still reconciled by fm-crew-state.sh.
-status_current_line() {  # <status-file> <kind>
+# A caller that has already folded this same log for this same kind passes the
+# file holding that status_open_decisions output, and the fold is not repeated.
+status_current_line() {  # <status-file> <kind> [<open-decisions-file>]
   local open key verb note current=''
-  open=$(status_open_decisions "$1" "$2")
+  if [ -n "${3:-}" ]; then
+    open=$(< "$3") || return 1
+  else
+    open=$(status_open_decisions "$1" "$2")
+  fi
   while IFS=$'\t' read -r key verb note; do
     case "$verb" in ?*) current="$verb [key=$key]: $note" ;; esac
   done <<EOF
@@ -2449,17 +2497,18 @@ _fm_status_open_activities_stream() {
       *[![:space:]]*) ;;
       *) continue ;;
     esac
-    verb=$(status_line_verb "$line")
-    key=$(_fm_decision_key "$line" "$_FM_CLASSIFY_KEYLESS_PHASE") || continue
+    # The helpers assign through out-vars, so a long stream forks nothing per line.
+    status_line_verb "$line" verb
+    _fm_decision_key "$line" "$_FM_CLASSIFY_KEYLESS_PHASE" key || continue
     case "$verb" in
       working|"$pause")
-        note=$(status_line_note "$line")
-        open=$(_fm_decision_drop "$open" "$key")
+        status_line_note "$line" note
+        _fm_decision_drop "$open" "$key" open
         [ -n "$open" ] && open="${open}"$'\n'
         open="${open}${key}"$'\t'"${verb}"$'\t'"${note}"$'\n'
         ;;
       done|failed|needs-decision|blocked|"$resolve"|"$held")
-        open=$(_fm_decision_drop "$open" "$key")
+        _fm_decision_drop "$open" "$key" open
         [ -n "$open" ] && open="${open}"$'\n'
         ;;
     esac
