@@ -1221,6 +1221,149 @@ PATH="$ADOPT_BIN:$PATH" FM_HOME="$HNOMETA" \
   || fail "a board was refused for a task that does have an endpoint"
 pass "a worker-owned board is only armed for an owner its feedback can reach"
 
+# --- end-user-aligned regression: a cleaned-up owner's answer reaches firstmate
+# The 2 Dec F138 loss: the owner answered a worker-owned board after cleanup had
+# removed that worker's record and steering inbox. The capture went to the dead
+# inbox, whose ring needs the record, so nothing woke firstmate. A capture whose
+# owner task has no record now wakes this home instead, at capture time and on
+# every later republication of a round that was already stranded.
+wait_wake() {  # <home> <payload-fragment> [tries]
+  local _
+  for _ in $(seq 1 "${3:-100}"); do
+    wake_payloads "$1" | grep -F -- "$2" >/dev/null && return 0
+    sleep 0.1
+  done
+  return 1
+}
+HGONE="$TMP_ROOT/hgone"; new_home "$HGONE"
+GONE_BIN=$(fm_fakebin "$TMP_ROOT/lavish-gone-stub")
+GONE_TRIGGER="$TMP_ROOT/lavish-gone-answer"
+export GONE_TRIGGER
+cat > "$GONE_BIN/lavish-axi" <<'SH'
+#!/usr/bin/env bash
+while [ ! -e "$GONE_TRIGGER" ]; do
+  [ "$SECONDS" -lt "${FM_TEST_STUB_MAX_BLOCK_SECONDS:-120}" ] || exit 75
+  sleep 0.02
+done
+printf 'session:\n  status: feedback\n  session_ended: true\n  ended_by: user\nfeedback[1]{text}:\n  F138 a\n'
+SH
+chmod +x "$GONE_BIN/lavish-axi"
+GONE_ART="$TMP_ROOT/gone-board.html"
+printf '<h1>decisions</h1>\n' > "$GONE_ART"
+lavish_session "$GONE_ART"
+gone_id=$("$ROOT/bin/fm-procevent-lavish.sh" source-id "$GONE_ART")
+fm_test_track_procevent_home "$HGONE"
+new_task_endpoint "$HGONE" worker-6
+PATH="$GONE_BIN:$PATH" FM_HOME="$HGONE" \
+  "$ROOT/bin/fm-procevent-lavish.sh" arm "$GONE_ART" --for worker-6 >/dev/null
+rm -f "$HGONE/state/worker-6.meta"
+touch "$GONE_TRIGGER"
+wait_capture "$HGONE" "$gone_id" \
+  || fail "the cleaned-up owner's board never captured the answer"
+wait_wake "$HGONE" "procevent lavish $gone_id 1" \
+  || fail "an answer to a cleaned-up task's board woke nobody: $(wake_payloads "$HGONE")"
+[ ! -e "$HGONE/state/worker-6.inbox/001.msg" ] \
+  || fail "the answer was still written to the cleaned-up task's steering inbox"
+out=$(pe "$HGONE" release-task worker-6) \
+  || fail "releasing the ended board of a cleaned-up task failed"
+assert_contains "$out" "retired: $gone_id" "release-task did not retire the board that already ended"
+assert_absent "$HGONE/state/procevent/$gone_id.source" "the ended board of a cleaned-up task is still registered"
+out=$(pe "$HGONE" release-task worker-6) || fail "a repeated release-task failed"
+[ -z "$out" ] || fail "a repeated release-task found boards to release again: $out"
+pe "$HGONE" handled "$gone_id" 1 >/dev/null \
+  || fail "firstmate could not acknowledge the round it was woken for"
+pass "an answer to a cleaned-up task's board wakes firstmate, and the ended board retires"
+
+# A round already delivered to a task that cleanup then removed is rescued too:
+# the next reconcile republishes it to this home rather than to the dead inbox,
+# and release-task hands the still-open board back as this home's own.
+HSTRAND="$TMP_ROOT/hstrand"; new_home "$HSTRAND"
+STRAND_BIN=$(fm_fakebin "$TMP_ROOT/lavish-strand-stub")
+cat > "$STRAND_BIN/lavish-axi" <<'SH'
+#!/usr/bin/env bash
+printf 'session:\n  status: feedback\nprompts[1]{uid,prompt,selector,tag,text}:\n  "","pick a","","message",""\n'
+SH
+chmod +x "$STRAND_BIN/lavish-axi"
+STRAND_ART="$TMP_ROOT/strand-board.html"
+printf '<h1>stranded</h1>\n' > "$STRAND_ART"
+lavish_session "$STRAND_ART"
+strand_id=$("$ROOT/bin/fm-procevent-lavish.sh" source-id "$STRAND_ART")
+fm_test_track_procevent_home "$HSTRAND"
+new_task_endpoint "$HSTRAND" worker-7
+PATH="$STRAND_BIN:$PATH" FM_HOME="$HSTRAND" \
+  "$ROOT/bin/fm-procevent-lavish.sh" arm "$STRAND_ART" --for worker-7 >/dev/null
+wait_for "$HSTRAND/state/worker-7.inbox/001.msg" \
+  || fail "the live owner never received its round"
+wait_capture "$HSTRAND" "$strand_id" || fail "the live owner's runner never finished its round"
+rm -rf "$HSTRAND/state/worker-7.meta" "$HSTRAND/state/worker-7.inbox"
+[ -z "$(wake_payloads "$HSTRAND")" ] \
+  || fail "fixture invalid: firstmate was woken before cleanup stranded the round"
+PATH="$STRAND_BIN:$PATH" pe "$HSTRAND" reconcile >/dev/null 2>&1 || true
+assert_contains "$(wake_payloads "$HSTRAND")" "procevent lavish $strand_id 1" \
+  "a round stranded by cleanup was not republished to firstmate"
+[ ! -e "$HSTRAND/state/worker-7.inbox" ] \
+  || fail "reconcile recreated the cleaned-up task's steering inbox"
+out=$(pe "$HSTRAND" release-task worker-7) \
+  || fail "releasing the open board of a cleaned-up task failed"
+assert_contains "$out" "handed-back: $strand_id" "release-task did not hand the open board back"
+assert_not_contains "$(pe "$HSTRAND" list)" "task:worker-7" \
+  "the handed-back board still lists the cleaned-up task as its owner"
+pe "$HSTRAND" handled "$strand_id" 1 >/dev/null \
+  || fail "firstmate could not acknowledge the handed-back round"
+PATH="$STRAND_BIN:$PATH" pe "$HSTRAND" retire "$strand_id" >/dev/null 2>&1 || true
+pass "a round stranded by an earlier cleanup reaches firstmate, and its board is handed back"
+
+# A board still listening when its task is cleaned up keeps listening as this
+# home's own: the answer the owner gives later wakes firstmate directly.
+HLISTEN="$TMP_ROOT/hlisten"; new_home "$HLISTEN"
+LISTEN_BIN=$(fm_fakebin "$TMP_ROOT/lavish-listen-stub")
+LISTEN_TRIGGER="$TMP_ROOT/lavish-listen-answer"
+export LISTEN_TRIGGER
+cat > "$LISTEN_BIN/lavish-axi" <<'SH'
+#!/usr/bin/env bash
+while [ ! -e "$LISTEN_TRIGGER" ]; do
+  [ "$SECONDS" -lt "${FM_TEST_STUB_MAX_BLOCK_SECONDS:-120}" ] || exit 75
+  sleep 0.02
+done
+printf 'session:\n  status: feedback\n  session_ended: true\n  ended_by: user\nfeedback[1]{text}:\n  later answer\n'
+SH
+chmod +x "$LISTEN_BIN/lavish-axi"
+LISTEN_ART="$TMP_ROOT/listen-board.html"
+printf '<h1>listening</h1>\n' > "$LISTEN_ART"
+lavish_session "$LISTEN_ART"
+listen_id=$("$ROOT/bin/fm-procevent-lavish.sh" source-id "$LISTEN_ART")
+fm_test_track_procevent_home "$HLISTEN"
+new_task_endpoint "$HLISTEN" worker-8
+PATH="$LISTEN_BIN:$PATH" FM_HOME="$HLISTEN" \
+  "$ROOT/bin/fm-procevent-lavish.sh" arm "$LISTEN_ART" --for worker-8 >/dev/null
+assert_contains "$(pe "$HLISTEN" list)" "task:worker-8/listening" \
+  "fixture invalid: the worker-owned board is not listening"
+if pe "$HLISTEN" release-task worker-8 >/dev/null 2>"$TMP_ROOT/listen-release.err"; then
+  fail "release-task released the boards of a task that still has a record"
+fi
+assert_contains "$(cat "$TMP_ROOT/listen-release.err")" "still has a record" \
+  "release-task did not refuse a task that still has a record"
+assert_contains "$(pe "$HLISTEN" list)" "task:worker-8/listening" \
+  "a refused release-task still changed the live task's board"
+rm -f "$HLISTEN/state/worker-8.meta"
+out=$(PATH="$LISTEN_BIN:$PATH" pe "$HLISTEN" release-task worker-8) \
+  || fail "releasing the listening board of a cleaned-up task failed"
+assert_contains "$out" "handed-back: $listen_id" "release-task did not hand the listening board back"
+listen_owner=
+for _ in $(seq 1 100); do
+  listen_owner=$(pe "$HLISTEN" list | awk -v id="$listen_id" '$1 == id { print $3 }')
+  [ "$listen_owner" = live ] && break
+  sleep 0.1
+done
+[ "$listen_owner" = live ] \
+  || fail "the handed-back board is not listening as firstmate's own: $listen_owner"
+touch "$LISTEN_TRIGGER"
+wait_wake "$HLISTEN" "procevent lavish $listen_id 1" \
+  || fail "a later answer on the handed-back board woke nobody: $(wake_payloads "$HLISTEN")"
+[ ! -e "$HLISTEN/state/worker-8.inbox/001.msg" ] \
+  || fail "a later answer on the handed-back board went to the cleaned-up task's inbox"
+pass "a board still listening at cleanup keeps listening for firstmate"
+
 # --- end-user-aligned regression: acknowledging a delivered note stops the ring
 # The move into handled/ is the worker's own acknowledgement (the inbox
 # contract), so a later reconcile that finds the same captured round must

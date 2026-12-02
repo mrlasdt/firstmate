@@ -3159,6 +3159,8 @@ The Lavish version floors and feature probe are owned by `bin/fm-bootstrap.sh`.
 - The doorbell rings only when that idempotent write creates a fresh inbox record; filing the note into `handled/` is the worker's own acknowledgement of the delivery, so a later reconcile never moves an already-filed note back into the active inbox or re-rings its owner, and re-delivery of a note still open in the inbox is left to the steering inbox's own re-ring ladder.
 - A task-owned source with an unhandled capture is not relaunched, so delivery failure cannot consume a round and start another poll.
 - That record is the only ownership evidence there is, so while any captured round of it is unacknowledged every retirement path refuses - the runner's own terminal retirement and an explicit `retire` alike - and the refusal names the acknowledgement that releases it.
+- When the owner task has no record left (it was cleaned up), the capture takes the firstmate route instead: it wakes this home with `procevent lavish <source-id> <sequence>` and writes nothing into the removed task's inbox.
+- Reconcile applies the same rule to an unacknowledged capture already sitting in a cleaned-up task's inbox, so a round stranded before this rule existed still reaches this home.
 
 **Conclude a terminal round**
 
@@ -3171,6 +3173,8 @@ The Lavish version floors and feature probe are owned by `bin/fm-bootstrap.sh`.
 **Ownership and recovery**
 
 - A second armer is refused with the current owner named, and the source list derives `listening`, `round-open`, or `dead` from the claim and handled captures without a second ownership record.
+- Task cleanup (`bin/fm-teardown.sh`) runs `bin/fm-procevent.sh release-task <task-id>` after the task's record is gone, which retires a board whose captured round already ended and hands any other board the task still owns back to this home, so a board still listening keeps listening for firstmate.
+- `release-task` refuses while the task still has a record, and prints nothing when the task owns no board.
 - If the hosting worker cannot be recovered, relaunch a worker to re-host first; guarded firstmate adoption is an explicit last resort only after the old claim is proved dead.
 - The cross-home gap between worker rounds remains an accepted residual until lavish-axi's exclusive listener lands.
 - The interim crew instruction emitted by `bin/fm-brief.sh` points workers at this arm-and-acknowledge contract.
