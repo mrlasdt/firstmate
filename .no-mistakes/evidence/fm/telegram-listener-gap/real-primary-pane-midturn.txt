@@ -1,0 +1,8 @@
+  If the test needs the turn itself to stay busy for those 240 seconds, this run does not show that. I will reply DONE when the wait finishes.
+✻ Worked for 25s · done 4:25 PM · 1 shell still running
+                                                                                                                                                Update available · run brew upgrade claude-code@latest
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Fable 5.2 | 01M8V0B3Z3WF97NK8287M3AS2N | ctx 5% | $1.00
+  ⏵⏵ auto mode on · 1 shell · ← 1 agent · ↓ to manage

@@ -1,0 +1,8 @@
+== recycled: lock pid 79857 (/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-scr.Df6UGP/bin/claude), started 00:02 ago; lock mtime Jan  1 00:00:00 2020
+   lock status: lock: held by live harness pid 79857
+   listener stopped 10s after start (polls: 1); holder still alive: yes
+/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-scr.Df6UGP/recycled.sh: line 20: 79857 Terminated: 15          "$scr/bin/claude" 120
+== genuine: lock pid 92168 (/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-scr.Df6UGP/bin/claude), started 00:02 ago; lock mtime Dec  2 16:30:07 2026
+   lock status: lock: held by live harness pid 92168
+   listener still running after 35s with a stale lease (polls: 5)
+/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-scr.Df6UGP/recycled.sh: line 20: 92168 Terminated: 15          "$scr/bin/claude" 120

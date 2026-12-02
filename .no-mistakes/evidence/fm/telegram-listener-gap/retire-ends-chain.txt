@@ -1,0 +1,11 @@
+== deliberate stop: retire the live tg4 listener, then watch for any relaunch
+retired: tg4
+retire tg4 exit=0
+retired: tg3
+retire tg3 exit=0
+retired: tg2
+retire tg2 exit=0
+tg4 polls before retire: 5, 15s after retire: 5 (no relaunch expected)
+procevent runner/source records left: 
+procevent processes left in lab: 44
+note: the 44 above was a machine-wide count that includes the operator's own fleet runners; a lab-scoped ps over both lab homes, package and scratch dirs found 0 processes.

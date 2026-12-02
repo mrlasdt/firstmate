@@ -1,0 +1,14 @@
+== [AFTER fix, 9845b68d] code: /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8V0B3Z3WF97NK8287M3AS2N
+[0.8s] registered tg (extension tg-sim, 5s long-poll)
+[1.7s] ensure-listening exit=0
+[1.8s] primary 'busy': no reconcile, no watcher, no list for 20s
+[21.8s] source polls so far: 3 (each poll waits 5s, then returns no-result)
+[21.8s] message arrived (written to /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.9QXkRl/msgs/inbox)
+[22.7s] RESULT captured: tg.1.result
+wake queue rows:
+message file still pending: no
+total polls: 4
+retire: registration present after retire? no
+post-run check of state/.wake-queue (wake row lands just after the result file):
+1796203074	1	check	procevent:tg:1	check: procevent tg-sim tg 1
+1796203074	2	check	procevent:tg:1	check: procevent tg-sim tg 1

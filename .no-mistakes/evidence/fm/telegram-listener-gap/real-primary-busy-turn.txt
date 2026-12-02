@@ -1,0 +1,55 @@
+session lock: lock: held by live harness pid 5138
+owner lease = 5s, guard check = 1s (scaled down so the lease goes stale inside the turn)
+[4.1s] registered + ensure-listening exit=0 | no watcher cycle; primary's 'sleep 240' shell still running
+[34.5s] owner lease age 33s (stale > 5s) | polls so far: 4 | no watcher cycle; primary's 'sleep 240' shell still running
+[34.5s] listener runner alive: yes
+[34.6s] message arrived
+[34.8s] captured: tg2.1.result -> telegram DM: urgent ask mid-task | no watcher cycle; primary's 'sleep 240' shell still running
+wake rows for tg2:
+  check check: procevent tg-sim tg2 1
+--- failure phase: every poll now fails like a network error (host error, exit 70) ---
+[82.1s] failure phase ended | no watcher cycle; primary's 'sleep 240' shell still running
+poll times since failures began (gap from previous poll):
+  poll 5  +9.7s
+  poll 6  +8.0s
+  poll 7  +10.7s
+  poll 8  +19.9s
+--- recovery: next message after failures stop ---
+[83.3s] message 2 arrived
+[83.4s] message 2 captured: {"code":"process-failed","extension_id":"org.fmlab.tg-sim","operation":"source.poll","schema":"firstmate.process-event-extension-error.v1"} | no watcher cycle; primary's 'sleep 240' shell still running
+--- follow-up: message 2 written at ~T0+83s (epoch ~1796203651) ---
+poll timestamps (all):
+  1796203571.985
+  1796203581.795  +9.8s
+  1796203588.627  +6.8s
+  1796203596.293  +7.7s
+  1796203606.016  +9.7s
+  1796203614.013  +8.0s
+  1796203624.747  +10.7s
+  1796203644.643  +19.9s
+  1796203684.455  +39.8s
+  1796203698.274  +13.8s
+  1796203705.829  +7.6s
+  1796203713.962  +8.1s
+  1796203723.172  +9.2s
+  1796203731.688  +8.5s
+  1796203738.094  +6.4s
+  1796203744.837  +6.7s
+consumed message files: inbox2.consumed.1796203599633 inbox2.consumed.1796203684457 
+tg2.1.result: telegram DM: urgent ask mid-task
+tg2.2.result: {"code":"process-failed","extension_id":"org.fmlab.tg-sim","operation":"source.poll","schema":"firstmate.process-event-extension-error.v1"}
+tg2.3.result: telegram: recovered?
+primary's 'sleep 240' shell still running: yes
+--- orphan check: primary killed (lab tmux server killed) while its shell ran ---
+killed at epoch 1796203754; lock holder 5138 alive: yes
+lock status now: lock: stale (pid 5138 dead or not a harness)
+listener runner gone after 2s (lease 5s + check 1s + round in flight up to 5s)
+polls in the following 20s: 0 (expect 0)
+any tg2 processes: 0
+
+NOTE (accuracy): the real Claude primary (pid 5138) held state/.lock throughout. The model launched
+`sleep 240` as a background shell and ended its turn at 4:25 PM (see real-primary-pane-midturn.txt),
+so it was not literally mid-turn. The condition behind the 2026-12-01 incident did hold:
+no watcher cycle or reconcile ran during the window. The owner lease stayed unrefreshed (33s stale
+against a 5s lease) the whole time, and the listener kept polling only through its own chained
+successors plus the live-primary lease rescue. The runner never reads turn state.

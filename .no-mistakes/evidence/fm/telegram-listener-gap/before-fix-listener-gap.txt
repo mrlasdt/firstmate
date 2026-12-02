@@ -1,0 +1,11 @@
+== [BEFORE fix, base ce9031e6] code: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-base.g2RsIy
+[0.8s] registered tg (extension tg-sim, 5s long-poll)
+[1.4s] ensure-listening exit=0
+[1.4s] primary 'busy': no reconcile, no watcher, no list for 20s
+[21.5s] source polls so far: 1 (each poll waits 5s, then returns no-result)
+[21.5s] message arrived (written to /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.RJ7bKT/msgs/inbox)
+[73.2s] NO RESULT captured within 30s of the message
+wake queue rows:
+message file still pending: yes
+total polls: 1
+retire: registration present after retire? no
