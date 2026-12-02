@@ -1,0 +1,47 @@
+######## base
+== 1. arm board for live task worker-7; owner answers (round stays open)
+  registered: lavish-111b53de08be1587 (lavish, task=worker-7)
+  armed: lavish-111b53de08be1587
+  artifact: /private/tmp/fm-s2.85a0pe/board.html
+  owner-task: worker-7
+  task inbox: 001.msg handled 
+== 2. cleanup removes worker-7 record and inbox before the worker read it
+  main wake rows before reconcile: 0
+== 3. reconcile (firstmate's monitoring pass)
+  main wake rows after reconcile: 0
+  dead task inbox recreated? yes
+== 4. release-task worker-7 (cleanup's hand-back)
+  error: unknown command: release-task
+  exit=1
+  list:
+    SOURCE                       ADAPTER      OWNER      PENDING
+    lavish-111b53de08be1587      lavish       task:worker-7/round-open 1
+  registration owner fields:
+    kind=task-owned
+    owner_task=worker-7
+== 5. firstmate acknowledges and retires
+  handled: lavish-111b53de08be1587 1
+  retired: lavish-111b53de08be1587
+######## after
+== 1. arm board for live task worker-7; owner answers (round stays open)
+  registered: lavish-e3163c90245ca086 (lavish, task=worker-7)
+  armed: lavish-e3163c90245ca086
+  artifact: /private/tmp/fm-s2.60XO3l/board.html
+  owner-task: worker-7
+  task inbox: 001.msg handled 
+== 2. cleanup removes worker-7 record and inbox before the worker read it
+  main wake rows before reconcile: 0
+== 3. reconcile (firstmate's monitoring pass)
+  main wake rows after reconcile: 1
+  check: procevent lavish lavish-e3163c90245ca086 1
+  dead task inbox recreated? no
+== 4. release-task worker-7 (cleanup's hand-back)
+  handed-back: lavish-e3163c90245ca086 (task worker-7 is gone; its open round and later feedback reach this home)
+  exit=0
+  list:
+    SOURCE                       ADAPTER      OWNER      PENDING
+    lavish-e3163c90245ca086      lavish       none       1
+  registration owner fields:
+== 5. firstmate acknowledges and retires
+  handled: lavish-e3163c90245ca086 1
+  retired: lavish-e3163c90245ca086

@@ -1,0 +1,6 @@
+######## base code: real bin/fm-teardown.sh on a task that owns an armed Lavish board
+not ok - releases-boards: cleanup left the task's review board routed to its removed inbox
+exit=1
+######## after code: real bin/fm-teardown.sh on a task that owns an armed Lavish board
+ok - teardown releases the review boards its task owned, so their answers reach firstmate
+exit=0

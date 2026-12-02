@@ -1,0 +1,23 @@
+registration before teardown:
+  adapter=lavish
+  kind=task-owned
+  owner_task=task-x1
+  argc=3
+  argv:
+  /tmp/fmtest.4TNBeW/after/bin/fm-procevent-lavish.sh
+  poll
+  /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-teardown-tests.4MQGiD/release-warn/decisions.html
+teardown exit=0
+teardown stderr (procevent lines):
+  registration is unreadable: lavish-6556255a3792200c
+  warning: could not hand task-x1's review boards back to this home; their captured answers still reach it
+task record after teardown: removed
+list before answer: lavish-6556255a3792200c      lavish       task:task-x1/dead 0
+claims: . .. 
+inbox: lavish-6556255a3792200c.1.adapter lavish-6556255a3792200c.1.owner-task lavish-6556255a3792200c.1.result 
+task inbox: ls: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-teardown-tests.4MQGiD/release-warn/state/task-x1.inbox: No such file or directory 
+list after: lavish-6556255a3792200c      lavish       task:task-x1/round-open 1
+main wake rows:
+  check: procevent lavish lavish-6556255a3792200c 1
+  check: procevent lavish lavish-6556255a3792200c 1
+ok - a release-task failure during teardown only warns, and the answer still reaches firstmate

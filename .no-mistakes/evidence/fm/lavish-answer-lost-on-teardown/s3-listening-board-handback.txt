@@ -1,0 +1,54 @@
+######## mid (953cc569, before review fix)
+== 1. arm board for live task worker-8 and bind it to the decision intake (origin legacy-x)
+  registered: lavish-854143db42d5cb92 (lavish, task=worker-8)
+  armed: lavish-854143db42d5cb92
+  artifact: /private/tmp/fm-s3.YmWoNy/board.html
+  owner-task: worker-8
+  bound: lavish-854143db42d5cb92 -> legacy-x
+  list: lavish-854143db42d5cb92      lavish       task:worker-8/listening 0
+== 2. adversarial: release-task while worker-8 still has its record
+error: task worker-8 still has a record; release its boards only after cleanup removes it
+  exit=1
+  list: lavish-854143db42d5cb92      lavish       task:worker-8/listening 0
+== 3. adversarial: release-task with an invalid id and with a task owning no board
+error: task id is not valid: ../evil
+  exit=1
+  exit=0 stdout=[]
+== 4. cleanup: record removed, release-task hands the board back
+  handed-back: lavish-854143db42d5cb92 (task worker-8 is gone; later feedback reaches this home)
+  binding after hand-back: <none>
+  list: lavish-854143db42d5cb92      lavish       live       0
+== 5. idempotent repeat
+  exit=0 output=[]
+== 6. owner answers later on the page
+  main wake rows: 1
+  check: procevent lavish lavish-854143db42d5cb92 1
+  dead task inbox: 
+  handled: lavish-854143db42d5cb92 1
+######## after (f3898b33)
+== 1. arm board for live task worker-8 and bind it to the decision intake (origin legacy-x)
+  registered: lavish-178c6e5ffbbd226f (lavish, task=worker-8)
+  armed: lavish-178c6e5ffbbd226f
+  artifact: /private/tmp/fm-s3.er6WVN/board.html
+  owner-task: worker-8
+  bound: lavish-178c6e5ffbbd226f -> legacy-x
+  list: lavish-178c6e5ffbbd226f      lavish       task:worker-8/listening 0
+== 2. adversarial: release-task while worker-8 still has its record
+error: task worker-8 still has a record; release its boards only after cleanup removes it
+  exit=1
+  list: lavish-178c6e5ffbbd226f      lavish       task:worker-8/listening 0
+== 3. adversarial: release-task with an invalid id and with a task owning no board
+error: task id is not valid: ../evil
+  exit=1
+  exit=0 stdout=[]
+== 4. cleanup: record removed, release-task hands the board back
+  handed-back: lavish-178c6e5ffbbd226f (task worker-8 is gone; later feedback reaches this home)
+  binding after hand-back: legacy-x
+  list: lavish-178c6e5ffbbd226f      lavish       live       0
+== 5. idempotent repeat
+  exit=0 output=[]
+== 6. owner answers later on the page
+  main wake rows: 1
+  check: procevent lavish lavish-178c6e5ffbbd226f 1
+  dead task inbox: 
+  handled: lavish-178c6e5ffbbd226f 1

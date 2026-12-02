@@ -1,0 +1,57 @@
+######## base
+== 1. arm the board for task agy-performance
+registered: lavish-8b227f534db7d12f (lavish, task=agy-performance)
+armed: lavish-8b227f534db7d12f
+artifact: /private/tmp/lavish-repro.yXh2Uj/report.html
+owner-task: agy-performance
+source id: lavish-8b227f534db7d12f
+registration:
+  adapter=lavish
+  kind=task-owned
+  owner_task=agy-performance
+  argc=3
+  argv:
+  /tmp/fmtest.4TNBeW/base/bin/fm-procevent-lavish.sh
+  poll
+  /private/tmp/lavish-repro.yXh2Uj/report.html
+== 2. clean the task up (its task record is removed, as cleanup does)
+== 3. owner answers on the page
+== 4. where did the answer go?
+captured: lavish-8b227f534db7d12f.1.adapter lavish-8b227f534db7d12f.1.owner-task lavish-8b227f534db7d12f.1.result 
+dead task inbox:
+  001.msg
+  handled
+main wake queue rows mentioning lavish-8b227f534db7d12f:
+  0
+== 5. a reconcile pass (as main's monitoring would run)
+  main wake rows after reconcile: 0
+fixture: /tmp/lavish-repro.yXh2Uj
+######## after
+== 1. arm the board for task agy-performance
+registered: lavish-c0b13435aeb18bbb (lavish, task=agy-performance)
+armed: lavish-c0b13435aeb18bbb
+artifact: /private/tmp/lavish-repro.2cx479/report.html
+owner-task: agy-performance
+source id: lavish-c0b13435aeb18bbb
+registration:
+  adapter=lavish
+  kind=task-owned
+  owner_task=agy-performance
+  argc=3
+  argv:
+  /tmp/fmtest.4TNBeW/after/bin/fm-procevent-lavish.sh
+  poll
+  /private/tmp/lavish-repro.2cx479/report.html
+== 2. clean the task up (its task record is removed, as cleanup does)
+== 3. owner answers on the page
+== 4. where did the answer go?
+captured: lavish-c0b13435aeb18bbb.1.adapter lavish-c0b13435aeb18bbb.1.owner-task lavish-c0b13435aeb18bbb.1.result 
+dead task inbox:
+main wake queue rows mentioning lavish-c0b13435aeb18bbb:
+  1
+  check: procevent lavish lavish-c0b13435aeb18bbb 1
+== 5. a reconcile pass (as main's monitoring would run)
+  main wake rows after reconcile: 2
+  check: procevent lavish lavish-c0b13435aeb18bbb 1
+  check: procevent lavish lavish-c0b13435aeb18bbb 1
+fixture: /tmp/lavish-repro.2cx479
