@@ -322,7 +322,6 @@ fm_shared_backlog_make_view() {  # <effective-data-dir> <owner> [readable|owned|
   printf '%s\n' "$tmp"
 }
 
-# Print every task id in <backlog> one per line.
 # Filter tasks-axi output (stdin to stdout) read from a `mine` view so its rows
 # name their real blockers: in every table with `id` and `blocked_by` columns, a
 # row whose blocked_by names the row itself (the `mine` stand-in) gets the
@@ -395,6 +394,7 @@ fm_shared_backlog_real_blockers() {  # <readable-view>
   '
 }
 
+# Print every task id in <backlog> one per line.
 fm_shared_backlog_row_ids() {  # <backlog>
   awk '
     /^## / { s = $0; next }

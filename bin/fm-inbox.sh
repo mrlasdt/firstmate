@@ -1049,15 +1049,16 @@ cmd_status() {
 
   # shellcheck source=bin/fm-shared-backlog-lib.sh
   . "$SELF_DIR/fm-shared-backlog-lib.sh"
-  if fm_shared_backlog_read_open "$DATA" && [ -f "$FM_SHARED_BACKLOG_READ_PATH" ]; then
+  if ! fm_shared_backlog_read_open "$DATA"; then
+    printf '\n(backlog unreadable: %s)\n' "${FM_BACKLOG_TRANSITION_ERROR:-the shared backlog link is not trusted}"
+  elif [ -f "$FM_SHARED_BACKLOG_READ_PATH" ]; then
     printf '\n--- in flight ---\n'
     awk '/^## In flight/{f=1;next} /^## /{f=0} f && /^- \[/{print}' \
       "$FM_SHARED_BACKLOG_READ_PATH" | sed 's/^- \[ \] /  /' | cut -c1-150
-    fm_shared_backlog_read_done
   else
-    fm_shared_backlog_read_done
     printf '\n(no backlog at %s)\n' "$DATA/backlog.md"
   fi
+  fm_shared_backlog_read_done
 
   local any=0
   for m in "$STATE"/*.meta; do

@@ -256,6 +256,9 @@ test_untrusted_parent_or_backend_refuses_every_backlog_path() {
   rc=0
   out=$(tx "$broken" list 2>&1) || rc=$?
   [ "$rc" -ne 0 ] || fail "a list through a broken parent record succeeded: $out"
+  out=$(cd "$broken" && FM_HOME="$broken" "$ROOT/bin/fm-inbox.sh" status 2>&1) || true
+  assert_contains "$out" "backlog unreadable: secondmate parent record" "inbox status hid a broken parent record"
+  assert_not_contains "$out" "no backlog at" "inbox status called a broken parent record a missing backlog"
 
   add_task "$mate" own-task "Own task" || fail "mate add failed"
   printf 'backend = "beads"\n' > "$primary/.tasks.toml"
