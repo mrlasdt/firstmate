@@ -534,8 +534,11 @@ The `done_keep` window prunes per owner, so one home's completions never archive
 Handing a queued task to a local-route secondmate with `bin/fm-backlog-handoff.sh` changes its owner in the sidecar instead of moving a row.
 
 To fold the per-home lists into the shared one, update every secondmate first so each resolves to the shared list, then run [`bin/fm-backlog-merge.sh`](../bin/fm-backlog-merge.sh) from the primary home.
-It defaults to `--dry-run`, which prints every task it would move, every id collision with the rename it would use, and every near-duplicate (same title or a similar id) it keeps and only reports, and it writes nothing.
-`--apply` backs up every list, archive, and the owners file first, never creates a duplicate or drops a task, hold, write-up link, or decision record, refuses a mate list holding text that is not a task row, and is idempotent, so a rerun after an interruption resumes cleanly.
+It defaults to `--dry-run`, which prints every task it would move, every id it would map onto an existing record, and every near-duplicate (same title or a similar id) it keeps and only reports, and it writes nothing.
+A mate task with the same id and identical text as one already in the list is not copied again, and a main-owned record becomes the mate's.
+A mate task with the same id but different text is mapped onto the existing record, which keeps its id and owner and gains the mate's row and body as a dated `Merge note` in its body; each mapping is its own dry-run line.
+Near-duplicates with different ids are only reported and never mapped.
+`--apply` backs up every list, archive, and the owners file first, never creates a duplicate or drops a task, hold, write-up link, or decision record, refuses a mate list holding text that is not a task row, and is idempotent, so a rerun after an interruption resumes cleanly without adding a task, note, or done archive twice.
 Its header owns the exact action vocabulary.
 
 ### Handoffs between homes

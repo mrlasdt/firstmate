@@ -326,6 +326,7 @@ EOF
 - [ ] dup-id - identical everywhere (since 2026-11-01)
   Same body.
 - [ ] login-fix - fix the login page (since 2026-11-02)
+- [ ] mates-id - first mate version of an id only the mates use (since 2026-11-02)
 
 ## Done
 - [x] a-old - finished long ago (done 2026-10-01)
@@ -336,6 +337,8 @@ EOF
 
 ## Queued
 - [ ] shared-id - second mate version of the shared id (since 2026-11-03)
+- [ ] mates-id - second mate version of an id only the mates use (since 2026-11-03)
+  Second mate decision: ship it behind a flag.
 
 ## Done
 EOF
@@ -348,8 +351,13 @@ test_merge_dry_run_reports_and_changes_nothing() {
   before=$(cat "$MG_PRIMARY/data/backlog.md" "$MG_MATE_A/data/backlog.md" "$MG_MATE_B/data/backlog.md")
   out=$(merge_run "$MG_PRIMARY" 2>&1) || fail "the dry run failed: $out"
   assert_contains "$out" "dry run" "the default mode did not say it is a dry run"
-  assert_contains "$out" "RENAME   amate  shared-id -> amate-shared-id" "the id collision with main was not mapped"
-  assert_contains "$out" "RENAME   bmate  shared-id -> bmate-shared-id" "the id collision between mates was not mapped"
+  assert_contains "$out" "MAP      amate  shared-id  a different record of this id (owner main) stays the one record" \
+    "the id collision with main was not mapped onto main's record"
+  assert_contains "$out" "MAP      bmate  shared-id  a different record of this id (owner main)" \
+    "the second mate's collision with main was not its own mapping line"
+  assert_contains "$out" "MAP      bmate  mates-id  a different record of this id (owner amate)" \
+    "the id collision between mates was not mapped onto the first mate's record"
+  assert_not_contains "$out" "amate-shared-id" "the dry run still plans a renamed copy"
   assert_contains "$out" "DUP      amate  dup-id" "an identical task was not reported as a duplicate"
   assert_contains "$out" "NEARDUP  amate  login-fix" "a same-title near-duplicate was not flagged"
   assert_contains "$out" "MOVE     amate  a-blocker" "a plain task was not planned as a move"
@@ -367,30 +375,36 @@ test_merge_apply_keeps_every_task() {
   seed_merge_fixture mg-apply
   out=$(merge_run "$MG_PRIMARY" --apply 2>&1) || fail "apply failed: $out"
   ids=$(ids_in "$MG_PRIMARY/data/backlog.md" | tr '\n' ' ')
-  for id in shared-id amate-shared-id bmate-shared-id same-title dup-id a-blocker a-child login-fix a-old b-live; do
+  for id in shared-id same-title dup-id a-blocker a-child login-fix mates-id a-old b-live; do
     case " $ids" in *" $id "*) ;; *) fail "task $id is missing after the merge: $ids" ;; esac
   done
-  assert_equals "10" "$(ids_in "$MG_PRIMARY/data/backlog.md" | wc -l | tr -d ' ')" "the merged list has the wrong task count: $ids"
+  assert_equals "9" "$(ids_in "$MG_PRIMARY/data/backlog.md" | wc -l | tr -d ' ')" "the merge created or dropped a record: $ids"
   assert_equals "" "$(ids_in "$MG_PRIMARY/data/backlog.md" | uniq -d)" "the merge created a duplicate id"
-  assert_equals "amate" "$(owner_line "$MG_PRIMARY" amate-shared-id)" "the renamed task is not owned by its mate"
-  assert_equals "bmate" "$(owner_line "$MG_PRIMARY" bmate-shared-id)" "the second renamed task is not owned by its mate"
   assert_equals "amate" "$(owner_line "$MG_PRIMARY" dup-id)" "a duplicate did not take the mate as owner"
-  assert_equals "" "$(owner_line "$MG_PRIMARY" shared-id)" "main's task lost its main ownership"
+  assert_equals "" "$(owner_line "$MG_PRIMARY" shared-id)" "main's mapped record lost its main ownership"
+  assert_equals "amate" "$(owner_line "$MG_PRIMARY" mates-id)" "the first mate's record lost its owner when the second mapped onto it"
   assert_equals "bmate" "$(owner_line "$MG_PRIMARY" b-live)" "an in-flight task has the wrong owner"
-  assert_grep "Main body line." "$MG_PRIMARY/data/backlog.md" "main's task body was changed"
-  assert_grep "Mate body line with a write-up link data/shared-id/report.md." "$MG_PRIMARY/data/backlog.md" \
-    "a moved task body was rewritten"
-  assert_grep "a-child - waits on the colliding id (since 2026-11-02) blocked-by: amate-shared-id" "$MG_PRIMARY/data/backlog.md" \
-    "a blocked-by link did not follow the rename"
+  out=$(tx "$MG_PRIMARY" show shared-id --full 2>&1) || fail "main cannot read its mapped record: $out"
+  assert_contains "$out" "main version of the shared id" "main's record is no longer the one record"
+  assert_contains "$out" "Main body line." "main's task body was changed"
+  assert_contains "$out" "Merge note" "the mapped record carries no dated merge note"
+  assert_contains "$out" "amate (queued)" "the merge note does not name the first mate"
+  assert_contains "$out" "mate version of the shared id (since 2026-11-02)" "the first mate's differing row text was lost"
+  assert_contains "$out" "Mate body line with a write-up link data/shared-id/report.md." "the first mate's body or write-up link was lost"
+  assert_contains "$out" "second mate version of the shared id (since 2026-11-03)" "the second mate's differing row text was lost"
+  out=$(tx "$MG_MATE_A" show mates-id --full 2>&1) || fail "the first mate cannot read the record the second mapped onto: $out"
+  assert_contains "$out" "Second mate decision: ship it behind a flag." "the second mate's decision text was lost in the mate-to-mate mapping"
+  assert_grep "a-child - waits on the colliding id (since 2026-11-02) blocked-by: shared-id" "$MG_PRIMARY/data/backlog.md" \
+    "a blocked-by link no longer names the one record of its blocker"
   assert_grep "a-ancient" "$MG_PRIMARY/data/done-archive.md" "the mate's done archive was lost"
   assert_equals "" "$(ids_in "$MG_MATE_A/data/backlog.md")" "a mate list still holds tasks after the merge"
   assert_present "$MG_PRIMARY/data/backlog-merge-backup/stamp1/amate/backlog.md" "the mate list was not backed up"
   assert_present "$MG_PRIMARY/data/backlog-merge-backup/stamp1/main/backlog.md" "the main list was not backed up"
   assert_grep "mate version of the shared id" "$MG_PRIMARY/data/backlog-merge-backup/stamp1/amate/backlog.md" \
     "the backup does not hold the original mate list"
-  assert_contains "$(tx "$MG_MATE_A" list 2>&1)" amate-shared-id "the mate cannot see its task after the merge"
+  assert_contains "$(tx "$MG_MATE_A" list 2>&1)" a-blocker "the mate cannot see its task after the merge"
   assert_not_contains "$(tx "$MG_MATE_A" list 2>&1)" b-live "the mate sees another mate's task after the merge"
-  pass "apply keeps every task, maps collisions, preserves bodies and links, and backs up first"
+  pass "apply keeps every task, maps same-id records onto one with a merge note, preserves bodies and links, and backs up first"
 }
 
 test_merge_apply_is_idempotent() {
@@ -407,20 +421,59 @@ test_merge_apply_is_idempotent() {
 }
 
 test_merge_recovers_after_an_interrupted_apply() {
-  local out
+  local out before
   seed_merge_fixture mg-resume
-  # Simulate a crash after the main list and owners were written but before the
-  # mate list was reset: the mate still holds tasks that main already has.
-  cp "$MG_MATE_B/data/backlog.md" "$TMP_ROOT/mg-resume-b.keep"
+  cp "$MG_MATE_A/data/done-archive.md" "$TMP_ROOT/mg-resume-a-archive.keep"
   merge_run "$MG_PRIMARY" --apply >/dev/null 2>&1 || fail "apply failed"
-  cp "$TMP_ROOT/mg-resume-b.keep" "$MG_MATE_B/data/backlog.md"
+  before=$(cat "$MG_PRIMARY/data/backlog.md" "$MG_PRIMARY/data/backlog-owners.tsv" "$MG_PRIMARY/data/done-archive.md")
+  # Simulate a crash after the main list, owners and main archive were written
+  # but before the mate archive and lists were reset. The mate lists come back
+  # in a different row and section order, so detection cannot lean on order.
+  cp "$TMP_ROOT/mg-resume-a-archive.keep" "$MG_MATE_A/data/done-archive.md"
+  cat > "$MG_MATE_A/data/backlog.md" <<'EOF'
+## Done
+- [x] a-old - finished long ago (done 2026-10-01)
+
+## Queued
+- [ ] mates-id - first mate version of an id only the mates use (since 2026-11-02)
+- [ ] login-fix - fix the login page (since 2026-11-02)
+- [ ] dup-id - identical everywhere (since 2026-11-01)
+  Same body.
+- [ ] a-child - waits on the colliding id (since 2026-11-02) blocked-by: shared-id
+- [ ] a-blocker - a blocker (since 2026-11-02)
+- [ ] shared-id - mate version of the shared id (since 2026-11-02)
+  Mate body line with a write-up link data/shared-id/report.md.
+
+## In flight
+EOF
+  cat > "$MG_MATE_B/data/backlog.md" <<'EOF'
+## Queued
+- [ ] mates-id - second mate version of an id only the mates use (since 2026-11-03)
+  Second mate decision: ship it behind a flag.
+- [ ] shared-id - second mate version of the shared id (since 2026-11-03)
+
+## In flight
+- [ ] b-live - b work in flight (since 2026-11-03)
+
+## Done
+EOF
   out=$(merge_run "$MG_PRIMARY" 2>&1) || fail "the dry run after an interruption failed: $out"
-  assert_contains "$out" "ALREADY  bmate  shared-id  already merged as bmate-shared-id" "a half-merged task was not recognised"
+  assert_contains "$out" "ALREADY  amate  shared-id  already carried as a merge note" "a half-merged mapping was not recognised"
+  assert_contains "$out" "ALREADY  bmate  shared-id  already carried as a merge note" "a second half-merged mapping was not recognised"
+  assert_contains "$out" "ALREADY  bmate  mates-id  already carried as a merge note" "a half-merged mate-to-mate mapping was not recognised"
+  assert_contains "$out" "ALREADY  amate  mates-id  already merged" "a moved record that gained a note was not recognised"
+  assert_contains "$out" "ALREADY  amate  a-child  already merged" "a blocked task was not recognised"
   assert_contains "$out" "ALREADY  bmate  b-live" "an already merged task was not recognised"
+  assert_contains "$out" "ARCHIVE  amate  its done archive is already in the main archive" "an appended archive was not recognised"
+  assert_contains "$out" "summary: 0 task(s) to merge" "the rerun plans to write a task or note again"
   merge_run "$MG_PRIMARY" --apply >/dev/null 2>&1 || fail "the resume apply failed"
-  assert_equals "10" "$(ids_in "$MG_PRIMARY/data/backlog.md" | wc -l | tr -d ' ')" "the resume duplicated or dropped a task"
-  assert_equals "" "$(ids_in "$MG_MATE_B/data/backlog.md")" "the resume left tasks in the mate list"
-  pass "a merge interrupted before the mate lists were reset resumes without duplicates"
+  assert_equals "$before" "$(cat "$MG_PRIMARY/data/backlog.md" "$MG_PRIMARY/data/backlog-owners.tsv" "$MG_PRIMARY/data/done-archive.md")" \
+    "the resume changed the shared list, owners, or archive"
+  assert_equals "1" "$(grep -c 'a-ancient' "$MG_PRIMARY/data/done-archive.md")" "the resume appended the mate archive twice"
+  assert_equals "" "$(ids_in "$MG_MATE_A/data/backlog.md")" "the resume left tasks in the first mate list"
+  assert_equals "" "$(ids_in "$MG_MATE_B/data/backlog.md")" "the resume left tasks in the second mate list"
+  assert_equals "" "$(cat "$MG_MATE_A/data/done-archive.md")" "the resume left the mate archive in place"
+  pass "a merge interrupted before the mate lists and archive were reset resumes without adding a task, note, or archive twice"
 }
 
 test_merge_refuses_text_it_would_lose() {
