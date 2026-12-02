@@ -5407,6 +5407,33 @@ done
 chain_pe "$HORPH" retire chain-orphan >/dev/null
 pass "a chained listener still stops once its owner lease and primary are gone"
 
+# A lock pid recycled onto a newer harness-like process is not the primary that
+# wrote the lock: that process is alive and named claude, but it started after
+# the lock was last written, so it does not rescue the stale lease.
+HRECYCLED="$TMP_ROOT/chain-recycled"; new_home "$HRECYCLED"
+fm_test_track_procevent_home "$HRECYCLED"
+chain_primary_start "$HRECYCLED"
+touch -t 202001010000 "$HRECYCLED/state/.lock"
+mkdir -p "$TMP_ROOT/chain-recycled-src"
+chain_pe "$HRECYCLED" register chainplain chain-recycled -- "$ROUND_SOURCE" "$TMP_ROOT/chain-recycled-src" >/dev/null
+chain_pe "$HRECYCLED" start chain-recycled >/dev/null 2>&1 &
+chain_start_pid=$!
+printf 'first\n' > "$TMP_ROOT/chain-recycled-src/next"
+wait "$chain_start_pid" || fail "the recycled-pid fixture's first round failed"
+wait_for_lines "$TMP_ROOT/chain-recycled-src/launches" 2 300 \
+  || fail "the recycled-pid fixture never chained a successor"
+chain_deadline=$((SECONDS + 30))
+while pgrep -f "$ROUND_SOURCE $TMP_ROOT/chain-recycled-src" >/dev/null 2>&1; do
+  [ "$SECONDS" -lt "$chain_deadline" ] \
+    || fail "a recycled lock pid kept a chained listener alive past its lease"
+  sleep 0.2
+done
+kill -0 "$CHAIN_PRIMARY_PID" 2>/dev/null \
+  || fail "the recycled-pid holder exited before the listener stopped"
+chain_primary_stop
+chain_pe "$HRECYCLED" retire chain-recycled >/dev/null
+pass "a chained listener stops when the lock pid was recycled after the lock was written"
+
 # Rounds that do not leave a listener wanted are not chained: a failed read is
 # repaired by reconcile's paced retry, a terminal result retires the source.
 HFAIL="$TMP_ROOT/chain-failed"; new_home "$HFAIL"

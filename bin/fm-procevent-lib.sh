@@ -318,12 +318,32 @@ fm_procevent_launch_floor_wait() {  # <state-root> <source-id> <registration-ide
   return 0
 }
 
+# Print how many whole seconds process $1 has been running, or fail. POSIX ps
+# reports elapsed time as [[dd-]hh:]mm:ss on both procps and BSD.
+fm_procevent_pid_age_seconds() {  # <pid>
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  LC_ALL=C ps -o etime= -p "$1" 2>/dev/null | awk '
+    NF {
+      t = $1; d = 0
+      if (index(t, "-")) { d = substr(t, 1, index(t, "-") - 1); t = substr(t, index(t, "-") + 1) }
+      if (d !~ /^[0-9]+$/ || t !~ /^[0-9]+(:[0-9]+){1,2}$/) exit 1
+      n = split(t, p, ":"); s = 0
+      for (i = 1; i <= n; i++) s = s * 60 + p[i]
+      print d * 86400 + s; ok = 1; exit 0
+    }
+    END { exit !ok }'
+}
+
 # True while the owning home's primary session provably still runs: the home's
-# session lock names a live, identity-verified harness process. This is a
-# harness-agnostic fact about the home itself, so it does not depend on which
-# harness is the primary or on whether a watcher cycle happens to be armed.
+# session lock names a live, identity-verified harness process that started no
+# later than the lock was written, so it can be the process that wrote it. A
+# lock pid recycled onto a newer harness-like process started after the lock
+# was written and is not accepted; neither is a holder whose start cannot be
+# read. This is a harness-agnostic fact about the home itself, so it does not
+# depend on which harness is the primary or on whether a watcher cycle happens
+# to be armed.
 fm_procevent_owner_primary_present() {  # <state-root>
-  local dir=${BASH_SOURCE[0]%/*}
+  local dir=${BASH_SOURCE[0]%/*} holder_age lock_mtime now
   [ "$dir" != "${BASH_SOURCE[0]}" ] || dir=.
   if ! command -v fm_session_lock_inspect >/dev/null 2>&1; then
     # fm-session-lock-lib.sh stays an analysis boundary: it is a canonical lint
@@ -333,7 +353,11 @@ fm_procevent_owner_primary_present() {  # <state-root>
     . "$dir/fm-session-lock-lib.sh" || return 1
   fi
   fm_session_lock_inspect "$1" || return 1
-  [ "$FM_LOCK_INSPECT_STATE" = held ]
+  [ "$FM_LOCK_INSPECT_STATE" = held ] || return 1
+  holder_age=$(fm_procevent_pid_age_seconds "$FM_LOCK_INSPECT_PID") || return 1
+  lock_mtime=$(fm_path_mtime "$1/.lock") || return 1
+  fm_epoch_seconds_to now
+  [ $((now - holder_age)) -le $((lock_mtime + 1)) ]
 }
 
 # True while the owning home is provably still active: a fresh lease, or a stale
