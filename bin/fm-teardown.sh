@@ -4289,6 +4289,14 @@ else
 fi
 fm_lock_release "$META_LOCK"
 META_LOCK_HELD=0
+# A review board this task still owns would otherwise route the owner's answer
+# to the steering inbox removed above, so it returns to this home now that the
+# task record is gone. A failure here only delays that: every capture whose
+# owner has no record already wakes this home (bin/fm-procevent.sh header).
+if [ -d "$STATE/procevent" ]; then
+  FM_HOME="$FM_HOME" FM_STATE_OVERRIDE="$STATE" "$SCRIPT_DIR/fm-procevent.sh" release-task "$ID" \
+    || echo "warning: could not hand $ID's review boards back to this home; their captured answers still reach it" >&2
+fi
 if [ "$KIND" != scout ] && [ "$KIND" != secondmate ] && [ "$MODE" != local-only ]; then
   "$FM_ROOT/bin/fm-fleet-sync.sh" "$PROJ" || true
 fi
