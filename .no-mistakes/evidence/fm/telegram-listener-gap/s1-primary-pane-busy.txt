@@ -1,0 +1,8 @@
+  - Run it yourself in short chunks: use waits under 2 minutes each, such as ! sleep 110, repeated as many times as you need.
+✻ Crunched for 2m 3s · done 3:28 PM
+                                                                                                                                                Update available · run brew upgrade claude-code@latest
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Opus 5.5 | 01M8XEK7R768FEKX0BZ8NQYH9J | ctx 5% | $0.45
+  ⏵⏵ don't ask on (shift+tab to cycle) · ← 1 agent

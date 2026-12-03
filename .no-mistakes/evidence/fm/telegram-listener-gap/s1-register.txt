@@ -1,0 +1,3 @@
+registered: tg-listener (file-signal from org.firstmate.example.file-signal@1.0.0)
+owner-token: sha256:e5c7a22d881aa8d26d633e422af9f38cb802577fce120715ecd8e7d8b0945c3e
+retire: bin/fm-procevent.sh retire tg-listener --if-owner sha256:e5c7a22d881aa8d26d633e422af9f38cb802577fce120715ecd8e7d8b0945c3e

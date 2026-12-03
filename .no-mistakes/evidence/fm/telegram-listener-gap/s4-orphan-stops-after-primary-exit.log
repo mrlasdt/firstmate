@@ -1,0 +1,9 @@
+# Scenario 4: lab primary (claude pid 20392, lock holder) killed; runners must stop on their own
+lease_age_before=608s lease=30s check=5s
+runners_before=[83892 85106 85765 85770 ]
+t+0 killed lab tmux server
+t+0s primary_alive=yes runners=[83892 85106 ] polls=21
+t+5s primary_alive=no runners=[83892 85106 87327 ] polls=22
+t+10s primary_alive=no runners=[] polls=22
+STOPPED at t+10s
+t+41s recheck runners=[] polls=22

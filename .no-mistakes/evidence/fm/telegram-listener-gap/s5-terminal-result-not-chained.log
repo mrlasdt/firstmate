@@ -1,0 +1,23 @@
+# Scenario 5: unmodified shipped example (terminal result) - one round, then retired, no successor
+## register
+registered: tg-listener (file-signal from org.firstmate.example.file-signal@1.0.0)
+owner-token: sha256:e823a2fdfa074d595212023c2bf8524ae189d2828ef16af00016201e8b9a0267
+retire: bin/fm-procevent.sh retire tg-listener --if-owner sha256:e823a2fdfa074d595212023c2bf8524ae189d2828ef16af00016201e8b9a0267
+## start (attached)
+not-autohandled: tg-listener (left for the handler; still unacknowledged)
+retired: tg-listener (adapter classified the captured result terminal)
+captured: ./tg-listener.1.result
+start_exit=0
+t+5s runners=[] registration_present=no
+t+10s runners=[] registration_present=no
+t+15s runners=[] registration_present=no
+t+20s runners=[] registration_present=no
+t+25s runners=[] registration_present=no
+t+30s runners=[] registration_present=no
+## inbox
+tg-listener.1.adapter
+tg-listener.1.extension
+tg-listener.1.result
+final message
+## list
+no sources registered

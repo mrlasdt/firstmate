@@ -1,0 +1,38 @@
+# Scenario 2: pre-fix baseline (base 52e1f45 bin), same lab setup, message sent at t+80 with no reconcile
+## driver log
+t+10s lease_age=0s runner_pids=[6907 6912 8489 10908 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+15s lease_age=0s runner_pids=[6907 6912 8489 10908 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+20s lease_age=1s runner_pids=[6907 6912 8489 10908 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+25s lease_age=1s runner_pids=[6907 6912 8489 10908 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+30s lease_age=3s runner_pids=[6907 6912 8489 10908 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+35s lease_age=1s runner_pids=[6907 6912 8489 10908 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+40s lease_age=3s runner_pids=[8489 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+45s lease_age=8s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+50s lease_age=13s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+55s lease_age=18s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+60s lease_age=23s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+65s lease_age=28s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+70s lease_age=33s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+75s lease_age=38s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+80s SEND message 1
+t+80s lease_age=43s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+85s lease_age=48s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+90s lease_age=53s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+95s lease_age=58s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+100s lease_age=63s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+105s lease_age=68s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+110s lease_age=73s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+115s lease_age=78s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+120s lease_age=83s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+130s lease_age=93s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+135s lease_age=98s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+t+140s lease_age=103s runner_pids=[] polls=1 results=0 lock=20392 primary_alive=yes
+DONE
+## first start output
+no-result: tg-listener (exit 0)
+first start exit=0 at 15:31:07
+## procevent-inbox results
+## signal file still unread
+message 1 sent mid-turn
+## polls
+1796286639.878

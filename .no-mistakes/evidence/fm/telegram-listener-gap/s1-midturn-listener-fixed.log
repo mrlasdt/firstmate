@@ -1,0 +1,60 @@
+# Scenario 1 (fix, commit 04b290ca): Telegram-like extension listener while the primary is mid-turn
+# lab primary: real claude pid 20392 holds state/.lock and is blocked in '! sleep 900'; FM_PROCEVENT_OWNER_LEASE_SECONDS=30; no reconcile/ensure-listening/list was run
+# lock: lock: held by live harness pid 20392
+t+15s lease_age=1s runner_pids=[58702 58706 59443 60528 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+20s lease_age=1s runner_pids=[58702 58706 59443 60528 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+25s lease_age=1s runner_pids=[58702 58706 59443 60528 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+30s lease_age=2s runner_pids=[87378 88373 ] polls=1 results=0 lock=20392 primary_alive=yes
+t+35s lease_age=7s runner_pids=[87378 88373 89833 ] polls=2 results=0 lock=20392 primary_alive=yes
+t+40s lease_age=12s runner_pids=[87378 88373 89833 ] polls=2 results=0 lock=20392 primary_alive=yes
+t+45s lease_age=17s runner_pids=[87378 88373 89833 ] polls=2 results=0 lock=20392 primary_alive=yes
+t+50s lease_age=22s runner_pids=[87378 88373 89833 ] polls=2 results=0 lock=20392 primary_alive=yes
+t+55s lease_age=27s runner_pids=[87378 88373 89833 ] polls=2 results=0 lock=20392 primary_alive=yes
+t+60s lease_age=32s runner_pids=[12005 12611 13485 ] polls=3 results=0 lock=20392 primary_alive=yes
+t+70s lease_age=42s runner_pids=[12005 12611 13485 ] polls=3 results=0 lock=20392 primary_alive=yes
+t+75s lease_age=47s runner_pids=[12005 12611 13485 ] polls=3 results=0 lock=20392 primary_alive=yes
+t+80s SEND message 1
+t+80s lease_age=52s runner_pids=[12005 12611 13485 ] polls=3 results=1 lock=20392 primary_alive=yes
+t+81s PICKED UP message 1 latency=1.23s
+t+85s lease_age=57s runner_pids=[12611 39204 ] polls=3 results=1 lock=20392 primary_alive=yes
+t+90s lease_age=62s runner_pids=[39204 39995 40704 ] polls=4 results=1 lock=20392 primary_alive=yes
+t+95s lease_age=67s runner_pids=[39204 39995 40704 ] polls=4 results=1 lock=20392 primary_alive=yes
+t+100s lease_age=72s runner_pids=[39204 39995 40704 ] polls=4 results=1 lock=20392 primary_alive=yes
+t+105s lease_age=77s runner_pids=[39204 39995 40704 ] polls=4 results=1 lock=20392 primary_alive=yes
+t+115s lease_age=87s runner_pids=[62884 63878 64975 ] polls=4 results=1 lock=20392 primary_alive=yes
+t+120s lease_age=92s runner_pids=[62884 63878 65717 ] polls=5 results=1 lock=20392 primary_alive=yes
+t+125s lease_age=97s runner_pids=[62884 63878 65717 ] polls=5 results=1 lock=20392 primary_alive=yes
+t+130s lease_age=102s runner_pids=[62884 63878 65717 ] polls=5 results=1 lock=20392 primary_alive=yes
+t+135s lease_age=107s runner_pids=[62884 63878 65717 ] polls=5 results=1 lock=20392 primary_alive=yes
+t+140s lease_age=112s runner_pids=[62884 63878 65717 ] polls=5 results=1 lock=20392 primary_alive=yes
+t+145s lease_age=117s runner_pids=[89880 90640 ] polls=5 results=1 lock=20392 primary_alive=yes
+t+150s lease_age=122s runner_pids=[89880 90640 91990 ] polls=6 results=1 lock=20392 primary_alive=yes
+t+155s lease_age=127s runner_pids=[89880 90640 91990 ] polls=6 results=1 lock=20392 primary_alive=yes
+t+160s lease_age=132s runner_pids=[89880 90640 91990 ] polls=6 results=1 lock=20392 primary_alive=yes
+t+165s lease_age=137s runner_pids=[89880 90640 91990 ] polls=6 results=1 lock=20392 primary_alive=yes
+t+170s SEND message 2
+t+170s lease_age=142s runner_pids=[89880 90640 91990 ] polls=6 results=1 lock=20392 primary_alive=yes
+t+171s PICKED UP message 2 latency=1.18s
+t+175s lease_age=147s runner_pids=[20339 89880 90640 ] polls=6 results=2 lock=20392 primary_alive=yes
+t+180s lease_age=152s runner_pids=[21115 21865 22714 ] polls=7 results=2 lock=20392 primary_alive=yes
+t+190s lease_age=162s runner_pids=[21115 21865 22714 ] polls=7 results=2 lock=20392 primary_alive=yes
+t+195s lease_age=167s runner_pids=[21115 21865 22714 ] polls=7 results=2 lock=20392 primary_alive=yes
+t+200s lease_age=172s runner_pids=[21115 21865 22714 ] polls=7 results=2 lock=20392 primary_alive=yes
+t+205s lease_age=177s runner_pids=[50644 51330 52300 ] polls=7 results=2 lock=20392 primary_alive=yes
+t+210s lease_age=182s runner_pids=[50644 51330 52300 ] polls=8 results=2 lock=20392 primary_alive=yes
+t+215s lease_age=187s runner_pids=[50644 51330 52300 ] polls=8 results=2 lock=20392 primary_alive=yes
+t+220s lease_age=192s runner_pids=[50644 51330 52300 ] polls=8 results=2 lock=20392 primary_alive=yes
+t+225s lease_age=197s runner_pids=[50644 51330 52300 ] polls=8 results=2 lock=20392 primary_alive=yes
+DONE
+# first attached start:
+no-result: tg-listener (exit 0)
+first start exit=0 at 15:26:42
+# captured results:
+tg-listener.1.result: message 1 sent mid-turn
+tg-listener.2.result: message 2 sent mid-turn
+# wake queue delivered to the primary (state/.wake-queue):
+1796286456	1	check	procevent:tg-listener:1	check: procevent file-signal tg-listener 1
+1796286457	2	check	procevent:tg-listener:1	check: procevent file-signal tg-listener 1
+1796286545	3	check	procevent:tg-listener:2	check: procevent file-signal tg-listener 2
+1796286546	4	check	procevent:tg-listener:1	check: procevent file-signal tg-listener 1
+1796286547	5	check	procevent:tg-listener:2	check: procevent file-signal tg-listener 2

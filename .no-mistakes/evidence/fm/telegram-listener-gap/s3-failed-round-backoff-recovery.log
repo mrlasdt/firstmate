@@ -1,0 +1,30 @@
+t0=1796286865 results_before=2 polls_before=      16
+t+0 inbox replaced by a directory (extension poll now throws)
+t+70s directory removed, message written
+t+70s PICKED UP latency=.05s
+## poll timestamps since t0 (seconds after t0, gap from previous)
+poll at t+27.7s
+poll at t+46.5s gap=18.8s
+poll at t+65.8s gap=19.3s
+DONE
+## NOTE: the t+70 'PICKED UP' line above is spurious: the driver counted result 3 (the host-error notice written at ~t+4 for the failed poll), not the recovery message.
+## later polls (epoch):
+1796286859.362
+1796286892.674
+1796286911.509
+1796286930.808
+1796286966.333
+1796286983.468
+## message written at epoch 1796286935; result 4 written at epoch 1796286966 (latency 31s)
+## result 3 (failed round host error):
+{"code":"process-failed","extension_id":"org.firstmate.example.file-signal","operation":"source.poll","schema":"firstmate.process-event-extension-error.v1"}
+
+## result 4:
+message after recovery
+## wake queue tail
+1796286878	9	check	procevent:tg-listener:3	check: procevent file-signal tg-listener 3
+1796286967	10	check	procevent:tg-listener:4	check: procevent file-signal tg-listener 4
+1796286971	11	check	procevent:tg-listener:1	check: procevent file-signal tg-listener 1
+1796286972	12	check	procevent:tg-listener:2	check: procevent file-signal tg-listener 2
+1796286973	13	check	procevent:tg-listener:3	check: procevent file-signal tg-listener 3
+1796286974	14	check	procevent:tg-listener:4	check: procevent file-signal tg-listener 4
