@@ -139,8 +139,9 @@
 # Every other condition above still holds: open, not a draft, mergeable, free
 # of conflicts, any --expected-head, and the --match-head-commit binding. The
 # live head must also equal the pr_head recorded when the ready report was
-# registered, the head local CI verified, and with neither that pr_head nor
-# --expected-head the merge is refused. A BEHIND pull request is refused rather
+# registered, the head local CI verified; that pr_head binds only while the
+# recorded pr= is the pull request being merged, and with neither that pr_head
+# nor --expected-head the merge is refused. A BEHIND pull request is refused rather
 # than updated, because the updated head would not be the one local CI
 # verified. An accepted merge appends merge_checks_waived=local-ci to the task
 # record. Merge authority is unchanged, and GitLab and Forgejo are unaffected.
@@ -750,7 +751,9 @@ fi
 # registry posture) treats the pipeline's local test, lint, and format steps as
 # its CI, the captain-approved standing waiver for GitHub checks. Its merge is
 # bound instead to the pr_head recorded when the ready report was registered,
-# the head local CI verified; that read also precedes the re-recording below.
+# the head local CI verified, but only when the recorded pr= is this URL (a
+# head recorded for an earlier PR does not bind this one); that read also
+# precedes the re-recording below.
 LOCAL_CI=
 LOCAL_CI_HEAD=
 if [ "$PROVIDER" = github ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
