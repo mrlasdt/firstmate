@@ -3570,6 +3570,139 @@ test_supplied_secondmate_questions_and_legacy_optional_fields() {
   pass "supplied secondmate questions preserve text with missing optional fields"
 }
 
+# Every secondmate row, activity window, decision fold, terminal capture, and
+# contribution row in this fixture is compared byte for byte with the output the
+# snapshot produced before its per-item reads were batched. After an intended
+# output change, rerun this script with FM_TEST_RECORD_SNAPSHOT=1 to re-record
+# tests/fixtures/fm-fleet-snapshot-recorded.json and review its diff.
+write_recorded_output_fixture() {  # <home> <alpha-home>
+  local home=$1 alpha=$2 mate registry
+  write_fixture "$home"
+  registry=$(cat "$home/data/secondmates.md")
+  write_domain_alpha_fixture "$home" "$alpha"
+  printf '%s\n' "$registry" >> "$home/data/secondmates.md"
+  mate=$(fixture_mate_home "$home")
+  {
+    printf 'working [at=1783790000] [key=sub-a]: started the subscription audit\n'
+    printf 'needs-decision [at=1783790100] [key=sub-b]: pick the retry budget\n'
+    printf 'blocked [at=1783790200] [key=sub-c]: waiting on the registry token\n'
+    printf 'working [at=1783790300] [key=sub-c]: resolved the registry token\n'
+    printf 'needs-decision [at=1783790400] [key=sub-b]: still need the retry budget\n'
+    printf 'done [at=1783790500]: unrelated audit chunk finished\n'
+  } >> "$home/state/mate.status"
+  printf 'needs-decision [key=api]: choose an API shape\n' >> "$home/state/ship-task.status"
+  touch -t 202607111700 "$home/state/"*.status "$mate/state/"*.status "$alpha/state/"*.status
+  refresh_local_secondmate_ledgers "$home"
+}
+
+recorded_snapshot_outputs() {  # <home> <fakebin> <alpha-home>
+  local home=$1 fakebin=$2 alpha=$3 mate
+  local bounded_view='.secondmate_current.records | map({id, parent_event, contradiction})'
+  mate=$(fixture_mate_home "$home")
+  {
+    PATH="$fakebin:$PATH" FM_HOME="$home" FM_SNAPSHOT_NOW=2026-07-11T18:00:00Z \
+      FM_SNAPSHOT_NOW_EPOCH=1783792800 FM_SNAPSHOT_TERMINAL_LINES=2 FM_SNAPSHOT_TERMINAL_BYTES=64 \
+      NET_LOG="$home/net.log" "$ROOT/bin/fm-fleet-snapshot.sh" --json
+    PATH="$fakebin:$PATH" FM_HOME="$home" FM_SNAPSHOT_NOW=2026-07-11T18:00:00Z \
+      FM_SNAPSHOT_NOW_EPOCH=1783792800 NET_LOG="$home/net.log" \
+      "$ROOT/bin/fm-fleet-snapshot.sh" --contribution-input
+    PATH="$fakebin:$PATH" FM_HOME="$home" FM_SNAPSHOT_NOW=2026-07-11T18:00:00Z \
+      FM_SNAPSHOT_NOW_EPOCH=1783792800 FM_SNAPSHOT_PARENT_ACTIVITY_LINES=4 \
+      FM_SNAPSHOT_PARENT_ACTIVITY_BYTES=300 FM_SNAPSHOT_PARENT_ACTIVITIES=2 \
+      NET_LOG="$home/net.log" "$ROOT/bin/fm-fleet-snapshot.sh" --json | jq "$bounded_view"
+    PATH="$fakebin:$PATH" FM_HOME="$home" FM_SNAPSHOT_NOW=2026-07-11T18:00:00Z \
+      FM_SNAPSHOT_NOW_EPOCH=1783792800 FM_SNAPSHOT_PARENT_ACTIVITY_LINES=4 \
+      FM_SNAPSHOT_PARENT_ACTIVITY_BYTES=4096 FM_SNAPSHOT_PARENT_ACTIVITIES=1 \
+      NET_LOG="$home/net.log" "$ROOT/bin/fm-fleet-snapshot.sh" --json | jq "$bounded_view"
+    PATH="$fakebin:$PATH" FM_HOME="$home" FM_BEARINGS_NOW=2026-07-11T18:00:00Z \
+      NET_LOG="$home/net.log" "$BEARINGS" --json --all-decisions
+  } | jq -S . | sed -e "s#$alpha#<ALPHA>#g" -e "s#$mate#<MATE>#g" -e "s#$home#<HOME>#g" \
+    -e "s#$TMP_ROOT#<TMP>#g" -e "s#${TMP_ROOT##*/}#<TMP>#g"
+}
+
+test_snapshot_output_matches_recorded_output() {
+  local home alpha fakebin out recorded="$ROOT/tests/fixtures/fm-fleet-snapshot-recorded.json"
+  home=$(make_home recorded-parent)
+  alpha="$TMP_ROOT/recorded-alpha-home"
+  write_recorded_output_fixture "$home" "$alpha"
+  fakebin=$(make_fakebin "$home"); : > "$home/net.log"
+  out=$(recorded_snapshot_outputs "$home" "$fakebin" "$alpha") || fail "recorded snapshot run failed"
+  if [ "${FM_TEST_RECORD_SNAPSHOT:-0}" = 1 ]; then
+    printf '%s\n' "$out" > "$recorded"
+  fi
+  printf '%s\n' "$out" | cmp -s - "$recorded" \
+    || fail "snapshot output drifted from the recorded output: $(printf '%s\n' "$out" | diff "$recorded" - | head -40)"
+  pass "fleet, contribution-input, and bearings JSON match the recorded output byte for byte"
+}
+
+write_scaled_snapshot_home() {  # <home> <tasks> <secondmates>
+  local home=$1 tasks=$2 mates=$3 i mate id
+  mkdir -p "$home/projects/wt"
+  printf '## In flight\n' > "$home/data/backlog.md"
+  : > "$home/data/secondmates.md"
+  i=1
+  while [ "$i" -le "$tasks" ]; do
+    id="task-$i"
+    printf -- '- [ ] %s - Task %s (repo: firstmate) (kind: ship) (since 2026-07-11)\n' "$id" "$i" >> "$home/data/backlog.md"
+    fm_write_meta "$home/state/$id.meta" "window=firstmate:fm-$id" "worktree=$home/projects/wt" \
+      "project=firstmate" "harness=claude" "kind=ship" "mode=no-mistakes"
+    printf 'working [key=a]: step one\nneeds-decision [key=b]: pick one\nworking [key=a]: step two\n' > "$home/state/$id.status"
+    i=$((i + 1))
+  done
+  printf '\n## Queued\n\n## Done\n' >> "$home/data/backlog.md"
+  i=1
+  while [ "$i" -le "$mates" ]; do
+    id="mate-$i"
+    mate="$home-mates/$id"
+    mkdir -p "$mate/state" "$mate/data" "$mate/config" "$mate/projects" "$mate/bin"
+    printf '# Firstmate fixture\n' > "$mate/AGENTS.md"
+    printf '%s\n' "$id" > "$mate/.fm-secondmate-home"
+    printf -- '- %s - domain %s (home: %s; scope: work %s; projects: sample; added 2026-07-13)\n' \
+      "$id" "$i" "$mate" "$i" >> "$home/data/secondmates.md"
+    fm_write_secondmate_meta "$home/state/$id.meta" "$mate" "firstmate:fm-$id" sample
+    printf 'working [key=k1]: phase one\nneeds-decision [key=k2]: choose\nworking [key=k1]: phase two\n' > "$home/state/$id.status"
+    printf '## In flight\n\n## Queued\n\n## Done\n- [x] p%s - Phase (repo: sample) (kind: ship) (done 2026-07-01)\n' "$i" > "$mate/data/backlog.md"
+    i=$((i + 1))
+  done
+  refresh_local_secondmate_ledgers "$home"
+}
+
+snapshot_jq_launches() {  # <out-var> <name> <tasks> <secondmates>
+  local home fakebin countbin log real
+  home=$(make_home "$2")
+  write_scaled_snapshot_home "$home" "$3" "$4"
+  fakebin=$(make_fakebin "$home")
+  countbin="$home/countbin"
+  log="$home/jq-launches.log"
+  real=$(PATH="$fakebin:$PATH" command -v jq) || fail "jq is not on PATH"
+  mkdir -p "$countbin"
+  : > "$log"
+  printf '#!/bin/bash\nprintf "jq\\n" >> %q\nexec %q "$@"\n' "$log" "$real" > "$countbin/jq"
+  chmod +x "$countbin/jq"
+  PATH="$countbin:$fakebin:$PATH" FM_HOME="$home" FM_SNAPSHOT_NOW=2026-07-11T18:00:00Z \
+    FM_SNAPSHOT_NOW_EPOCH=1783792800 NET_LOG="$home/net.log" \
+    "$ROOT/bin/fm-fleet-snapshot.sh" --json > "$home/snapshot.json" \
+    || fail "scaled snapshot $2 failed"
+  printf -v "$1" '%s' "$(wc -l < "$log" | tr -d ' ')"
+}
+
+# The fleet pane reruns this snapshot every minute, so its per-item cost is what
+# the machine pays. Batching cut jq launches from about 13 to 3 per added task and
+# from about 48 to 15 per added secondmate; the ceilings leave headroom for new
+# fields but fail if one-jq-per-field reads return.
+test_snapshot_jq_launches_stay_flat_per_task_and_secondmate() {
+  local t4 t8 s2 s4 per_task per_mate
+  snapshot_jq_launches t4 jq-tasks-4 4 0
+  snapshot_jq_launches t8 jq-tasks-8 8 0
+  snapshot_jq_launches s2 jq-mates-2 0 2
+  snapshot_jq_launches s4 jq-mates-4 0 4
+  per_task=$(( (t8 - t4) / 4 ))
+  per_mate=$(( (s4 - s2) / 2 ))
+  [ "$per_task" -le 6 ] || fail "jq launches per added task grew to $per_task (4 tasks: $t4, 8 tasks: $t8)"
+  [ "$per_mate" -le 24 ] || fail "jq launches per added secondmate grew to $per_mate (2: $s2, 4: $s4)"
+  pass "jq launches stay flat: $per_task per added task, $per_mate per added secondmate"
+}
+
 fm_test_run \
   test_full_captain_questions_survive_local_and_secondmate_projection \
   test_supplied_secondmate_questions_and_legacy_optional_fields \
@@ -3634,4 +3767,6 @@ fm_test_run \
   test_pr_repository_cap_and_expansion \
   test_per_repository_pr_cap_is_disclosed \
   test_quiet_mode_does_not_block_and_away_still_refuses \
-  test_projection_and_toon_fail_closed
+  test_projection_and_toon_fail_closed \
+  test_snapshot_output_matches_recorded_output \
+  test_snapshot_jq_launches_stay_flat_per_task_and_secondmate
