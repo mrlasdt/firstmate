@@ -79,7 +79,7 @@
 #            no open task-owned round. This is liveness repair only - it never
 #            discovers results by
 #            polling the source, because the child blocks on the source itself.
-#            It is not how a source keeps listening between clean rounds (the
+#            It is not how a source keeps listening between rounds (the
 #            exiting runner chains its own successor), and it is not the only
 #            thing keeping the owner lease alive: a stale lease is accepted
 #            while the session lock names a live verified primary, so a primary
