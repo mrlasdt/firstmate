@@ -4548,7 +4548,7 @@ SH
           # A secondmate with a local parent keeps its tasks in the parent's shared
           # list under its own owner, so carry the seeded tasks over to that list.
           cp "$home/data/backlog.md" "$parent/data/backlog.md"
-          awk '/^- \[[ x]\] / { print $3 "\torigin-mate" }' "$home/data/backlog.md" \
+          awk '/^- \[[ x]\] / { sub(/^- \[[ x]\] /, ""); print $1 "\torigin-mate" }' "$home/data/backlog.md" \
             > "$parent/data/backlog-owners.tsv"
           store=$parent
         fi
