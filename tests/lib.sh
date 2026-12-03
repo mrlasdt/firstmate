@@ -105,6 +105,11 @@ unset TASKS_AXI_FILE TASKS_AXI_BACKEND
 # can find the CLI; a case that verifies detection sets these itself.
 unset REX_SESSION REX_BLOCK
 
+# Clear the contributions reply-age override an operator shell exports; a
+# positive value adds a read to the contributions poll and changes the poll
+# cases' results. tests/fm-contributions.test.sh sets it in the cases that need it.
+unset FM_CONTRIBUTIONS_REPLY_AGE
+
 # Write the tracked default backlog configuration into a fixture home. Never copy
 # "$ROOT/.tasks.toml": an operator's primary checkout keeps a gitignored override
 # there (for example a beads backend at its live backlog), so a copy points the
@@ -116,7 +121,6 @@ backend = "markdown"
 
 [markdown]
 path = "data/backlog.md"
-archive = "data/done-archive.md"
 done_keep = 10
 TOML
 }
@@ -395,33 +399,6 @@ fm_test_named_shell() {
   else
     cp "$shell" "$path"
   fi
-}
-
-# fm_test_gnu_stat_shim <dir>: install <dir>/stat so a fixture that fakes a
-# MINGW `uname` (which makes the product call GNU `stat -c FMT`) still gets real
-# answers on a BSD host. GNU stat on the host is linked as is; BSD stat gets the
-# few GNU formats the product uses translated to their `-f` equivalents.
-fm_test_gnu_stat_shim() {
-  local dir=$1 real_stat
-  real_stat=$(command -v stat) || return 1
-  mkdir -p "$dir" || return 1
-  if "$real_stat" -c %Y "$dir" >/dev/null 2>&1; then
-    ln -sf "$real_stat" "$dir/stat"
-    return 0
-  fi
-  cat > "$dir/stat" <<SH
-#!/usr/bin/env bash
-if [ "\${1:-}" = -c ]; then
-  fmt=\$2
-  shift 2
-  fmt=\${fmt//%Y/%m}
-  fmt=\${fmt//%s/%z}
-  fmt=\${fmt//%a/%Lp}
-  exec "$real_stat" -f "\$fmt" "\$@"
-fi
-exec "$real_stat" "\$@"
-SH
-  chmod +x "$dir/stat"
 }
 
 # fm_test_timed <seconds> <command> [args...]: bound a command the way the
@@ -714,6 +691,50 @@ fm_fakebin() {
   local dir=$1 fakebin="$1/fakebin"
   mkdir -p "$fakebin"
   printf '%s\n' "$fakebin"
+}
+
+# fm_fake_gnu_stat <fakebin>
+# Drops a `stat` that answers GNU `-c FORMAT` on a BSD host. A fixture that fakes
+# a non-Darwin uname steers product mtime readers to GNU `stat -c`, which BSD
+# stat rejects; on a GNU host the shim simply runs the real stat.
+fm_fake_gnu_stat() {
+  local fakebin=$1 real
+  real=$(command -v stat) || return 1
+  cat > "$fakebin/stat" <<SH
+#!/usr/bin/env bash
+real='$real'
+SH
+  cat >> "$fakebin/stat" <<'SH'
+"$real" -c %Y / >/dev/null 2>&1 && exec "$real" "$@"
+args=()
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -c ] && [ "$#" -ge 2 ]; then
+    gnu=$2 bsd= i=0
+    while [ "$i" -lt "${#gnu}" ]; do
+      c=${gnu:i:1}
+      if [ "$c" = % ]; then
+        i=$((i + 1))
+        case ${gnu:i:1} in
+          Y) bsd+=%m ;; s) bsd+=%z ;;
+          d) bsd+=%d ;; i) bsd+=%i ;;
+          u) bsd+=%u ;; a) bsd+=%Lp ;; h) bsd+=%l ;;
+          *) printf 'unsupported stat specifier: %%%s\n' "${gnu:i:1}" >&2; exit 1 ;;
+        esac
+      else
+        bsd+=$c
+      fi
+      i=$((i + 1))
+    done
+    args+=(-f "$bsd")
+    shift 2
+  else
+    args+=("$1")
+    shift
+  fi
+done
+exec "$real" "${args[@]}"
+SH
+  chmod +x "$fakebin/stat"
 }
 
 fm_fake_exit0() {
