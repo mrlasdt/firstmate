@@ -2010,7 +2010,7 @@ scout_report_lines() {
 
 BACKLOG_JSON=$(backlog_json) || { echo "fm-fleet-snapshot: backlog read failed" >&2; exit 1; }
 contribution_tasks_json() {
-  local meta id merge_authority c_kind c_pr c_pr_head
+  local meta id merge_authority c_kind c_pr c_pr_head c_local_ci
   local -a fields=()
   for meta in "$STATE"/*.meta; do
     [ -f "$meta" ] && [ ! -L "$meta" ] || continue
@@ -2020,15 +2020,16 @@ contribution_tasks_json() {
     if fm_merge_authority_resolve "$FM_HOME" "$STATE" "$meta" "$id"; then
       merge_authority=$FM_MERGE_AUTHORITY
     fi
-    fm_meta_read "$meta" c_ kind pr pr_head
-    fields+=("$id" "$c_kind" "$c_pr" "$c_pr_head" "$merge_authority")
+    fm_meta_read "$meta" c_ kind pr pr_head local_ci
+    fields+=("$id" "$c_kind" "$c_pr" "$c_pr_head" "$merge_authority" "$c_local_ci")
   done
-  # One jq builds every row from NUL-separated fields, five per task; a shell
+  # One jq builds every row from NUL-separated fields, six per task; a shell
   # value cannot hold NUL, so no field can split.
   [ "${#fields[@]}" -gt 0 ] || { jq -n '[]'; return; }
   printf '%s\0' "${fields[@]}" | jq -Rs 'split("\u0000")[:-1] as $f
-    | [range(0; $f | length; 5) as $i
-      | {id:$f[$i],kind:$f[$i + 1],pr:{url:$f[$i + 2],head:$f[$i + 3]},merge_authority:$f[$i + 4]}]'
+    | [range(0; $f | length; 6) as $i
+      | {id:$f[$i],kind:$f[$i + 1],pr:{url:$f[$i + 2],head:$f[$i + 3]},merge_authority:$f[$i + 4],
+         local_ci:(if $f[$i + 5] == "on" then "on" else "off" end)}]'
 }
 
 if [ "$OUTPUT_MODE" = contribution-input ]; then

@@ -27,6 +27,16 @@
 # and appends " pr=manual" to the Delivery contract line, which bin/fm-spawn.sh
 # checks against the registry like the forge. fm_pr_text_valid refuses it on any
 # other mode or forge.
+# The optional eighth argument is the task's local-CI posture, on|off,
+# defaulting to off: `on` is bin/fm-brief.sh --local-ci on, the registry's
+# `+local-ci` token (bin/fm-project-mode.sh owns what it means). The repository's
+# CI commands run locally are the CI, so the block tells the worker to report
+# `PR <url> local CI green` once the PR is open instead of waiting on GitHub
+# checks (a no-mistakes run skips its `ci` step, so nothing watches, rebases,
+# or fixes the PR after local CI verified its head), and appends
+# " local-ci=on" to the Delivery contract line, which
+# bin/fm-spawn.sh checks against the registry. fm_local_ci_valid refuses it on
+# local-only and with a forge binding.
 # The optional sixth argument is the task's recorded upstream consent for a
 # firstmate-repository contribution (bin/fm-role-lib.sh owns the boundary): a
 # captain-approved <host>/<owner>/<repo> publication scope for this one task,
@@ -42,7 +52,8 @@
 # refs as that refresh left them.
 # The check tests that head, not whether some branch moved. In no-mistakes
 # mode the pre-validation `done: {summary}` is the pipeline handoff and is
-# not gated; only the later CI-ready `done: PR <url> checks green` is, or on a
+# not gated; only the later CI-ready `done: PR <url> checks green` (or `local
+# CI green` on a +local-ci project) is, or on a
 # Gerrit project the later `done: PR <change url> published for review`. The
 # named head is the worker copy's HEAD, except that a done naming the task's
 # recorded pr= passes when the forge holds that head: a forge-reported
@@ -225,6 +236,34 @@ fm_pr_text_valid() {  # <pr> <mode> <forge> <caller>
   fi
   if [ "$forge" != none ]; then
     echo "error: $caller: pr=manual ships on a GitHub-style forge with no forge binding only, not forge=$forge" >&2
+    return 1
+  fi
+  return 0
+}
+
+# Closed-set gate for the local-CI posture (the registry's +local-ci token):
+# the repository's CI commands run locally on the PR head are the CI, so the
+# worker reports ready once the PR is open and fm-pr-merge.sh merges without
+# GitHub checks. Only a PR-opening mode takes it, and only with no forge
+# binding: gerrit and external open no pull request, and the forgejo merge path
+# keeps its own check guard.
+fm_local_ci_valid() {  # <local-ci> <mode> <forge> <caller>
+  local local_ci=$1 mode=$2 forge=$3 caller=$4
+  case "$local_ci" in
+    off) return 0 ;;
+    on) ;;
+    *)
+      echo "error: $caller: unknown local-CI posture '$local_ci' (expected on or off)" >&2
+      return 1 ;;
+  esac
+  case "$mode" in
+    no-mistakes|direct-PR) ;;
+    *)
+      echo "error: $caller: local-ci=on ships mode=no-mistakes or mode=direct-PR only - mode=$mode opens no pull request" >&2
+      return 1 ;;
+  esac
+  if [ "$forge" != none ]; then
+    echo "error: $caller: local-ci=on ships on a GitHub-style forge with no forge binding only, not forge=$forge" >&2
     return 1
   fi
   return 0
@@ -429,8 +468,8 @@ EOF
 # The forge-independent middle of the no-mistakes contract: how a worker drives
 # the pipeline, what `--intent` may carry, and the two firstmate-specific rules.
 # Written once; only the two sentences about a green PR depend on the forge,
-# because on gerrit, and under pr=manual (the `no-ci` argument), the ci step is
-# skipped and the drive call never reports a green PR.
+# because on gerrit, under pr=manual, and under +local-ci (the `no-ci`
+# argument), the ci step is skipped and the drive call never reports a green PR.
 fm_nm_driving_block() {  # <forge|no-ci>
   local pr_return_line='' pr_reattach_clause=';' drive_block wait_cfg
   if [ "$1" != gerrit ] && [ "$1" != no-ci ]; then
@@ -509,8 +548,14 @@ EOF
 # check holds unchanged. The worker then opens or updates the PR and watches its
 # checks itself. Shaped like the gerrit block: skip flags, the shared driving
 # block, then what to do once the run passes. Callers are fm_dod_block only.
-fm_dod_manual_pr_block() {  # <branch> <forge-cli> <draft-check> <contract-suffix> <nm-base> <pr-base>
-  local branch=$1 forge_cli=$2 draft_check=$3 suffix=$4 nm_base=$5 pr_base=$6
+fm_dod_manual_pr_block() {  # <branch> <forge-cli> <draft-check> <contract-suffix> <nm-base> <pr-base> [<local-ci>]
+  local branch=$1 forge_cli=$2 draft_check=$3 suffix=$4 nm_base=$5 pr_base=$6 local_ci=${7:-off}
+  local checks_step ready_report='checks green'
+  checks_step="4. Wait for the PR's checks with \`$forge_cli pr checks <number> --watch\`, under the ten-minute command limit as the driving block bounds its waits, and run the same command again whenever it returns with checks still pending. \`$forge_cli pr checks\` exits 1 when the project reports no checks at all: that is not a failed check and needs no fix. If a check fails, commit the fix, drive a new run with the same \`--skip pr,ci\`, and update the PR text if the change affects it."
+  if [ "$local_ci" = on ]; then
+    ready_report='local CI green'
+    checks_step="4. Local CI is the CI on this project: the run's \`test\` and \`lint\` steps, which passed before the push, are the evidence, so summarize them in the PR body and do not wait on GitHub checks, which never run here."
+  fi
   cat <<EOF
 # Definition of done
 Delivery contract: mode=no-mistakes$suffix pr=manual
@@ -530,21 +575,23 @@ When the run's outcome is passed, passed-with-skips, or passed-with-override, wr
 1. Write the PR body to a file of your own under the scratch location rule 2 names, and verify it with \`head\` before using it. Match the title and body style of the project's recent merged PRs and its contribution guide, in plain English for a reviewer who lacks your context, with no direct address, and keep any issue reference the captain's intent names.
 2. Find the PR for your branch first (\`$forge_cli pr list --head <branch>\`). If one exists, update its title and body with \`$forge_cli pr edit <number> --title '<title>' --body-file <path>\`. Otherwise open it with \`$forge_cli pr create\` from the branch the run pushed, ready for review, not a draft$pr_base.
 3. Never post a comment or review on the PR or on any other thread, and never rely on the pipeline for the PR text: it is yours on every push.
-4. Wait for the PR's checks with \`$forge_cli pr checks <number> --watch\`, under the ten-minute command limit as the driving block bounds its waits, and run the same command again whenever it returns with checks still pending. \`$forge_cli pr checks\` exits 1 when the project reports no checks at all: that is not a failed check and needs no fix. If a check fails, commit the fix, drive a new run with the same \`--skip pr,ci\`, and update the PR text if the change affects it.
+$checks_step
 Then read the PR back from the forge and confirm it is not a draft $draft_check
 A draft cannot be merged, so a done report on one leaves the merge unasked.
-Then append \`done [at=<epoch>]: PR {url} checks green\` and stop. You are finished.
+Then append \`done [at=<epoch>]: PR {url} $ready_report\` and stop. You are finished.
 That CI-ready \`done:\` is accepted only when this copy's HEAD - your latest commit - is one the /no-mistakes run pushed, so commit nothing after the last run; the check tests that commit, not merely that a branch moved.
 If you deliberately keep the PR a draft, append \`paused [at=<epoch>]: {why the draft is held}\` instead of done.
 EOF
 }
 
-fm_dod_block() {  # <mode> <task-id> [branch] [<forge>] [<base>] [<consent>] [<pr>]
-  local mode=$1 id=$2 forge=${4:-none} base=${5:-} consent=${6:-} pr=${7:-auto}
-  local branch=${3:-fm/$id} pr_base='' nm_base='' base_q contract_forge='' contract_consent='' forge_cli=gh-axi draft_check adapter
+fm_dod_block() {  # <mode> <task-id> [branch] [<forge>] [<base>] [<consent>] [<pr>] [<local-ci>]
+  local mode=$1 id=$2 forge=${4:-none} base=${5:-} consent=${6:-} pr=${7:-auto} local_ci=${8:-off}
+  local branch=${3:-fm/$id} pr_base='' nm_base='' base_q contract_forge='' contract_consent='' contract_local_ci='' forge_cli=gh-axi draft_check adapter
+  local local_ci_step='' ready_report=''
   fm_forge_valid_for_mode "$forge" "$mode" fm_dod_block || return 1
   fm_base_branch_valid "$base" "$mode" "$forge" fm_dod_block || return 1
   fm_pr_text_valid "$pr" "$mode" "$forge" fm_dod_block || return 1
+  fm_local_ci_valid "$local_ci" "$mode" "$forge" fm_dod_block || return 1
   if [ -n "$consent" ]; then
     if [ "$mode" = local-only ]; then
       echo "error: fm_dod_block: upstream consent authorizes a publication that local-only never performs; drop it" >&2
@@ -552,6 +599,7 @@ fm_dod_block() {  # <mode> <task-id> [branch] [<forge>] [<base>] [<consent>] [<p
     fi
     contract_consent=" upstream-consent=$consent"
   fi
+  [ "$local_ci" = off ] || contract_local_ci=' local-ci=on'
   draft_check="(\`gh-axi pr view <number>\` must print \`draft: no\`, where <number> is the PR number from your PR URL); if it is a draft, mark it ready with \`gh-axi pr ready <number>\`."
   if [ "$forge" = forgejo ]; then
     contract_forge=' forge=forgejo'
@@ -643,16 +691,24 @@ EOF
       printf '%s\n' "$adapter"
       ;;
     direct-PR:*)
+      if [ "$local_ci" = on ]; then
+        local_ci_step="Local CI is the CI on this project, because GitHub checks never run here: before you push, run the repository's own CI commands (its test, lint, and format checks) locally on your HEAD, fix every failure, and summarize the commands and their results in the PR body as the evidence.
+"
+        ready_report=' local CI green'
+      fi
       cat <<EOF
 # Definition of done
-Delivery contract: mode=direct-PR$contract_forge$contract_consent
+Delivery contract: mode=direct-PR$contract_forge$contract_consent$contract_local_ci
 Ship branch: $branch
 This task ships **direct-PR**: you raise the PR yourself, without the no-mistakes pipeline.
 The task is complete only when committed on your branch.
-When it is implemented and committed, push your branch and open a PR with \`$forge_cli\` that is ready for review, not a draft$pr_base.
+${local_ci_step}When it is implemented and committed, push your branch and open a PR with \`$forge_cli\` that is ready for review, not a draft$pr_base.
 Before you report done, read the PR back from the forge and confirm it is not a draft $draft_check
 A draft cannot be merged, so a done report on one leaves the merge unasked.
-Then append \`done [at=<epoch>]: PR {url}\` to the status file and stop.
+EOF
+      [ "$local_ci" = off ] || printf '%s\n' "Once the PR is open and local CI is green, report done; do not wait on GitHub checks."
+      cat <<EOF
+Then append \`done [at=<epoch>]: PR {url}$ready_report\` to the status file and stop.
 That \`done:\` is accepted only when this copy's HEAD - your latest commit - is pushed to your PR branch; the check tests that commit, not merely that a branch moved.
 If you deliberately keep the PR a draft, append \`paused [at=<epoch>]: {why the draft is held}\` instead of done.
 Do NOT run /no-mistakes. The configured merge authority decides whether to merge the PR; firstmate relays the outcome.
@@ -675,12 +731,12 @@ EOF
       if [ "$pr" = manual ]; then
         [ -z "$nm_base" ] || nm_base="This task's base branch is \`$base\`, not the repository default: pass \`--base-branch $base_q\` on every \`no-mistakes axi run\` that starts a run, so the pipeline rebases onto that branch, and open the PR against it with \`--base $base_q\`.
 "
-        fm_dod_manual_pr_block "$branch" "$forge_cli" "$draft_check" "$contract_forge$contract_consent" "$nm_base" "$pr_base"
+        fm_dod_manual_pr_block "$branch" "$forge_cli" "$draft_check" "$contract_forge$contract_consent$contract_local_ci" "$nm_base" "$pr_base" "$local_ci"
         return
       fi
       cat <<EOF
 # Definition of done
-Delivery contract: mode=no-mistakes$contract_forge$contract_consent
+Delivery contract: mode=no-mistakes$contract_forge$contract_consent$contract_local_ci
 Ship branch: $branch
 The task is complete only when committed on your branch.
 When you believe it is complete, append \`done [at=<epoch>]: {summary}\` to the status file and stop.
@@ -688,6 +744,22 @@ Firstmate will then instruct you to run /no-mistakes to validate and ship a PR.
 That first \`done:\` is the handoff that starts the pipeline, which owns the push; it is not a request to push from this copy.
 ${nm_base}
 EOF
+      if [ "$local_ci" = on ]; then
+        cat <<EOF
+Local CI is the CI on this project, because GitHub checks never run here: pass \`--skip ci\` on every \`no-mistakes axi run\` that starts a run, and skip no other step.
+The run's \`review\`, \`test\`, \`document\`, and \`lint\` steps pass before its push, and they are the evidence; with \`ci\` skipped, nothing watches, rebases, or fixes the PR after that, so its head stays the one local CI verified.
+EOF
+        fm_nm_driving_block no-ci
+        cat <<EOF
+
+Once the run reaches a passing outcome (\`passed\`, \`passed-with-skips\`, or \`passed-with-override\`) with the PR open, read the PR back from the forge and confirm it is not a draft $draft_check
+A draft cannot be merged, so a done report on one leaves the merge unasked.
+Then append \`done [at=<epoch>]: PR {url} local CI green\` and stop. You are finished; do not wait on GitHub checks.
+That ready \`done:\` is accepted only when this copy's HEAD - your latest commit - is one the /no-mistakes run pushed, so commit nothing after the run; the check tests that commit, not merely that a branch moved.
+If you deliberately keep the PR a draft, append \`paused [at=<epoch>]: {why the draft is held}\` instead of done.
+EOF
+        return
+      fi
       fm_nm_driving_block "$forge"
       cat <<EOF
 
@@ -725,11 +797,12 @@ EOF
 }
 
 # 0 when a done: note reports the no-mistakes CI-ready PR (`PR <url> checks
-# green`, with any surrounding text). bin/fm-crew-state.sh takes its CI-ready
-# path on this same test, so every CI-ready line it acts on is gated.
+# green`, or `PR <url> local CI green` on a +local-ci project, with any
+# surrounding text). bin/fm-crew-state.sh takes its CI-ready path on this same
+# test, so every CI-ready line it acts on is gated.
 fm_dod_note_reports_ci_ready() {  # <note>
   case "$1" in
-    *"checks green"*) ;;
+    *"checks green"*|*"local CI green"*) ;;
     *) return 1 ;;
   esac
   fm_dod_note_has_pr_reference "$1"
@@ -832,13 +905,15 @@ fm_dod_pr_url_from_done_note() {  # <note>
 }
 
 # The URL of a note that is exactly a ready report (`PR <url>`, `PR <url> checks
-# green`, or Gerrit's `PR <url> published for review`), or empty. Anything else
-# around the URL is prose, so the caller claims no delivered PR from it.
+# green`, `PR <url> local CI green`, or Gerrit's `PR <url> published for
+# review`), or empty. Anything else around the URL is prose, so the caller
+# claims no delivered PR from it.
 fm_dod_ready_note_url() {  # <note>
   local url=$1
   case "$url" in 'PR '*) url=${url#PR } ;; *) return 1 ;; esac
   case "$url" in
     *' checks green') url=${url% checks green} ;;
+    *' local CI green') url=${url% local CI green} ;;
     *' published for review') url=${url% published for review} ;;
   esac
   case "$url" in ''|*[[:space:]]*) return 1 ;; esac

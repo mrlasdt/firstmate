@@ -47,7 +47,9 @@
 # The project's pr=manual binding is read the same way and applies to a promoted
 # no-mistakes mode only (bin/fm-project-mode.sh --pr; bin/fm-dod-lib.sh's
 # fm_pr_text_valid owns where it is accepted); the ship's Definition of done then
-# carries it.
+# carries it. The +local-ci posture (bin/fm-project-mode.sh --local-ci) applies
+# to a promoted no-mistakes or direct-PR mode the same way, and an on posture is
+# recorded as local_ci=on in the task metadata, as bin/fm-spawn.sh records it.
 # Usage: fm-promote.sh <task-id> --mode <no-mistakes|direct-PR|local-only> --yolo <on|off> [--branch-prefix <prefix>] [--upstream-consent <host>/<owner>/<repo>]
 # --upstream-consent records the captain's one-off approval for this task to
 # publish to firstmate's own upstream repository; promotion applies the same
@@ -88,6 +90,7 @@ MODE_SET=0
 YOLO_SET=0
 FORGE=none
 PR_TEXT=auto
+LOCAL_CI=off
 UPSTREAM_CONSENT=
 UPSTREAM_CONSENT_SET=0
 POS=()
@@ -244,6 +247,11 @@ if [ -n "$PROMOTE_PROJECT" ]; then
     exit 1
   fi
   [ "$MODE" != no-mistakes ] || PR_TEXT=${PROMOTE_STANDING_PR:-auto}
+  if ! PROMOTE_STANDING_LOCAL_CI=$("$FM_ROOT/bin/fm-project-mode.sh" --local-ci "$PROMOTE_PROJECT_NAME"); then
+    echo "error: $ID cannot promote: the registry entry for $PROMOTE_PROJECT_NAME does not resolve to a delivery posture (see the refusal above); correct data/projects.md and promote again" >&2
+    exit 1
+  fi
+  [ "$MODE" = local-only ] || LOCAL_CI=${PROMOTE_STANDING_LOCAL_CI:-off}
 fi
 BASE_BRANCH=$(sed -n 's/^base_branch=//p' "$META" | head -n 1)
 fm_base_branch_valid "$BASE_BRANCH" "$MODE" "$FORGE" "fm-promote.sh $ID" || exit 1
@@ -278,6 +286,7 @@ PROMOTE_FORGE_WORDS=
 [ "$FORGE" = none ] || PROMOTE_FORGE_WORDS=" forge=$FORGE"
 PROMOTE_PR_WORDS=
 [ "$PR_TEXT" = auto ] || PROMOTE_PR_WORDS=" pr=$PR_TEXT"
+[ "$LOCAL_CI" = off ] || PROMOTE_PR_WORDS=" local-ci=$LOCAL_CI$PROMOTE_PR_WORDS"
 PROMOTE_CONSENT_WORDS=
 [ -z "$UPSTREAM_CONSENT" ] || PROMOTE_CONSENT_WORDS=" upstream-consent=$UPSTREAM_CONSENT"
 
@@ -346,7 +355,7 @@ EOF
     printf '%s\n' "$PROMOTION_ASK_USER_BLOCK"
   fi
   printf '\n'
-  fm_dod_block "$MODE" "$ID" "$BRANCH" "$FORGE" "$BASE_BRANCH" "$UPSTREAM_CONSENT" "$PR_TEXT"
+  fm_dod_block "$MODE" "$ID" "$BRANCH" "$FORGE" "$BASE_BRANCH" "$UPSTREAM_CONSENT" "$PR_TEXT" "$LOCAL_CI"
 }
 mkdir -p "$DATA/$ID"
 [ ! -d "$INSTRUCTIONS" ] || { echo "error: ship instructions path is a directory: $INSTRUCTIONS" >&2; exit 1; }
@@ -399,11 +408,12 @@ fi
 BRIEF_REPLACEMENT=
 
 TMP="$STATE/.$ID.meta.promote.${BASHPID:-$$}"
-grep -v -e '^kind=' -e '^mode=' -e '^yolo=' -e '^branch=' -e '^upstream_consent=' "$META" > "$TMP"
+grep -v -e '^kind=' -e '^mode=' -e '^yolo=' -e '^local_ci=' -e '^branch=' -e '^upstream_consent=' "$META" > "$TMP"
 {
   echo "kind=ship"
   echo "mode=$MODE"
   echo "yolo=$YOLO"
+  [ "$LOCAL_CI" != on ] || echo "local_ci=on"
   echo "branch=$BRANCH"
   [ -z "$UPSTREAM_CONSENT" ] || echo "upstream_consent=$UPSTREAM_CONSENT"
 } >> "$TMP"

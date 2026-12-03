@@ -847,11 +847,11 @@ The full behavior contract and command details are owned by [`bin/fm-park.sh`](.
 
 The optional local, gitignored `config/pr-register-scan` presence flag opts this home into recording, without the supervisor, each PR a task reports.
 With the flag present, the watcher's check sweep runs `bin/fm-pr-check.sh scan` before the merge polls.
-The scan reads a ship task's PR only from a ready report: the task's newest crew-declared status line must be a `done:` line that is exactly `PR <url>`, `PR <url> checks green`, or `PR <url> published for review`, so prose around the URL and any later crew line report nothing.
+The scan reads a ship task's PR only from a ready report: the task's newest crew-declared status line must be a `done:` line that is exactly `PR <url>`, `PR <url> checks green`, `PR <url> local CI green`, or `PR <url> published for review`, so prose around the URL and any later crew line report nothing.
 Later `resolved:` and `captain-held:` lines are supervisor bookkeeping and do not withdraw a ready report.
 It records that PR through the ordinary registration path when the task has no `pr=`, or has that same `pr=` but no published merge poll.
 When the status log named the recorded `pr=` and the ready report names a different PR, that PR replaces the recorded one, so a lane that closes a PR and opens another moves its merge poll.
-The flag also covers the PR a secondmate home's parent-channel report carries for a child's ready report (`bin/fm-inactive-reconcile.sh`): with it present, that report applies the same ready-report spellings, accepts any recognized forge URL, and lets the same replacement override the recorded `pr=`, while with it absent a recorded `pr=` always stands and only a GitHub-shaped `PR <url>` or `PR <url> checks green` line fills in a missing one.
+The flag also covers the PR a secondmate home's parent-channel report carries for a child's ready report (`bin/fm-inactive-reconcile.sh`): with it present, that report applies the same ready-report spellings, accepts any recognized forge URL, and lets the same replacement override the recorded `pr=`, while with it absent a recorded `pr=` always stands and only a GitHub-shaped `PR <url>`, `PR <url> checks green`, or `PR <url> local CI green` line fills in a missing one.
 It skips persistent secondmate and scout records, a `pr=` the status log never named because that is the supervisor's own choice, and a PR whose merge was already reported or whose poll was retired.
 A refused registration, such as a draft, or one cut at the scan's time bound, which reports that the PR merge watch could not be armed, queues one `check: pr-register:` wake for each task, PR and reason before marking it sent, and later sweeps retry without a new wake, so a PR marked ready later is recorded.
 With the file absent, the check sweep does not run the scan, and `pr=` and the merge poll come only from a manual `bin/fm-pr-check.sh <id> <PR url>` run.
@@ -859,7 +859,7 @@ The flag takes effect at the next check sweep, and is a home-local preference th
 
 ## Degraded PR watch (config/pr-degraded-watch)
 
-The optional local, gitignored `config/pr-degraded-watch` presence flag opts this home into waking once when a ready PR or MR degrades, including a GitHub failing check, a GitLab failed pipeline, or a merge-train drop.
+The optional local, gitignored `config/pr-degraded-watch` presence flag opts this home into waking once when a ready PR or MR degrades, including a GitHub failing check (except on a `+local-ci` task, see "Local CI"), a GitLab failed pipeline, or a merge-train drop.
 With the flag present, registration records a degraded/train baseline and each poll checks those states; repeated reports of the same transition remain silent.
 Without the flag, registration performs no baseline read, polls make no GitHub rollup or GitLab JSON, pipeline, or train reads, and the watcher ignores `degraded` and `ontrain` results while retaining the existing merged-PR wake.
 The flag is home-local, is not inherited by secondmate homes, and takes effect on the next check sweep.
@@ -966,7 +966,7 @@ The script's header owns the report line, the published document's fields, the v
 The optional local, gitignored `config/ready-after-green` presence flag opts a secondmate home into publishing its child's PR-ready parent line only after the child has reported checks green.
 Create it with `touch "$FM_HOME/config/ready-after-green"`; remove it to restore the default.
 It is off by default: without the flag, `bin/fm-pr-check.sh` publishes the line when it registers the PR, whatever the state of the checks.
-With the flag present and a `no-mistakes` task, registration still records the PR and arms the merge poll, but publishes the line only when the last `done` line in the child's status reports `PR <url> checks green` for that same PR, with any text around it.
+With the flag present and a `no-mistakes` task, registration still records the PR and arms the merge poll, but publishes the line only when the last `done` line in the child's status reports `PR <url> checks green`, or `PR <url> local CI green` on a `+local-ci` project, for that same PR, with any text around it.
 A registration made earlier publishes nothing, and registering again after the green report publishes the line.
 The `direct-PR` and `local-only` modes and Gerrit changes are unaffected.
 The child's own `done` line still reaches the parent through `bin/fm-inactive-reconcile.sh`.
@@ -2498,6 +2498,19 @@ It applies to a `no-mistakes` ship on a project with no `forge=` binding only, s
 Firstmate passes it to `bin/fm-brief.sh --pr manual` at intake the same way it passes `--forge`, `bin/fm-spawn.sh` refuses a brief whose `pr=` disagrees with the registry, and `bin/fm-promote.sh` reads it from the registry.
 The generated brief then has the worker pass `--skip pr,ci` on every `no-mistakes axi run`, write the PR title and body itself, open or update the PR with `gh-axi`, and wait for the PR's checks; `bin/fm-dod-lib.sh` owns that text.
 The token is the thin registry form of no-mistakes' own keep-text option, [kunchenguid/no-mistakes#1648](https://github.com/kunchenguid/no-mistakes/issues/1648), and is meant to map onto it once that exists.
+
+## Local CI (data/projects.md +local-ci token)
+
+A project with no `+local-ci` token keeps today's behavior: the worker waits for the PR's GitHub checks and the merge tool requires them green.
+A project whose GitHub checks cannot run, such as one on an account whose GitHub Actions billing is blocked, is registered with `+local-ci`, for example `[direct-PR +yolo +local-ci]`, and local CI is then the CI for every task on it.
+The token is off by default, orthogonal to the mode, yolo, branch prefix, and PR-text tokens, and read back by `bin/fm-project-mode.sh --local-ci <name>`, whose header owns the grammar.
+It applies to a `no-mistakes` or `direct-PR` project with no `forge=` binding; on `local-only`, which opens no PR, or beside a forge binding, the query reports off with a warning.
+Firstmate passes it to `bin/fm-brief.sh --local-ci on` at intake the same way it passes `--pr`, `bin/fm-spawn.sh` refuses a brief whose `local-ci=` disagrees with the registry, `bin/fm-promote.sh` reads it from the registry, and both record `local_ci=on` in the task metadata.
+The generated brief has the worker treat the pipeline's local run, or the repository's CI commands run locally on the PR head, as the CI, never wait on GitHub checks, and report `done: PR <url> local CI green` once the PR is open; a no-mistakes run is driven with `--skip ci`, so nothing watches, rebases, or fixes the PR after local CI verified its head.
+`bin/fm-dod-lib.sh` owns that text and its readiness acceptance.
+`bin/fm-pr-merge.sh` then merges that GitHub pull request without its checks reported and despite failed ones, records `merge_checks_waived=local-ci` in the task metadata, and keeps every other guard: it still refuses a draft, a conflicted or unmergeable PR, a PR behind its base, and a head other than the one recorded when the worker reported ready.
+Merge authority is unchanged, so `+yolo` still decides whether firstmate or the captain approves the merge.
+The same waiver holds before merge: the contributions board shows such a PR's checks as waived by local CI rather than failed or missing, and a failing GitHub check on it raises no degraded-PR wake.
 
 ## GitHub Enterprise hosts (config/github-hosts)
 

@@ -1645,6 +1645,7 @@
     {
       "id": "domain-alpha",
       "kind": "secondmate",
+      "local_ci": "off",
       "merge_authority": "attended",
       "pr": {
         "head": "",
@@ -1654,6 +1655,7 @@
     {
       "id": "external-wait",
       "kind": "ship",
+      "local_ci": "off",
       "merge_authority": "attended",
       "pr": {
         "head": "",
@@ -1663,6 +1665,7 @@
     {
       "id": "mate",
       "kind": "secondmate",
+      "local_ci": "off",
       "merge_authority": "attended",
       "pr": {
         "head": "",
@@ -1672,6 +1675,7 @@
     {
       "id": "scout-x",
       "kind": "scout",
+      "local_ci": "off",
       "merge_authority": "attended",
       "pr": {
         "head": "",
@@ -1681,6 +1685,7 @@
     {
       "id": "ship-task",
       "kind": "ship",
+      "local_ci": "off",
       "merge_authority": "attended",
       "pr": {
         "head": "",

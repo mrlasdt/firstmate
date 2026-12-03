@@ -565,6 +565,44 @@ test_no_mistakes_dod_green_detection() {
   pass "fm-brief.sh: no-mistakes DOD detects a green PR from the drive call, not a status poll"
 }
 
+# --local-ci on is the task-side form of the registry's +local-ci token: the
+# brief records it on the Delivery contract line, its ready report is "local CI
+# green", it never waits on GitHub checks, and it is refused where no pull
+# request is opened or on a scout.
+test_local_ci_brief_reports_ready_without_github_checks() {
+  local home id brief out status mode
+  home="$TMP_ROOT/local-ci-home"
+  mkdir -p "$home/data"
+  for mode in no-mistakes direct-PR; do
+    id="brief-local-ci-$mode"
+    out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode "$mode" --local-ci on 2>&1); status=$?
+    [ "$status" -eq 0 ] || fail "$mode --local-ci on: scaffold failed: $out"
+    assert_contains "$out" "mode=$mode local-ci=on;" "$mode --local-ci on: the scaffold summary does not name the posture"
+    brief="$home/data/$id/brief.md"
+    assert_grep "Delivery contract: mode=$mode local-ci=on" "$brief" "$mode --local-ci on: the contract line does not record local-ci=on"
+    assert_grep 'done [at=<epoch>]: PR {url} local CI green' "$brief" "$mode --local-ci on: the ready report is not the local-CI form"
+    assert_grep 'do not wait on GitHub checks' "$brief" "$mode --local-ci on: the brief does not stop the wait on GitHub checks"
+    assert_no_grep 'checks green' "$brief" "$mode --local-ci on: the brief still asks for green GitHub checks"
+  done
+  id="brief-local-ci-off"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode no-mistakes --local-ci=off >/dev/null 2>&1 \
+    || fail "--local-ci=off: scaffold failed"
+  # The home path itself contains "local-ci", so look for the posture's own text.
+  assert_no_grep 'local-ci=' "$home/data/$id/brief.md" "--local-ci=off: the contract line still records local-ci"
+  assert_no_grep 'local CI green' "$home/data/$id/brief.md" "--local-ci=off: the ready report is still the local-CI form"
+  assert_grep 'checks green' "$home/data/$id/brief.md" "--local-ci=off: the brief no longer asks for green GitHub checks"
+  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-local-ci-lo some-proj --mode local-only --local-ci on 2>&1); status=$?
+  [ "$status" -ne 0 ] || fail "local-only --local-ci on: expected a refusal"
+  assert_contains "$out" "opens no pull request" "local-only --local-ci on: the refusal does not explain why"
+  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-local-ci-bad some-proj --mode direct-PR --local-ci yes 2>&1); status=$?
+  [ "$status" -ne 0 ] || fail "--local-ci yes: expected a refusal"
+  assert_contains "$out" "unknown local-CI posture" "--local-ci yes: the refusal does not name the bad value"
+  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-local-ci-scout some-proj --scout --local-ci on 2>&1); status=$?
+  [ "$status" -ne 0 ] || fail "scout --local-ci on: expected a refusal"
+  assert_contains "$out" "apply only to ship briefs" "scout --local-ci on: the refusal does not explain why"
+  pass "fm-brief.sh: --local-ci on renders a local-CI ready report and is refused where no PR is opened"
+}
+
 test_ask_user_escalation_format() {
   local home id brief mode other_id other_brief
   home="$TMP_ROOT/ask-user-home"
@@ -1703,6 +1741,7 @@ test_delivery_flags_are_refused_where_they_do_not_apply
 test_faster_paths_use_configured_authority_without_stacked_review
 test_no_mistakes_dod_wording
 test_no_mistakes_dod_green_detection
+test_local_ci_brief_reports_ready_without_github_checks
 test_pr_based_dod_requires_non_draft
 test_ask_user_escalation_format
 test_ship_project_memory_wording
