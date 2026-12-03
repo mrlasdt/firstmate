@@ -132,6 +132,19 @@
 # command's own output, marked as the forge's text and kept apart from this
 # script's verdict, including the refusal for an outcome that cannot be read;
 # a merge command that failed keeps its original error surfaced raw and first.
+# A +local-ci task (local_ci=on in its record, carried from the project's
+# registry posture) is the captain-approved standing waiver for GitHub checks:
+# the pipeline's local test, lint, and format steps are its CI, so no check is
+# read as red, pending, or unreported and no required-check source is read.
+# Every other condition above still holds: open, not a draft, mergeable, free
+# of conflicts, any --expected-head, and the --match-head-commit binding. The
+# live head must also equal the pr_head recorded when the ready report was
+# registered, the head local CI verified; that pr_head binds only while the
+# recorded pr= is the pull request being merged, and with neither that pr_head
+# nor --expected-head the merge is refused. A BEHIND pull request is refused rather
+# than updated, because the updated head would not be the one local CI
+# verified. An accepted merge appends merge_checks_waived=local-ci to the task
+# record. Merge authority is unchanged, and GitLab and Forgejo are unaffected.
 # GitLab adds no method flag at all: its merge method is the project's own
 # setting, which the merge API applies, and imposing squash there would override
 # that convention rather than mirror the GitHub default.
@@ -734,6 +747,21 @@ RECORDED_HEAD=
 if [ "$PROVIDER" = gitlab ] || [ "$PROVIDER" = forgejo ]; then
   RECORDED_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
 fi
+# A +local-ci task (local_ci=on, recorded at dispatch from the project's
+# registry posture) treats the pipeline's local test, lint, and format steps as
+# its CI, the captain-approved standing waiver for GitHub checks. Its merge is
+# bound instead to the pr_head recorded when the ready report was registered,
+# the head local CI verified, but only when the recorded pr= is this URL (a
+# head recorded for an earlier PR does not bind this one); that read also
+# precedes the re-recording below.
+LOCAL_CI=
+LOCAL_CI_HEAD=
+if [ "$PROVIDER" = github ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
+  LOCAL_CI=on
+  if [ "$(grep '^pr=' "$META" | tail -1 | cut -d= -f2- || true)" = "$URL" ]; then
+    LOCAL_CI_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
+  fi
+fi
 
 # Pre-merge conditions for a GitLab merge request, read from one live view of
 # the merge request. Sets FM_PR_MERGE_HEAD to the verified head on success and
@@ -1191,12 +1219,16 @@ FIELDS
   fi
   FM_PR_GITHUB_LIVE_HEAD=$live_head
   [ "$merge_state" != BEHIND ] || FM_PR_GITHUB_BEHIND=true
-  if ! red=$(github_checks_not_green "$json"); then
+  # A +local-ci task's local CI is its CI (see LOCAL_CI above), so no GitHub
+  # check is read as red, pending, or unreported; every other condition below
+  # still applies, and the head is bound to the one local CI verified.
+  red='' failed='' pending=''
+  if [ "$LOCAL_CI" != on ] && ! red=$(github_checks_not_green "$json"); then
     echo "error: could not read the GitHub pull request state before merging" >&2
     return 1
   fi
   # Reuse current-run supersession when separating settled failures from waits.
-  if ! failed=$(github_checks_not_green "$json" true); then
+  if [ "$LOCAL_CI" != on ] && ! failed=$(github_checks_not_green "$json" true); then
     echo "error: could not read the GitHub pull request checks before merging" >&2
     return 1
   fi
@@ -1207,7 +1239,7 @@ FIELDS
   done <<EOF
 $failed
 EOF
-  pending=$(printf '%s' "$json" | jq -r '.statusCheckRollup[] |
+  [ "$LOCAL_CI" = on ] || pending=$(printf '%s' "$json" | jq -r '.statusCheckRollup[] |
     if .__typename == "CheckRun" and .status != "COMPLETED" then .name // "(unnamed check)"
     elif .__typename == "StatusContext" and (.state == "PENDING" or .state == "EXPECTED") then .context // "(unnamed check)"
     else empty end' 2>/dev/null) || pending=''
@@ -1256,36 +1288,48 @@ $red
 EOF
 
   unreported=''
-  if ! github_read_required_contexts "$base"; then
-    FM_PR_GITHUB_OTHER_REFUSAL=true
-    while IFS= read -r line; do
-      refusals="$refusals  - $line, so a required check that has not reported cannot be ruled out
+  if [ "$LOCAL_CI" = on ]; then
+    if [ -n "$LOCAL_CI_HEAD" ] && [ "$live_head" != "$LOCAL_CI_HEAD" ]; then
+      FM_PR_GITHUB_OTHER_REFUSAL=true
+      refusals="$refusals  - the live head is \"$live_head\", not the recorded head $LOCAL_CI_HEAD that local CI verified
 "
-    done <<EOF
+    elif [ -z "$LOCAL_CI_HEAD" ] && [ -z "$EXPECTED_HEAD" ]; then
+      FM_PR_GITHUB_OTHER_REFUSAL=true
+      refusals="$refusals  - no recorded pr_head or --expected-head binds the head local CI verified
+"
+    fi
+  else
+    if ! github_read_required_contexts "$base"; then
+      FM_PR_GITHUB_OTHER_REFUSAL=true
+      while IFS= read -r line; do
+        refusals="$refusals  - $line, so a required check that has not reported cannot be ruled out
+"
+      done <<EOF
 $FM_PR_GITHUB_REQUIRED_ERROR
 EOF
-  fi
-  if ! github_read_required_producers "$live_head"; then
-    FM_PR_GITHUB_OTHER_REFUSAL=true
-    refusals="$refusals  - required check producers at head $live_head could not be read
+    fi
+    if ! github_read_required_producers "$live_head"; then
+      FM_PR_GITHUB_OTHER_REFUSAL=true
+      refusals="$refusals  - required check producers at head $live_head could not be read
 "
-  fi
-  producers=$FM_PR_GITHUB_PRODUCERS
-  if ! missing=$(github_required_checks_missing "$json" "$FM_PR_GITHUB_REQUIRED" "$producers"); then
-    FM_PR_GITHUB_OTHER_REFUSAL=true
-    refusals="$refusals  - the GitHub pull request check rollup could not be read
+    fi
+    producers=$FM_PR_GITHUB_PRODUCERS
+    if ! missing=$(github_required_checks_missing "$json" "$FM_PR_GITHUB_REQUIRED" "$producers"); then
+      FM_PR_GITHUB_OTHER_REFUSAL=true
+      refusals="$refusals  - the GitHub pull request check rollup could not be read
 "
-  else
-    while IFS= read -r name; do
-      [ -n "$name" ] || continue
-      [ "${#ALLOW_MISSING[@]}" -gt 0 ] && [ "${ALLOW_MISSING[0]}" = "$name" ] && continue
-      refusals="$refusals  - required check '$name' has not reported at head $live_head
+    else
+      while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        [ "${#ALLOW_MISSING[@]}" -gt 0 ] && [ "${ALLOW_MISSING[0]}" = "$name" ] && continue
+        refusals="$refusals  - required check '$name' has not reported at head $live_head
 "
-      FM_PR_GITHUB_UNREPORTED=true
-      unreported="${unreported:+$unreported, }$name"
-    done <<EOF
+        FM_PR_GITHUB_UNREPORTED=true
+        unreported="${unreported:+$unreported, }$name"
+      done <<EOF
 $missing
 EOF
+    fi
   fi
 
   note_expected_head "$live_head"
@@ -1309,8 +1353,13 @@ EOF
     [ -z "$unreported" ] || printf 'error: these required checks have not reported: %s\n' "$unreported" >&2
     return 1
   fi
-  printf 'verified: %s is open and mergeable, with every unwaived required check reported and every unwaived check green at head %s\n' \
-    "$URL" "$live_head" >&2
+  if [ "$LOCAL_CI" = on ]; then
+    printf 'verified: %s is open and mergeable at head %s, the head local CI verified; GitHub checks waived by local-ci\n' \
+      "$URL" "$live_head" >&2
+  else
+    printf 'verified: %s is open and mergeable, with every unwaived required check reported and every unwaived check green at head %s\n' \
+      "$URL" "$live_head" >&2
+  fi
   FM_PR_MERGE_HEAD=$live_head
   FM_PR_GITHUB_BASE=$base
 }
@@ -1638,6 +1687,17 @@ persist_accepted_merge_authority() {
   fm_merge_authority_persist "$STATE" "$ID" "$META" \
     "$PROVIDER" "$PR_HOST" "$PR_PATH" "$PR_NUMBER" "$FM_PR_MERGE_AUTHORITY" \
     || status=1
+  # The merge record says when GitHub checks were waived rather than verified,
+  # once: a repeated accepted merge call leaves the single line in place.
+  if [ "$status" -eq 0 ] && [ "$LOCAL_CI" = on ] \
+    && ! grep -qx 'merge_checks_waived=local-ci' "$META" 2>/dev/null; then
+    local waiver='merge_checks_waived=local-ci'
+    if [ -s "$META" ] && [ -n "$(tail -c 1 -- "$META" 2>/dev/null)" ]; then
+      waiver="
+$waiver"
+    fi
+    printf '%s\n' "$waiver" >> "$META" || status=1
+  fi
   fm_lock_release "$MERGE_META_LOCK" || status=1
   MERGE_META_LOCK=
   if [ "$status" -eq 0 ]; then
@@ -1894,6 +1954,10 @@ case "$PROVIDER" in
     [ "$away_status" -eq 0 ] || exit "$away_status"
     refuse_github_queue_while_away || exit 2
     if [ "$FM_PR_GITHUB_BEHIND" = true ]; then
+      if [ "$LOCAL_CI" = on ]; then
+        echo "error: $URL is behind its base; a +local-ci merge cannot update its source branch, because the updated head would not be the one local CI verified (update the branch and rerun local CI)" >&2
+        exit 1
+      fi
       if [ "$UPDATE_BRANCH" != true ]; then
         echo "error: $URL is behind its base; updating its source branch requires explicit --update-branch consent on this authorized merge request (the update remains if new checks prevent merging)" >&2
         exit 1

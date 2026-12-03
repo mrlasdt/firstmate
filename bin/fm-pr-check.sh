@@ -335,6 +335,12 @@ case "$PROVIDER:$MODE" in
   *:no-mistakes|*:) DONE_LINE="done: PR $URL checks green" ;;
   *) DONE_LINE="done: PR $URL" ;;
 esac
+# A +local-ci task (local_ci=on) was told to report local CI as its CI.
+LOCAL_CI=
+if [ "$PROVIDER" != gerrit ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
+  LOCAL_CI=on
+  DONE_LINE="done: PR $URL local CI green"
+fi
 FM_DOD_REFRESH_REMOTES=1
 if { [ -z "$PR_HEAD" ] || ! fm_dod_forge_head_is_named_head "$MODE"; } \
   && ! GATE_REASON=$(fm_dod_accept_ship_done "${KIND:-ship}" "$MODE" "$WT" "$PROJECT" "$DONE_LINE" "$STATE" "$ID" "$META"); then
@@ -459,6 +465,17 @@ if [ "${FM_PR_CHECK_SCAN:-}" = 1 ]; then
   fi
   [ -z "$RECORDED_PR" ] || [ "$RECORDED_PR" = "$URL" ] \
     || [ "$RECORDED_PR" = "${FM_PR_CHECK_SCAN_REPLACES:-}" ] || exit 0
+fi
+# A +local-ci merge is bound to the pr_head recorded with the ready report, the
+# head local CI verified, so its merge-time re-record keeps that recorded head
+# (or its absence) rather than the live one: a merge refused because the head
+# moved must still refuse when it is run again. A head recorded under a
+# different pr= is not kept, so a new PR is recorded with no pr_head.
+if [ "${FM_PR_CHECK_MERGE:-}" = 1 ] && [ "$LOCAL_CI" = on ]; then
+  PR_HEAD=
+  if [ "$(grep '^pr=' "$META" | tail -1 | cut -d= -f2- || true)" = "$URL" ]; then
+    PR_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
+  fi
 fi
 META_DEVICE=$(fm_pr_file_device "$META") || exit 1
 STATE_DEVICE=$(fm_pr_file_device "$STATE") || exit 1

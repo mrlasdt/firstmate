@@ -4372,6 +4372,16 @@ EOF
           # notices. Wake once per transition: the poll names the head or
           # pipeline that degraded, the marker records the identity that last
           # woke, and a repeat or an unreadable line stays silent.
+          # A +local-ci task's pipeline run is its CI and its GitHub checks are
+          # waived (bin/fm-pr-merge.sh merges without them), so a failing check
+          # there is no degradation to steer a worker over.
+          if [ "$provider" = github ] \
+              && [ "$(fm_meta_get "$STATE/$id.meta" local_ci)" = on ]; then
+            pr_poll_control_release || exit 1
+            touch "$STATE/.last-check"
+            triage_log "PR poll for $id reported failing GitHub checks, waived by local CI; staying silent"
+            continue
+          fi
           degraded_identity=${out#'degraded '}
           degraded_identity=${degraded_identity%% *}
           case $out in
