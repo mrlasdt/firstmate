@@ -632,6 +632,49 @@ test_mate_manual_digest_names_real_blockers() {
   pass "a mate's manual digest names each task's real blocker"
 }
 
+test_blocker_with_a_reason_still_blocks() {
+  local primary mate out line rc
+  primary=$(mk_primary why-main)
+  mate=$(mk_mate "$primary" why-mate wy1)
+  add_task "$primary" main-q "Main queued" || fail "add failed"
+  add_task "$primary" main-b "Main blocker" || fail "add failed"
+  tx "$primary" add main-d "Main dependent" --kind ship --repo alpha --blocked-by main-b >/dev/null 2>&1 || fail "blocked add failed"
+  tx "$mate" add mate-r "Mate after main" --kind ship --repo alpha --blocked-by main-q >/dev/null 2>&1 || fail "mate blocked add failed"
+  add_task "$mate" mate-free "Mate free" || fail "mate add failed"
+  sed -i.bak -e 's/blocked-by: main-q/& - waits on main/' -e 's/blocked-by: main-b/& - needs the blocker/' "$primary/data/backlog.md"
+  rm -f "$primary/data/backlog.md.bak"
+  grep -q 'blocked-by: main-q - waits on main' "$primary/data/backlog.md" || fail "the fixture lacks the reason form"
+  out=$(tx "$mate" ready 2>&1) || fail "the mate's ready failed: $out"
+  assert_contains "$out" mate-free "the mate's free task is missing from ready"
+  assert_not_contains "$out" mate-r "the mate's task waiting on main's open task with a reason reads as ready"
+  out=$(tx "$mate" show mate-r 2>&1) || fail "the mate cannot show its task: $out"
+  assert_contains "$out" "blocked: yes" "the mate's task waiting on main with a reason is not blocked"
+  assert_contains "$out" "blocked_by: main-q" "the mate's task does not name its real blocker"
+  out=$(tx "$mate" 2>&1) || fail "the mate's dashboard failed: $out"
+  assert_contains "$out" "ready: 1" "the mate's dashboard counts its blocked task as ready"
+  line=$(printf '%s\n' "$out" | grep -E '^ +mate-r,' | head -1)
+  assert_contains "$line" main-q "the mate's dashboard does not name the real blocker"
+  assert_not_contains "${line#*mate-r,}" mate-r "the mate's dashboard reads its task as blocked by itself"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-fleet-snapshot.sh" 2>/dev/null) || fail "the mate's snapshot failed"
+  assert_equals '["main-q"]' "$(printf '%s' "$out" | jq -c '[.backlog.records[] | select(.id == "mate-r") | .unresolved_blocker_ids[]]')" \
+    "the mate's snapshot does not read its task as blocked by main's open task"
+  cat > "$primary/state/wy1.meta" <<EOF
+window=firstmate:fm-wy1
+kind=secondmate
+harness=claude
+backend=tmux
+home=$mate
+worktree=$mate
+EOF
+  rc=0
+  out=$(FM_HOME="$primary" FM_ROOT_OVERRIDE="$ROOT" FM_FAKE_TMUX_WINDOW='firstmate:fm-wy1' \
+    "$ROOT/bin/fm-backlog-handoff.sh" wy1 main-b 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "handing off main-b without its dependent that names a reason succeeded: $out"
+  assert_contains "$out" "also hand off: main-d" "the refusal does not name the dependent with a reason: $out"
+  assert_equals "" "$(owner_line "$primary" main-b)" "a refused handoff changed an owner"
+  pass "a blocked-by token followed by a reason blocks in every reader and handoff"
+}
+
 merge_run() {  # <primary> [args]
   local primary=$1
   shift
@@ -969,6 +1012,7 @@ fm_test_run \
   test_mate_home_records_skip_foreign_blockers \
   test_mate_snapshot_reads_blockers_as_main_does \
   test_mate_manual_digest_names_real_blockers \
+  test_blocker_with_a_reason_still_blocks \
   test_merge_dry_run_reports_and_changes_nothing \
   test_merge_apply_keeps_every_task \
   test_merge_apply_is_idempotent \

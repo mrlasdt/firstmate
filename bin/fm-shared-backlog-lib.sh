@@ -139,7 +139,7 @@ fm_shared_backlog_owner_set() {  # <effective-data-dir> <id> <owner>
 }
 
 # Awk helpers shared by the readers below: rowid() names the task a line opens,
-# blockers() lists the ids in a row's trailing blocked-by tokens, and BEGIN loads
+# blockers() lists the ids of every blocked-by token in a row, and BEGIN loads
 # the owners file (awk variable `owners`) into own[].
 FM_SHARED_BACKLOG_AWK_ROWS='
   function rowid(s,   t) {
@@ -151,12 +151,12 @@ FM_SHARED_BACKLOG_AWK_ROWS='
     }
     return ""
   }
-  function blockers(s,   out) {
+  function blockers(s,   out, t) {
     out = ""
-    while (match(s, / \([^()]*\)$/)) s = substr(s, 1, RSTART - 1)
-    while (match(s, / blocked-by: [^ ]+$/)) {
-      out = out " " substr(s, RSTART + 13)
-      s = substr(s, 1, RSTART - 1)
+    while (match(s, /blocked-by:[ \t]+[^ \t)]+/)) {
+      t = substr(s, RSTART, RLENGTH); sub(/^blocked-by:[ \t]+/, "", t)
+      out = out " " t
+      s = substr(s, RSTART + RLENGTH)
     }
     return out
   }
