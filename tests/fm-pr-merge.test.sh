@@ -4218,12 +4218,23 @@ test_github_local_ci_keeps_every_other_guard() {
   assert_grep "not the recorded head $other that local CI verified" "$case_dir/stderr" \
     "local-ci-head-moved: the head mismatch was not named"
   assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-head-moved: gh pr merge ran"
+  run_local_ci_merge "$case_dir" && fail "local-ci-head-moved: a retried merge should still refuse"
+  assert_grep "not the recorded head $other that local CI verified" "$case_dir/stderr" \
+    "local-ci-head-moved: the retry lost the verified head"
+  assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-head-moved: the retry ran gh pr merge"
+  [ "$(grep -c '^pr_head=' "$case_dir/state/task-x1.meta")" = 1 ] \
+    && grep -qxF "pr_head=$other" "$case_dir/state/task-x1.meta" \
+    || fail "local-ci-head-moved: the merge-time re-record replaced the verified pr_head"
 
   case_dir=$(make_local_ci_case local-ci-unbound "$head" '')
   run_local_ci_merge "$case_dir" && fail "local-ci-unbound: the merge should refuse"
   assert_grep 'no recorded pr_head or --expected-head binds the head local CI verified' \
     "$case_dir/stderr" "local-ci-unbound: the missing binding was not named"
   assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-unbound: gh pr merge ran"
+  run_local_ci_merge "$case_dir" && fail "local-ci-unbound: a retried merge should still refuse"
+  assert_grep 'no recorded pr_head or --expected-head binds the head local CI verified' \
+    "$case_dir/stderr" "local-ci-unbound: the retry gained a binding local CI never verified"
+  assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-unbound: the retry ran gh pr merge"
   case_dir=$(make_local_ci_case local-ci-expected-head "$head" '')
   run_local_ci_merge "$case_dir" --expected-head "$head" \
     || fail "local-ci-expected-head: an --expected-head binding should merge: $(cat "$case_dir/stderr")"

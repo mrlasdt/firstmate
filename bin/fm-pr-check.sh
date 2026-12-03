@@ -336,7 +336,9 @@ case "$PROVIDER:$MODE" in
   *) DONE_LINE="done: PR $URL" ;;
 esac
 # A +local-ci task (local_ci=on) was told to report local CI as its CI.
+LOCAL_CI=
 if [ "$PROVIDER" != gerrit ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
+  LOCAL_CI=on
   DONE_LINE="done: PR $URL local CI green"
 fi
 FM_DOD_REFRESH_REMOTES=1
@@ -463,6 +465,13 @@ if [ "${FM_PR_CHECK_SCAN:-}" = 1 ]; then
   fi
   [ -z "$RECORDED_PR" ] || [ "$RECORDED_PR" = "$URL" ] \
     || [ "$RECORDED_PR" = "${FM_PR_CHECK_SCAN_REPLACES:-}" ] || exit 0
+fi
+# A +local-ci merge is bound to the pr_head recorded with the ready report, the
+# head local CI verified, so its merge-time re-record keeps that recorded head
+# (or its absence) rather than the live one: a merge refused because the head
+# moved must still refuse when it is run again.
+if [ "${FM_PR_CHECK_MERGE:-}" = 1 ] && [ "$LOCAL_CI" = on ]; then
+  PR_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
 fi
 META_DEVICE=$(fm_pr_file_device "$META") || exit 1
 STATE_DEVICE=$(fm_pr_file_device "$STATE") || exit 1
