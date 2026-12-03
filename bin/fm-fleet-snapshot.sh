@@ -238,6 +238,8 @@ esac
 . "$SCRIPT_DIR/fm-merge-authority-lib.sh"
 # shellcheck source=bin/fm-hold-reason-lib.sh
 . "$SCRIPT_DIR/fm-hold-reason-lib.sh"
+# shellcheck source=bin/fm-shared-backlog-lib.sh
+. "$SCRIPT_DIR/fm-shared-backlog-lib.sh"  # a secondmate reads its owner view of the shared backlog
 
 usage() {
   cat <<'EOF'
@@ -2011,7 +2013,28 @@ scout_report_lines() {
     | jq -nR '[inputs | {id:(rtrimstr("/report.md") | sub(".*/"; "")),path:.}] | sort_by(.id)'
 }
 
-BACKLOG_JSON=$(backlog_json) || { echo "fm-fleet-snapshot: backlog read failed" >&2; exit 1; }
+# A secondmate on the shared store reads its view that also holds the other
+# owners' rows its tasks are blocked by, so each blocker resolves exactly as it
+# does for main, then keeps only its own tasks; the recorded path stays this
+# home's own.
+fm_shared_backlog_read_open "$DATA" readable || { echo "fm-fleet-snapshot: backlog read failed: ${FM_BACKLOG_TRANSITION_ERROR:-untrusted shared backlog}" >&2; exit 1; }
+OWNED_IDS_JSON=null
+if [ -n "$FM_SHARED_BACKLOG_OWNER" ]; then
+  OWNED_IDS_JSON=$(
+    view=$(fm_shared_backlog_make_view "$FM_SHARED_BACKLOG_DATA" "$FM_SHARED_BACKLOG_OWNER" owned) || exit 1
+    fm_shared_backlog_row_ids "$view" | jq -R . | jq -s 'map({(.): true}) | add // {}'
+    rc=$?
+    rm -f "$view"
+    exit "$rc"
+  ) || { fm_shared_backlog_read_done; echo "fm-fleet-snapshot: backlog read failed: cannot build the owner view of the shared backlog" >&2; exit 1; }
+fi
+BACKLOG_JSON=$(backlog_json "$FM_SHARED_BACKLOG_READ_PATH") \
+  || { fm_shared_backlog_read_done; echo "fm-fleet-snapshot: backlog read failed" >&2; exit 1; }
+fm_shared_backlog_read_done
+BACKLOG_JSON=$(printf '%s' "$BACKLOG_JSON" | jq --arg path "$BACKLOG" --argjson owned "$OWNED_IDS_JSON" '
+    .path = $path
+    | if $owned == null then . else .records |= map(select((.structured | not) or $owned[.id] == true)) end') \
+  || { echo "fm-fleet-snapshot: backlog read failed" >&2; exit 1; }
 contribution_tasks_json() {
   local meta id merge_authority c_kind c_pr c_pr_head c_local_ci
   local -a fields=()

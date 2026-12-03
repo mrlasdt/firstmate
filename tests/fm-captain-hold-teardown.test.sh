@@ -1670,12 +1670,13 @@ test_complete_refuses_an_entry_held_for_another_origin() {
 }
 
 test_hold_origins_follow_backend_holds() {
-  local home phase timing failure id shown origin out parent channel occurrence until_args=() until_field
+  local home phase timing failure id shown origin out parent channel occurrence until_args=() until_field store
   for phase in new active released; do
     for timing in plain dated; do
       home=$(make_home "origin-failure-$phase-$timing")
       parent=$(make_home "origin-parent-$phase-$timing")
       channel="$parent/state/origin-mate.status"
+      store=$home
       occurrence=1
       [ "$phase" != released ] || occurrence=2
       id=sample-call
@@ -1736,6 +1737,12 @@ SH
           printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$parent" \
             > "$home/.fm-secondmate-parent"
           printf 'origin-mate\n' > "$home/.fm-secondmate-home"
+          # A secondmate with a local parent keeps its tasks in the parent's shared
+          # list under its own owner, so carry the seeded tasks over to that list.
+          cp "$home/data/backlog.md" "$parent/data/backlog.md"
+          awk '/^- \[[ x]\] / { sub(/^- \[[ x]\] /, ""); print $1 "\torigin-mate" }' "$home/data/backlog.md" \
+            > "$parent/data/backlog-owners.tsv"
+          store=$parent
         fi
         : > "$home/fail-$failure"
         if run_captain "$home" hold "$id" --title "Separate call" --reason "Choose for B" \
@@ -1764,7 +1771,7 @@ SH
           assert_equals 1 "$(grep -Fc "needs-decision [key=captain-hold-$id-$occurrence]" "$channel")" \
             "the failed origin write did not publish exactly one parent decision"
         fi
-        shown=$(tasks_in "$home" show "$id" --full)
+        shown=$(tasks_in "$store" show "$id" --full)
         assert_not_contains "$shown" 'Captain hold origin: origin-b' \
           "$phase $timing origin $failure failure published the new association"
         if [ "$phase" = active ] || [ "$failure" = write ]; then
@@ -1812,7 +1819,7 @@ SH
         assert_contains "$shown" 'Captain hold origin: origin-a' "the backend hold lost the old association before succeeding"
       fi
       assert_grep 'held: yes' "$home/before-origin-write" "the successful origin write preceded a live hold"
-      shown=$(tasks_in "$home" show "$id" --full)
+      shown=$(tasks_in "$store" show "$id" --full)
       assert_contains "$shown" 'held: yes' "the successful retry did not hold the task"
       assert_contains "$shown" 'Captain hold origin: origin-b' "a successful hold lost its association"
       assert_not_contains "$shown" 'Captain hold origin: origin-a' "a successful hold retained the old association"

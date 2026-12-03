@@ -475,8 +475,10 @@ tasks_axi() {
   root=$(fm_backlog_root "$data") || fail "$FM_BACKLOG_TRANSITION_ERROR"
   backend=$(fm_tasks_axi_backend "$root") || return 2
   if [ "$backend" = markdown ]; then
-    file=$(fm_backlog_file "$data") || fail "$FM_BACKLOG_TRANSITION_ERROR"
-    (cd "$root" && tasks-axi "$@" --file "$file")
+    # Every markdown write goes through the one wrapper that owns the shared
+    # list's write lock and a secondmate's owner filter (bin/fm-tasks-axi.sh).
+    # It addresses the same configured data directory, so no --file is passed.
+    FM_DATA_OVERRIDE=$data "$SCRIPT_DIR/fm-tasks-axi.sh" "$@"
   else
     (cd "$root" && tasks-axi "$@")
   fi

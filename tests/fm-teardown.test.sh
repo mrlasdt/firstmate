@@ -914,6 +914,67 @@ test_local_only_merged_to_local_main_allows() {
   pass "local-only worktree with work merged into local main is torn down (no regression)"
 }
 
+# The 2 Dec F138 loss: a review board a task armed for itself outlived the
+# task's cleanup, so its owner's answer went to a steering inbox nobody reads.
+# Cleanup now hands such a board back to this home or, once its board ended,
+# retires it so its open round reaches firstmate.
+test_teardown_releases_the_review_boards_the_task_owned() {
+  local case_dir rc board board_id wt_head
+  case_dir=$(make_case releases-boards)
+  write_meta "$case_dir" local-only ship
+  wt_commit "$case_dir" "merged work"
+  wt_head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  git -C "$case_dir/project" update-ref refs/heads/main "$wt_head"
+  export FM_PROCEVENT_CLAIM_ROOT="$case_dir/claims" LAVISH_AXI_STATE_DIR="$case_dir/lavish-state"
+  mkdir -p "$LAVISH_AXI_STATE_DIR"
+  board="$case_dir/decisions.html"
+  printf '<h1>decisions</h1>\n' > "$board"
+  perl -MJSON::PP -MCwd=realpath -MDigest::SHA=sha256_hex -e '
+    my ($path, $artifact) = @ARGV;
+    my $real = realpath($artifact);
+    my $key = substr(sha256_hex($real), 0, 16);
+    open my $out, ">", $path or die $!;
+    print $out encode_json({ sessions => { $key => {
+      key => $key, file => $real, status => "open",
+      url => "http://127.0.0.1:14387/session/0123456789abcdef" } } });
+  ' "$LAVISH_AXI_STATE_DIR/state.json" "$board"
+  cat > "$case_dir/fakebin/lavish-axi" <<'SH'
+#!/usr/bin/env bash
+printf 'session:\n  status: feedback\n  session_ended: true\n  ended_by: user\nfeedback[1]{text}:\n  F138 a\n'
+SH
+  chmod +x "$case_dir/fakebin/lavish-axi"
+  board_id=$("$ROOT/bin/fm-procevent-lavish.sh" source-id "$board")
+  fm_test_track_procevent_home "$case_dir" "$FM_PROCEVENT_CLAIM_ROOT"
+  PATH="$case_dir/fakebin:$PATH" FM_HOME="$case_dir" \
+    "$ROOT/bin/fm-procevent-lavish.sh" arm "$board" --for task-x1 >/dev/null \
+    || fail "releases-boards: fixture board could not be armed for the task"
+  for _ in $(seq 1 100); do
+    [ -e "$case_dir/state/task-x1.inbox/001.msg" ] && [ ! -e "$FM_PROCEVENT_CLAIM_ROOT/$board_id.claim" ] && break
+    sleep 0.1
+  done
+  [ -e "$case_dir/state/task-x1.inbox/001.msg" ] \
+    || fail "releases-boards: fixture board never delivered its round to the task"
+  [ -e "$case_dir/state/procevent/$board_id.source" ] \
+    || fail "releases-boards: fixture board retired before the task acknowledged it"
+
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+
+  expect_code 0 "$rc" "releases-boards: teardown should succeed"
+  [ ! -e "$case_dir/state/procevent/$board_id.source" ] \
+    || fail "releases-boards: cleanup left the task's review board routed to its removed inbox"
+  ! grep -q "could not hand" "$case_dir/stderr" \
+    || fail "releases-boards: cleanup warned it could not release the board: $(cat "$case_dir/stderr")"
+  FM_HOME="$case_dir" "$ROOT/bin/fm-procevent.sh" reconcile >/dev/null 2>&1 || true
+  awk -F '\t' '{print $5}' "$case_dir/state/.wake-queue" 2>/dev/null \
+    | grep -F "procevent lavish $board_id 1" >/dev/null \
+    || fail "releases-boards: the open round of the released board never reached firstmate"
+  unset FM_PROCEVENT_CLAIM_ROOT LAVISH_AXI_STATE_DIR
+  pass "teardown releases the review boards its task owned, so their answers reach firstmate"
+}
+
 # A merge-time cleanup request belongs to the detached cleanup that runs this
 # teardown: only that cleanup removes it, after its outcome report is saved, so
 # a cleanup that dies mid-teardown is still retried by the next park tick.
@@ -6731,6 +6792,7 @@ test_teardown_closes_a_gitlab_task_with_its_merge_request_url_as_a_note
 test_teardown_manual_backend_leaves_the_backlog_to_the_operator
 test_local_only_truly_unpushed_refuses
 test_local_only_merged_to_local_main_allows
+test_teardown_releases_the_review_boards_the_task_owned
 test_teardown_leaves_the_merge_cleanup_request_to_its_cleanup
 test_landed_on_other_origin_branch_with_stale_refs_allows
 test_refresh_failure_does_not_read_as_landed

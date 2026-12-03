@@ -71,6 +71,25 @@ run_teardown() {  # <home> <id>
 tasks_in() {  # <home> <tasks-axi args...>
   local home=$1
   shift
+  # A secondmate with a local parent keeps its tasks in the parent's shared list
+  # under its own owner, which only the home's wrapper resolves; every other home
+  # talks to its own list directly.
+  if grep -q '^route=local$' "$home/.fm-secondmate-parent" 2>/dev/null; then
+    local args=() arg started=0
+    for arg in "$@"; do
+      # The wrapper refuses add --start (only fm-spawn starts a row); the fixture
+      # adds Queued and starts the row as a second step instead.
+      if [ "$arg" = --start ] && [ "${1:-}" = add ]; then started=1; else args+=("$arg"); fi
+    done
+    mate_tasks() {
+      PATH="$home/fakebin:$PATH" REAL_TASKS_AXI="$TASKS_AXI_BIN" \
+        FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
+        FM_CONFIG_OVERRIDE="$home/config" "$ROOT/bin/fm-tasks-axi.sh" "$@"
+    }
+    mate_tasks "${args[@]}" || return
+    [ "$started" = 0 ] || mate_tasks start "${args[1]}"
+    return
+  fi
   (cd "$home" && tasks-axi "$@")
 }
 

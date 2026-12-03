@@ -613,6 +613,13 @@ DESCENDANT_TASK_IDS=()
 DESCENDANT_TASK_KINDS=()
 DESCENDANT_TASK_HOMES=()
 DESCENDANT_TREEHOUSE_LOCK_PATHS=()
+# The one refusal for a marked secondmate home whose durable parent binding
+# cannot be resolved; it changes nothing before exiting.
+teardown_refuse_unbound_parent() {  # <secondmate-id>
+  echo "REFUSED: cannot resolve the primary home for marked secondmate $1; refusing cleanup without its durable parent binding." >&2
+  exit 1
+}
+
 teardown_release_locks() {
   local status=$? i
   if declare -F teardown_release_herdr_locks >/dev/null 2>&1; then
@@ -732,6 +739,14 @@ if [ "$TEARDOWN_CLEANUP_RECOVERY" != orca ]; then
   else
     TEARDOWN_BACKLOG_GATE_STATUS=$?
     if [ "$TEARDOWN_BACKLOG_GATE_STATUS" -eq 2 ]; then
+      # A marked secondmate home finds its shared task list through its durable
+      # parent record, so an unusable record stops here first; name it with the
+      # same binding refusal the public-followup gate below would give.
+      if [ "$FORCE" != "--force" ] && [ -f "$FM_HOME/$SUB_HOME_MARKER" ] \
+        && { [ -e "$FM_HOME/$SUB_HOME_PARENT_MARKER" ] || [ -L "$FM_HOME/$SUB_HOME_PARENT_MARKER" ]; } \
+        && ! fm_secondmate_parent_record_parse "$FM_HOME/$SUB_HOME_PARENT_MARKER"; then
+        teardown_refuse_unbound_parent "$(sed -n '1p' "$FM_HOME/$SUB_HOME_MARKER")"
+      fi
       echo "error: task $ID cannot be torn down because its backlog data directory is inaccessible: $DATA ($FM_BACKLOG_TRANSITION_ERROR)" >&2
       exit 1
     fi
@@ -3816,8 +3831,7 @@ fi
 # work. Both gates live in bin/fm-public-followup-lib.sh, so a home that never
 # opted into the myfirstmate relay runs one [ -f ] test and nothing else here.
 if [ "$FORCE" != "--force" ] && [ "$PUBLIC_FOLLOWUP_PARENT_UNRESOLVED" = 1 ]; then
-  echo "REFUSED: cannot resolve the primary home for marked secondmate $SECOND_MATE_ID; refusing cleanup without its durable parent binding." >&2
-  exit 1
+  teardown_refuse_unbound_parent "$SECOND_MATE_ID"
 fi
 if [ "$FORCE" != "--force" ] \
   && [ -n "$PUBLIC_FOLLOWUP_STATE" ] \
@@ -4338,6 +4352,14 @@ else
 fi
 fm_lock_release "$META_LOCK"
 META_LOCK_HELD=0
+# A review board this task still owns would otherwise route the owner's answer
+# to the steering inbox removed above, so it returns to this home now that the
+# task record is gone. A failure here only delays that: every capture whose
+# owner has no record already wakes this home (bin/fm-procevent.sh header).
+if [ -d "$STATE/procevent" ]; then
+  FM_HOME="$FM_HOME" FM_STATE_OVERRIDE="$STATE" "$SCRIPT_DIR/fm-procevent.sh" release-task "$ID" \
+    || echo "warning: could not hand $ID's review boards back to this home; their captured answers still reach it" >&2
+fi
 if [ "$KIND" != scout ] && [ "$KIND" != secondmate ] && [ "$MODE" != local-only ]; then
   "$FM_ROOT/bin/fm-fleet-sync.sh" "$PROJ" || true
 fi

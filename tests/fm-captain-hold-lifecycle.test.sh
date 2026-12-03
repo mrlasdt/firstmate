@@ -1401,8 +1401,11 @@ EOF
     .decisions_open | any(.owner == "sample-mate" and .verb == "captain-hold"
       and (.id | endswith("sample-release-call")))
   ' >/dev/null || fail "secondmate captain call did not surface with authoritative owner: $json"
-  assert_no_grep "sample-release-call" "$parent/data/backlog.md" "secondmate call leaked into the main backlog"
-  assert_grep "sample-release-call" "$mate/data/backlog.md" "secondmate call left its authoritative backlog"
+  assert_no_grep "sample-release-call" "$mate/data/backlog.md" "secondmate call forked a private backlog in the mate home"
+  assert_grep "sample-release-call" "$parent/data/backlog.md" "secondmate call missing from the shared backlog"
+  # assert_grep is a fixed-string match, so anchor the tab-separated owner row with a real regex.
+  grep -qE "^sample-release-call[[:space:]]sample-mate$" "$parent/data/backlog-owners.tsv" ||
+    fail "secondmate call is not owned by its secondmate in the shared backlog"
   pass "main-home and secondmate-home captain calls remain correctly routed"
 }
 
