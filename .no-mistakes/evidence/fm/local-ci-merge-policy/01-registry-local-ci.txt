@@ -1,0 +1,34 @@
+# registry
+- nmci [no-mistakes +local-ci] - nm local ci (added 2026-12-03)
+- dprci [direct-PR +yolo +local-ci] - direct-PR yolo local ci (added 2026-12-03)
+- plain [no-mistakes] - no local ci (added 2026-12-03)
+- loci [local-only +local-ci] - local-only (added 2026-12-03)
+- fjci [no-mistakes forge=forgejo +local-ci] - forgejo (added 2026-12-03)
+$ fm-project-mode.sh --local-ci nmci
+on
+$ fm-project-mode.sh nmci
+no-mistakes off
+$ fm-project-mode.sh --local-ci dprci
+on
+$ fm-project-mode.sh dprci
+direct-PR on
+$ fm-project-mode.sh --local-ci plain
+off
+$ fm-project-mode.sh plain
+no-mistakes off
+$ fm-project-mode.sh --local-ci loci
+refused: +local-ci is registered for loci but local-only opens no pull request, so there are no forge checks for local CI to stand in for; this reports local CI off
+off
+$ fm-project-mode.sh loci
+local-only off
+$ fm-project-mode.sh --local-ci fjci
+refused: +local-ci is registered for fjci but is inactive for forge=forgejo, so this reports local CI off: it waives GitHub checks on a project with no forge binding only
+off
+$ fm-project-mode.sh fjci
+no-mistakes off
+$ fm-project-mode.sh --local-ci unknown
+warn: project "unknown" not in registry; defaulting to no-mistakes off
+off
+$ fm-project-mode.sh unknown
+warn: project "unknown" not in registry; defaulting to no-mistakes off
+no-mistakes off

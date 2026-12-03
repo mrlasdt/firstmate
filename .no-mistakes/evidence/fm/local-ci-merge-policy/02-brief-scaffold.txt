@@ -1,0 +1,21 @@
+$ bin/fm-brief.sh lci-nm nmci --mode no-mistakes --local-ci on
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.LJ7b7J/data/lci-nm/brief.md (ship, mode=no-mistakes local-ci=on; replace {TASK} and {FIRSTMATE_SPEC})
+[exit=0]
+$ bin/fm-brief.sh lci-nmpr nmci --mode no-mistakes --local-ci on --pr manual
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.LJ7b7J/data/lci-nmpr/brief.md (ship, mode=no-mistakes local-ci=on pr=manual; replace {TASK} and {FIRSTMATE_SPEC})
+[exit=0]
+$ bin/fm-brief.sh lci-dpr dprci --mode direct-PR --local-ci on
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.LJ7b7J/data/lci-dpr/brief.md (ship, mode=direct-PR local-ci=on; replace {TASK} and {FIRSTMATE_SPEC})
+[exit=0]
+$ bin/fm-brief.sh lci-plain plain --mode no-mistakes
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.LJ7b7J/data/lci-plain/brief.md (ship, mode=no-mistakes; replace {TASK} and {FIRSTMATE_SPEC})
+[exit=0]
+$ bin/fm-brief.sh lci-lo nmci --mode local-only --local-ci on
+error: fm-brief.sh --local-ci: local-ci=on ships mode=no-mistakes or mode=direct-PR only - mode=local-only opens no pull request
+[exit=1]
+$ bin/fm-brief.sh lci-fj nmci --mode no-mistakes --forge forgejo --local-ci on
+error: fm-brief.sh --local-ci: local-ci=on ships on a GitHub-style forge with no forge binding only, not forge=forgejo
+[exit=1]
+$ bin/fm-brief.sh lci-bad nmci --mode no-mistakes --local-ci maybe
+error: fm-brief.sh --local-ci: unknown local-CI posture 'maybe' (expected on or off)
+[exit=1]

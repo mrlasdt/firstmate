@@ -1,0 +1,2 @@
+ok - fm-pr-merge merges a +local-ci pull request without GitHub checks and records the waiver
+ok - fm-pr-merge keeps every non-check guard and the verified-head binding for a +local-ci pull request

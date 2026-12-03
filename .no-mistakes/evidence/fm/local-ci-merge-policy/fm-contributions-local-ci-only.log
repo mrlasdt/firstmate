@@ -1,0 +1,2 @@
+ok - a +local-ci PR shows billing-failed or missing GitHub checks as waived by local CI, not failed
+ok - rotation preserves timed-out records and refreshes every slow PR on successive cycles

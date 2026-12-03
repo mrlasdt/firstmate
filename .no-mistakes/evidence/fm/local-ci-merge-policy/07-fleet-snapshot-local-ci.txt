@@ -1,0 +1,6 @@
+# real bin/fm-fleet-snapshot.sh --contribution-input against the lab home (task lci-nm spawned with local_ci=on)
+$ grep local_ci state/lci-nm.meta
+local_ci=on
+exit=0
+$ jq -c '.tasks'
+[{"id":"lci-nm","kind":"ship","pr":{"url":"","head":""},"merge_authority":"attended","local_ci":"on"}]

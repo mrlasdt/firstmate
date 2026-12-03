@@ -1,0 +1,4 @@
+ok - fm-spawn: an agreeing +local-ci brief launches and records local_ci=on; local-only and ordinary tasks record nothing
+ok - fm-spawn: a brief and registry that disagree on +local-ci refuse before launch in both directions
+# all fm-spawn-local-ci tests passed
+exit=0

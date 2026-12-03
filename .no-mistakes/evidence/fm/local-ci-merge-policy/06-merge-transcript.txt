@@ -1,0 +1,23 @@
+### A. local_ci=on task, required check 'build' failed from billing
+first exit=0
+-- stderr:
+verified: https://github.com/example/repo/pull/90 is open and mergeable at head e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1, the head local CI verified; GitHub checks waived by local-ci
+pr merge 90 --repo example/repo --match-head-commit e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1 --squash
+second exit=0
+-- waiver lines in task meta after two calls: 1
+
+### B. same task without local_ci=on
+first exit=1
+-- stderr:
+error: refusing to merge https://github.com/example/repo/pull/90
+  - check 'build' is not green
+error: these checks are not green: build
+-- gh pr merge calls so far: 0
+
+### C. local_ci=on, no checks ever created, PR head moved off the recorded local-CI-verified pr_head
+first exit=1
+-- stderr:
+error: refusing to merge https://github.com/example/repo/pull/90
+  - the live head is "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1", not the recorded head d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0 that local CI verified
+retry exit=1
+-- gh pr merge calls so far: 0

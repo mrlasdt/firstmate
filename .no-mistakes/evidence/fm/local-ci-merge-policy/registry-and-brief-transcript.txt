@@ -1,0 +1,52 @@
+$ cat data/projects.md
+- alpha [no-mistakes +local-ci] - nm fixture (added 2026-01-01)
+- beta [direct-PR +yolo +local-ci] - direct fixture (added 2026-01-01)
+- gamma [local-only +local-ci] - local-only fixture (added 2026-01-01)
+- delta [no-mistakes forge=forgejo +local-ci] - forge fixture (added 2026-01-01)
+- eps [no-mistakes] - plain (added 2026-01-01)
+$ fm-project-mode.sh --local-ci alpha
+on
+$ fm-project-mode.sh alpha
+no-mistakes off
+$ fm-project-mode.sh --local-ci beta
+on
+$ fm-project-mode.sh beta
+direct-PR on
+$ fm-project-mode.sh --local-ci gamma
+refused: +local-ci is registered for gamma but local-only opens no pull request, so there are no forge checks for local CI to stand in for; this reports local CI off
+off
+$ fm-project-mode.sh gamma
+local-only off
+$ fm-project-mode.sh --local-ci delta
+refused: +local-ci is registered for delta but is inactive for forge=forgejo, so this reports local CI off: it waives GitHub checks on a project with no forge binding only
+off
+$ fm-project-mode.sh delta
+no-mistakes off
+$ fm-project-mode.sh --local-ci eps
+off
+$ fm-project-mode.sh eps
+no-mistakes off
+$ fm-project-mode.sh --local-ci nope
+warn: project "nope" not in registry; defaulting to no-mistakes off
+off
+$ fm-project-mode.sh nope
+warn: project "nope" not in registry; defaulting to no-mistakes off
+no-mistakes off
+
+$ fm-brief.sh lc-nm alpha --mode no-mistakes --local-ci on
+scaffolded: /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lc.p2bjXh/data/lc-nm/brief.md (ship, mode=no-mistakes local-ci=on; replace {TASK} and {FIRSTMATE_SPEC})
+exit=0
+--- brief lines mentioning CI / ready / skip:
+98:Delivery contract: mode=no-mistakes local-ci=on
+101:When you believe it is complete, append `done [at=<epoch>]: {summary}` to the status file and stop.
+105:Local CI is the CI on this project, because GitHub checks never run here: pass `--skip ci` on every `no-mistakes axi run` that starts a run, and skip no other step.
+106:The run's `review`, `test`, `document`, and `lint` steps pass before its push, and they are the evidence; with `ci` skipped, nothing watches, rebases, or fixes the PR after that, so its head stays the one local CI verified.
+136:Then append `done [at=<epoch>]: PR {url} local CI green` and stop. You are finished; do not wait on GitHub checks.
+
+$ fm-brief.sh lc-off eps --mode no-mistakes  (control)
+101:When you believe it is complete, append `done [at=<epoch>]: {summary}` to the status file and stop.
+135:Then append `done [at=<epoch>]: PR {url} checks green` and stop. You are finished.
+
+$ fm-brief.sh lc-lo gamma --mode local-only --local-ci on  (adversarial)
+error: fm-brief.sh --local-ci: local-ci=on ships mode=no-mistakes or mode=direct-PR only - mode=local-only opens no pull request
+exit=1

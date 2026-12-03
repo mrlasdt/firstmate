@@ -1,0 +1,3 @@
+ok - a local-CI ready report is a CI-ready report behind the named-head gate
+ok - the local-CI DoD reports ready on local evidence and refuses local-only and a bound forge
+all fm-dod-lib tests passed

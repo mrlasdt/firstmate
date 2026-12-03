@@ -1,0 +1,9 @@
+$ bin/fm-spawn.sh lci-miss /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.LJ7b7J/projects/nmci --mode no-mistakes --yolo off
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.LJ7b7J
+error: local-CI mismatch for lci-miss: nmci is registered local-ci=on but /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.LJ7b7J/data/lci-miss/brief.md records local-ci=off; keep the filled ## Captain's intent and ## Firstmate spec bodies, remove /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.LJ7b7J/data/lci-miss/brief.md, re-scaffold it with fm-brief.sh lci-miss nmci --mode no-mistakes --local-ci on, then re-fill those two subsections, so the worker waits on GitHub checks exactly when the project runs them
+[exit=1]
+$ bin/fm-spawn.sh lci-extra /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.LJ7b7J/projects/plain --mode no-mistakes --yolo off
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.LJ7b7J
+error: local-CI mismatch for lci-extra: plain is registered local-ci=off but /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.LJ7b7J/data/lci-extra/brief.md records local-ci=on; keep the filled ## Captain's intent and ## Firstmate spec bodies, remove /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.LJ7b7J/data/lci-extra/brief.md, re-scaffold it with fm-brief.sh lci-extra plain --mode no-mistakes, then re-fill those two subsections, so the worker waits on GitHub checks exactly when the project runs them
+[exit=1]
+state dir after refusals:
