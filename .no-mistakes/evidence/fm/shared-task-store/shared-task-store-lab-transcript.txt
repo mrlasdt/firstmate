@@ -1,0 +1,729 @@
+# Lab: primary home created by bin/fm-lab-home.sh; mates provisioned by the real bin/fm-home-seed.sh
+/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main
+home=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/monbot
+--- monbot/.fm-secondmate-parent
+schema=fm-secondmate-parent.v1
+route=local
+parent_home=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main
+home=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/sandbox
+--- sandbox/.fm-secondmate-parent
+schema=fm-secondmate-parent.v1
+route=local
+parent_home=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main
+
+################ part 1 ################
+=== Setup: each home adds its own tasks ===
+$ [main] fm-tasks-axi.sh add main-q Main queued work --kind ship --repo alpha
+ok: added main-q (ship, repo alpha) -> Queued
+task:
+  id: main-q
+  title: Main queued work
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+(exit=0)
+$ [main] fm-tasks-axi.sh add main-b Main blocker --kind ship --repo alpha
+ok: added main-b (ship, repo alpha) -> Queued
+task:
+  id: main-b
+  title: Main blocker
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+(exit=0)
+$ [monbot] fm-tasks-axi.sh add mon-1 Monbot alert tuning --kind ship --repo alpha
+ok: added mon-1 (ship, repo alpha) -> Queued
+task:
+  id: mon-1
+  title: Monbot alert tuning
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+(exit=0)
+$ [monbot] fm-tasks-axi.sh add mon-2 Monbot dashboard waits on main --kind ship --repo alpha --blocked-by main-q
+ok: added mon-2 (ship, repo alpha) -> Queued
+task:
+  id: mon-2
+  title: Monbot dashboard waits on main
+  state: queued
+  blocked: yes
+  blocked_by: main-q
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: "blocked-by:main-q"
+  links: none
+  body: ""
+(exit=0)
+$ [sandbox] fm-tasks-axi.sh add sbx-1 Sandbox experiment --kind ship --repo alpha
+ok: added sbx-1 (ship, repo alpha) -> Queued
+task:
+  id: sbx-1
+  title: Sandbox experiment
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+(exit=0)
+
+=== Only one list exists: the main home's data/backlog.md ===
+--- /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/data/backlog.md
+## In flight
+
+## Queued
+- [ ] main-q - Main queued work (repo: alpha) (kind: ship) (since 2026-12-03)
+
+- [ ] main-b - Main blocker (repo: alpha) (kind: ship) (since 2026-12-03)
+- [ ] mon-1 - Monbot alert tuning (repo: alpha) (kind: ship) (since 2026-12-03)
+- [ ] mon-2 - Monbot dashboard waits on main blocked-by: main-q (repo: alpha) (kind: ship) (since 2026-12-03)
+- [ ] sbx-1 - Sandbox experiment (repo: alpha) (kind: ship) (since 2026-12-03)
+## Done
+--- /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/data/backlog-owners.tsv
+mon-1	monbot
+mon-2	monbot
+sbx-1	sandbox
+--- monbot home data/backlog.md exists? no
+
+=== Filtered reads: each mate lists only its own tasks ===
+$ [monbot] fm-tasks-axi.sh list
+count: 3
+tasks[3]{id,state,kind,repo,title}:
+  main-q,queued,ship,alpha,Main queued work
+  mon-1,queued,ship,alpha,Monbot alert tuning
+  mon-2,queued,ship,alpha,Monbot dashboard waits on main
+(exit=0)
+$ [sandbox] fm-tasks-axi.sh list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  sbx-1,queued,ship,alpha,Sandbox experiment
+(exit=0)
+$ [main] fm-tasks-axi.sh list
+count: 5
+tasks[5]{id,state,kind,repo,title}:
+  main-q,queued,ship,alpha,Main queued work
+  main-b,queued,ship,alpha,Main blocker
+  mon-1,queued,ship,alpha,Monbot alert tuning
+  mon-2,queued,ship,alpha,Monbot dashboard waits on main
+  sbx-1,queued,ship,alpha,Sandbox experiment
+(exit=0)
+
+################ part 2 ################
+=== Captain works with monbot directly: monbot holds mon-1 for a captain decision ===
+$ [monbot] fm-captain-hold.sh hold mon-1 --reason pick alert threshold: 5m or 15m
+mon-1
+(exit=0)
+=== Captain answers monbot directly; monbot records the pick ===
+$ [monbot] fm-captain-hold.sh answer mon-1 --decision-file /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/decision.txt --release
+released: mon-1
+(exit=0)
+
+=== Main firstmate reads the same record ===
+$ [main] fm-tasks-axi.sh show mon-1 --full
+task:
+  id: mon-1
+  title: Monbot alert tuning
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: none
+  links: none
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 4a6d37ad35a626ae2ee75e5a58828dc37e243c64f17af4bcf44ed8436c6b1ae3\nResolution mode: released\n\nCaptain decision:\nCaptain picked 15m thresholds; drop the 5m pager."
+(exit=0)
+
+--- raw shared list row + body in main home
+7:- [ ] mon-1 - Monbot alert tuning (repo: alpha) (kind: ship) (since 2026-12-03)
+8-  Resolution recorded by fm-captain-hold.
+9-  Decision digest: 4a6d37ad35a626ae2ee75e5a58828dc37e243c64f17af4bcf44ed8436c6b1ae3
+10-  Resolution mode: released
+11-
+12-  Captain decision:
+13-  Captain picked 15m thresholds; drop the 5m pager.
+14-
+15-- [ ] mon-2 - Monbot dashboard waits on main blocked-by: main-q (repo: alpha) (kind: ship) (since 2026-12-03)
+
+################ part 3 ################
+=== Reverse: captain decides in main on monbot's held task; monbot sees it ===
+$ [monbot] fm-captain-hold.sh hold mon-2 --reason ship dashboard v1 or v2?
+mon-2
+(exit=0)
+$ [main] fm-captain-hold.sh answer mon-2 --decision-file /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/decision2.txt --release
+released: mon-2
+(exit=0)
+$ [monbot] fm-tasks-axi.sh show mon-2 --full
+task:
+  id: mon-2
+  title: Monbot dashboard waits on main
+  state: queued
+  blocked: yes
+  blocked_by: main-q
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: "blocked-by:main-q"
+  links: none
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 5fc9cf433e66bb2889daf3f203c4ee2c769aa08b5cd6b564c52053c12aa5f2eb\nResolution mode: released\n\nCaptain decision:\nCaptain picked v2 in the main session."
+(exit=0)
+
+=== Adversarial: a mate tries to change tasks it does not own ===
+$ [sandbox] fm-tasks-axi.sh start mon-1
+fm-tasks-axi: task mon-1 is not owned by sandbox in the shared backlog
+(exit=2)
+$ [sandbox] fm-tasks-axi.sh done main-q
+fm-tasks-axi: task main-q is not owned by sandbox in the shared backlog
+(exit=2)
+$ [monbot] fm-tasks-axi.sh update main-b --title hijacked
+fm-tasks-axi: task main-b is not owned by monbot in the shared backlog
+(exit=2)
+$ [sandbox] fm-tasks-axi.sh show mon-1
+error: "Task \"mon-1\" not found in this backlog"
+code: NOT_FOUND
+(exit=1)
+$ [sandbox] fm-tasks-axi.sh render
+fm-tasks-axi: render acts on the whole shared list; run it from the primary home
+(exit=2)
+$ [sandbox] fm-tasks-axi.sh list --file /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/data/backlog.md
+fm-tasks-axi: this command always addresses this home's backlog at /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/sandbox/data; drop --file, or run tasks-axi directly for another backlog
+(exit=2)
+--- list unchanged? owners:
+mon-1	monbot
+mon-2	monbot
+sbx-1	sandbox
+4:- [ ] main-q - Main queued work (repo: alpha) (kind: ship) (since 2026-12-03)
+6:- [ ] main-b - Main blocker (repo: alpha) (kind: ship) (since 2026-12-03)
+7:- [ ] mon-1 - Monbot alert tuning (repo: alpha) (kind: ship) (since 2026-12-03)
+
+################ part 4 ################
+=== Reason-form blocker: sandbox task waits on main-b with a written reason ===
+$ [sandbox] fm-tasks-axi.sh add sbx-2 Sandbox follow-up --kind ship --repo alpha --blocked-by main-b
+ok: added sbx-2 (ship, repo alpha) -> Queued
+task:
+  id: sbx-2
+  title: Sandbox follow-up
+  state: queued
+  blocked: yes
+  blocked_by: main-b
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: "blocked-by:main-b"
+  links: none
+  body: ""
+(exit=0)
+24:- [ ] sbx-2 - Sandbox follow-up blocked-by: main-b - needs the main blocker first (repo: alpha) (kind: ship) (since 2026-12-03)
+$ [sandbox] fm-tasks-axi.sh ready
+count: 1
+ready[1]{id,state,kind,repo,title}:
+  sbx-1,queued,ship,alpha,Sandbox experiment
+ready_public_followups: 0 delivery-ready obligations
+(exit=0)
+$ [sandbox] fm-tasks-axi.sh show sbx-2
+task:
+  id: sbx-2
+  title: Sandbox follow-up
+  state: queued
+  blocked: yes
+  blocked_by: main-b
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: "-"
+  closed: "-"
+  deps: "blocked-by:main-b"
+  links: none
+  body: ""
+(exit=0)
+$ [sandbox] fm-tasks-axi.sh 
+bin: /opt/homebrew/bin/tasks-axi
+description: "Agent ergonomic task & backlog manager for the current workspace. Prefer this over hand-editing backlog.md for task state, dependency, or hold changes."
+in_flight: 0 tasks
+summary:
+  queued: 2
+  ready: 1
+queued[2]{id,title,kind,blocked_by}:
+  sbx-1,Sandbox experiment,ship,none
+  sbx-2,Sandbox follow-up,ship,main-b
+public_followups: 0 obligations
+done: 0 retained
+  - "Run `tasks-axi add <id> \"<title>\" --start` to add and start a task"
+(exit=0)
+$ [sandbox] fm-fleet-snapshot.sh | jq backlog records
+[{"id":"sbx-1","state":"queued","unresolved_blocker_ids":[]},{"id":"sbx-2","state":"queued","unresolved_blocker_ids":["main-b"]}]
+$ [main] fm-fleet-snapshot.sh | jq backlog records
+[{"id":"main-q","state":"queued","unresolved_blocker_ids":[]},{"id":"main-b","state":"queued","unresolved_blocker_ids":[]},{"id":"mon-1","state":"queued","unresolved_blocker_ids":[]},{"id":"mon-2","state":"queued","unresolved_blocker_ids":["main-q"]},{"id":"sbx-1","state":"queued","unresolved_blocker_ids":[]},{"id":"sbx-2","state":"queued","unresolved_blocker_ids":["main-b"]}]
+
+=== Monbot ready / dashboard while main-q is open ===
+$ [monbot] fm-tasks-axi.sh ready
+count: 1
+ready[1]{id,state,kind,repo,title}:
+  mon-1,queued,ship,alpha,Monbot alert tuning
+ready_public_followups: 0 delivery-ready obligations
+(exit=0)
+$ [monbot] fm-tasks-axi.sh 
+bin: /opt/homebrew/bin/tasks-axi
+description: "Agent ergonomic task & backlog manager for the current workspace. Prefer this over hand-editing backlog.md for task state, dependency, or hold changes."
+in_flight: 0 tasks
+summary:
+  queued: 2
+  ready: 1
+queued[2]{id,title,kind,blocked_by}:
+  mon-1,Monbot alert tuning,ship,none
+  mon-2,Monbot dashboard waits on main,ship,main-q
+public_followups: 0 obligations
+done: 0 retained
+  - "Run `tasks-axi add <id> \"<title>\" --start` to add and start a task"
+(exit=0)
+
+=== Main finishes both blockers; mate tasks stop reading blocked everywhere ===
+$ [main] fm-tasks-axi.sh start main-q
+ok: start main-q -> In flight
+(exit=0)
+$ [main] fm-tasks-axi.sh done main-q
+ok: done main-q -> Done
+(exit=0)
+$ [main] fm-tasks-axi.sh start main-b
+ok: start main-b -> In flight
+(exit=0)
+$ [main] fm-tasks-axi.sh done main-b
+ok: done main-b -> Done
+(exit=0)
+$ [monbot] fm-tasks-axi.sh ready
+count: 2
+ready[2]{id,state,kind,repo,title}:
+  mon-1,queued,ship,alpha,Monbot alert tuning
+  mon-2,queued,ship,alpha,Monbot dashboard waits on main
+ready_public_followups: 0 delivery-ready obligations
+(exit=0)
+$ [sandbox] fm-tasks-axi.sh ready
+count: 2
+ready[2]{id,state,kind,repo,title}:
+  sbx-1,queued,ship,alpha,Sandbox experiment
+  sbx-2,queued,task,"-",Sandbox follow-up
+ready_public_followups: 0 delivery-ready obligations
+(exit=0)
+$ [monbot] fm-fleet-snapshot.sh | jq backlog records
+[{"id":"mon-1","state":"queued","unresolved_blocker_ids":[]},{"id":"mon-2","state":"queued","unresolved_blocker_ids":[]}]
+$ [sandbox] fm-fleet-snapshot.sh | jq backlog records
+[{"id":"sbx-1","state":"queued","unresolved_blocker_ids":[]},{"id":"sbx-2","state":"queued","unresolved_blocker_ids":[]}]
+$ [main] fm-fleet-snapshot.sh | jq backlog records
+[{"id":"mon-1","state":"queued","unresolved_blocker_ids":[]},{"id":"mon-2","state":"queued","unresolved_blocker_ids":[]},{"id":"sbx-1","state":"queued","unresolved_blocker_ids":[]},{"id":"sbx-2","state":"queued","unresolved_blocker_ids":[]},{"id":"main-b","state":"done","unresolved_blocker_ids":[]},{"id":"main-q","state":"done","unresolved_blocker_ids":[]}]
+
+################ part 5 ################
+=== Setup: new main blocker with a monbot dependent, plus an in-flight main task ===
+$ [main] fm-tasks-axi.sh add main-c Main config --kind ship --repo alpha
+ok: added main-c (ship, repo alpha) -> Queued
+task:
+  id: main-c
+  title: Main config
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+(exit=0)
+$ [monbot] fm-tasks-axi.sh add mon-3 Monbot needs config --kind ship --repo alpha --blocked-by main-c
+ok: added mon-3 (ship, repo alpha) -> Queued
+task:
+  id: mon-3
+  title: Monbot needs config
+  state: queued
+  blocked: yes
+  blocked_by: main-c
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: "blocked-by:main-c"
+  links: none
+  body: ""
+(exit=0)
+$ [main] fm-tasks-axi.sh add main-w Main wip --kind ship --repo alpha
+ok: added main-w (ship, repo alpha) -> Queued
+task:
+  id: main-w
+  title: Main wip
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+(exit=0)
+$ [main] fm-tasks-axi.sh start main-w
+ok: start main-w -> In flight
+(exit=0)
+
+=== Monbot session-start digest: only monbot's rows, real foreign blocker named ===
+a compact data/backlog.md listing, a bounded tail of every state/*.status,
+data/projects.md, data/secondmates.md, data/captain.md, data/captain-shared.md,
+and data/learnings.md.
+Do NOT re-read any of them after reading this digest, and do NOT bulk-read
+data/backlog.md or state/*.status: re-reading everything defeats the entire
+point of this command.
+
+  - a full task body is needed (bin/fm-tasks-axi.sh show <id> --full, or data/backlog.md),
+  - the backlog listing disclosed omitted queued items and this turn needs them,
+  - the NETWORK CHECKS section reported its checks still IN PROGRESS and this
+    turn needs their verdict (bin/fm-startup-network.sh report),
+  - or a STARTUP TRUNCATED banner named the stage that would have printed it, in
+    which case that stage's sources were never emitted and must be reconciled,
+  - or a context re-emit opened with a read cue because the
+    harness cut the digest short.
+
+shared backlog (owner monbot)
+--------------------------------------------------------------------------------
+compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)
+
+tasks: 0 in_flight tasks in this backlog
+
+tasks: 0 held tasks in this backlog
+
+Full task bodies remain available on demand: bin/fm-tasks-axi.sh show <id> --full when compatible tasks-axi is available, or data/backlog.md.
+
+
+=== Main session-start digest ===
+a compact data/backlog.md listing, a bounded tail of every state/*.status,
+data/projects.md, data/secondmates.md, data/captain.md, data/captain-shared.md,
+and data/learnings.md.
+Do NOT re-read any of them after reading this digest, and do NOT bulk-read
+data/backlog.md or state/*.status: re-reading everything defeats the entire
+point of this command.
+
+  - a full task body is needed (bin/fm-tasks-axi.sh show <id> --full, or data/backlog.md),
+  - the backlog listing disclosed omitted queued items and this turn needs them,
+  - the NETWORK CHECKS section reported its checks still IN PROGRESS and this
+    turn needs their verdict (bin/fm-startup-network.sh report),
+  - or a STARTUP TRUNCATED banner named the stage that would have printed it, in
+    which case that stage's sources were never emitted and must be reconciled,
+  - or a context re-emit opened with a read cue because the
+    harness cut the digest short.
+
+data/backlog.md
+--------------------------------------------------------------------------------
+compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)
+
+tasks: 0 held tasks in this backlog
+
+Full task bodies remain available on demand: bin/fm-tasks-axi.sh show <id> --full when compatible tasks-axi is available, or data/backlog.md.
+
+
+=== Inbox status in monbot home ===
+$ [monbot] fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/monbot
+time     2026-12-03T01:04:12Z
+inbox    0 note(s) waiting for firstmate
+
+--- in flight ---
+
+(no workers on deck)
+
+Note: the last event line is history, not current state.
+(exit=0)
+
+################ part 6 ################
+=== Inbox status in monbot home (backlog lines) ===
+
+=== Adversarial: sandbox's parent record is corrupted ===
+
+(backlog unreadable: secondmate parent record at /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/sandbox/.fm-secondmate-parent is unreadable; refusing to guess which backlog this home shares)
+
+(no workers on deck)
+$ [sandbox] fm-tasks-axi.sh list
+fm-tasks-axi: secondmate parent record at /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/sandbox/.fm-secondmate-parent is unreadable; refusing to guess which backlog this home shares
+(exit=2)
+$ [sandbox] fm-tasks-axi.sh add sbx-x should be refused --kind ship --repo alpha
+fm-tasks-axi: secondmate parent record at /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/sandbox/.fm-secondmate-parent is unreadable; refusing to guess which backlog this home shares
+(exit=2)
+--- sandbox home has no forked list: none
+
+=== Handoff main-c to sandbox while monbot's mon-3 depends on it (kept link) ===
+$ [main] fm-tasks-axi.sh add main-h Main hand me --kind ship --repo alpha
+ok: added main-h (ship, repo alpha) -> Queued
+task:
+  id: main-h
+  title: Main hand me
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+(exit=0)
+$ [main] fm-tasks-axi.sh add main-h2 Main dependent of hand --kind ship --repo alpha --blocked-by main-h
+ok: added main-h2 (ship, repo alpha) -> Queued
+task:
+  id: main-h2
+  title: Main dependent of hand
+  state: queued
+  blocked: yes
+  blocked_by: main-h
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-12-03
+  closed: "-"
+  deps: "blocked-by:main-h"
+  links: none
+  body: ""
+(exit=0)
+25:- [ ] main-h2 - Main dependent of hand blocked-by: main-h - after the handed task (repo: alpha) (kind: ship) (since 2026-12-03)
+-- refused: main-h without its reason-form dependent main-h2
+Cannot hand off main-h alone: its connected set (blockers and dependents) must move together; also hand off: main-h2
+error: tasks-axi mv failed; nothing was moved.
+(exit=1)
+0
+-- allowed: main-h and main-h2 together
+handed off 2 item(s) to sandbox: main-h main-h2
+  into /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/data/backlog.md
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the requested message WILL still be sent.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+fm-send: doorbell not typed because the agent in firstmate:fm-sandbox has exited; the steer is durably recorded at /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/state/sandbox.inbox/001.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+(exit=0)
+mon-1	monbot
+mon-2	monbot
+sbx-1	sandbox
+sbx-2	sandbox
+mon-3	monbot
+main-h	sandbox
+main-h2	sandbox
+$ [sandbox] fm-tasks-axi.sh ready
+count: 3
+ready[3]{id,state,kind,repo,title}:
+  sbx-1,queued,ship,alpha,Sandbox experiment
+  sbx-2,queued,task,"-",Sandbox follow-up
+  main-h,queued,ship,alpha,Main hand me
+ready_public_followups: 0 delivery-ready obligations
+(exit=0)
+
+################ part 7 ################
+=== In-flight reads: monbot starts mon-1 while main has main-w in flight ===
+$ [monbot] fm-tasks-axi.sh start mon-1
+ok: start mon-1 -> In flight
+(exit=0)
+--- in flight ---
+  mon-1 - Monbot alert tuning (repo: alpha) (kind: ship) (since 2026-12-03)
+
+--- in flight ---
+  mon-1 - Monbot alert tuning (repo: alpha) (kind: ship) (since 2026-12-03)
+  main-w - Main wip (repo: alpha) (kind: ship) (since 2026-12-03)
+
+
+=== Merge: pre-migration per-home lists left behind in each mate home ===
+-- dry run (default)
+fm-backlog-merge: dry run, nothing was changed
+main list: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/data/backlog.md (11 tasks)
+MOVE     monbot  mon-old  [queued]  Monbot legacy probe (repo: alpha) (kind: ship) (since 2026-11-01)
+MAP      monbot  mon-2  monbot [queued] onto the record [queued] owned by monbot, which stays the one record; monbot's text is added to it as a dated merge note
+MOVE     monbot  mon-alert  [queued]  Monbot alert tuning (repo: alpha) (kind: ship) (since 2026-11-03)
+NEARDUP  monbot  mon-alert  looks like main task mon-1 (the same title); both are kept, review before relying on either
+CONFLICT sandbox  sbx-1  sandbox [in flight] differs in state from the record [queued] owned by sandbox; both are left untouched for a human to settle
+MOVE     sandbox  sbx-new  [queued]  Sandbox new idea (repo: alpha) (kind: ship) (since 2026-11-05)
+summary: 4 task(s) to merge, 1 conflict(s) left for a human, 0 error(s)
+(exit=0)
+dry run wrote nothing: main list and owners unchanged
+-- refused from a mate home
+error: run the merge from the primary home, not from a secondmate home
+(exit=1)
+-- apply
+fm-backlog-merge: apply
+main list: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/data/backlog.md (11 tasks)
+MOVE     monbot  mon-old  [queued]  Monbot legacy probe (repo: alpha) (kind: ship) (since 2026-11-01)
+MAP      monbot  mon-2  monbot [queued] onto the record [queued] owned by monbot, which stays the one record; monbot's text is added to it as a dated merge note
+MOVE     monbot  mon-alert  [queued]  Monbot alert tuning (repo: alpha) (kind: ship) (since 2026-11-03)
+NEARDUP  monbot  mon-alert  looks like main task mon-1 (the same title); both are kept, review before relying on either
+CONFLICT sandbox  sbx-1  sandbox [in flight] differs in state from the record [queued] owned by sandbox; both are left untouched for a human to settle
+MOVE     sandbox  sbx-new  [queued]  Sandbox new idea (repo: alpha) (kind: ship) (since 2026-11-05)
+summary: 4 task(s) to merge, 1 conflict(s) left for a human, 0 error(s)
+backup: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/data/backlog-merge-backup/lab
+merged 4 task(s); every read now goes through the shared list
+1 conflicting record(s) stay in their mate lists; settle each by hand and run the merge again
+(exit=0)
+-- id counts in merged list (each must be 1)
+mon-old 1
+mon-2 1
+mon-alert 1
+sbx-1 1
+sbx-new 1
+-- owners
+mon-1	monbot
+mon-2	monbot
+sbx-1	sandbox
+sbx-2	sandbox
+mon-3	monbot
+main-h	sandbox
+main-h2	sandbox
+mon-old	monbot
+mon-alert	monbot
+sbx-new	sandbox
+-- mon-2 after MAP
+11:- [ ] mon-2 - Monbot dashboard waits on main blocked-by: main-q (repo: alpha) (kind: ship) (since 2026-12-03)
+12-  Resolution recorded by fm-captain-hold.
+13-  Decision digest: 5fc9cf433e66bb2889daf3f203c4ee2c769aa08b5cd6b564c52053c12aa5f2eb
+14-  Resolution mode: released
+15-
+16-  Captain decision:
+17-  Captain picked v2 in the main session.
+-- mon-old decision kept
+27:- [ ] mon-old - Monbot legacy probe (repo: alpha) (kind: ship) (since 2026-11-01)
+28-  Captain decision: keep the legacy probe until Q1.
+-- sandbox list after apply (conflict kept)
+## In flight
+- [ ] sbx-1 - Sandbox experiment (repo: alpha) (kind: ship) (since 2026-11-04)
+
+## Queued
+
+## Done
+-- monbot list after apply
+## In flight
+
+## Queued
+
+## Done
+-- rerun apply is idempotent
+fm-backlog-merge: apply
+main list: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.wbiUZn/main/data/backlog.md (14 tasks)
+CONFLICT sandbox  sbx-1  sandbox [in flight] differs in state from the record [queued] owned by sandbox; both are left untouched for a human to settle
+summary: 0 task(s) to merge, 1 conflict(s) left for a human, 0 error(s)
+nothing to merge
+(exit=0)
+rerun changed nothing
+$ [monbot] fm-tasks-axi.sh show mon-old --full
+task:
+  id: mon-old
+  title: Monbot legacy probe
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: alpha
+  priority: "-"
+  created: 2026-11-01
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain decision: keep the legacy probe until Q1."
+(exit=0)
