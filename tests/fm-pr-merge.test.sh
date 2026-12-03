@@ -3213,7 +3213,9 @@ test_secondmate_merge_reports_on_the_local_route() {
   local case_dir parent_status url
   url=https://github.com/example/repo/pull/62
   case_dir=$(make_home_case secondmate-merge-local local "$TMP_ROOT/secondmate-merge-local/parent")
-  mkdir -p "$TMP_ROOT/secondmate-merge-local/parent/state"
+  # A locally routed secondmate reads its tasks from the parent's shared list,
+  # so the parent home needs its data directory like any real home has.
+  mkdir -p "$TMP_ROOT/secondmate-merge-local/parent/state" "$TMP_ROOT/secondmate-merge-local/parent/data"
   add_gh_mocks "$case_dir" 6666666666666666666666666666666666666666
   : >"$case_dir/gh-axi.log"
   parent_status="$TMP_ROOT/secondmate-merge-local/parent/state/mate-x.status"

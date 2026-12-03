@@ -367,6 +367,8 @@ PRIMARY_HARNESS=$("$SCRIPT_DIR/fm-harness.sh" 2>/dev/null || printf unknown)
 . "$SCRIPT_DIR/fm-backend.sh"
 # shellcheck source=bin/fm-tasks-axi-lib.sh
 . "$SCRIPT_DIR/fm-tasks-axi-lib.sh"
+# shellcheck source=bin/fm-shared-backlog-lib.sh
+. "$SCRIPT_DIR/fm-shared-backlog-lib.sh"
 # shellcheck source=bin/fm-public-followup-lib.sh
 . "$SCRIPT_DIR/fm-public-followup-lib.sh"
 # shellcheck source=bin/fm-trace-context-lib.sh
@@ -439,11 +441,15 @@ print_backlog_pointer() {
 # because awk's -v applies escape processing before the regex is ever compiled.
 MANUAL_KEEP_RE='[(]hold|blocked-by:'
 
-print_backlog_manual_compact() {
-  local path=$1 reason=$2
+print_backlog_manual_compact() {  # <path> <reason> [readable] - a [readable] marks <path> a `mine` view
+  local path=$1 reason=$2 readable=${3:-}
   printf 'compact backlog listing (%s; done rows omitted; every in-flight, held, and blocked title line kept; other queued bounded to %s; indented task bodies omitted)\n' \
     "$reason" "$QUEUED_LIMIT"
-  awk -v max="$QUEUED_LIMIT" -v keep_re="$MANUAL_KEEP_RE" '
+  if [ -n "$readable" ]; then
+    fm_shared_backlog_drop_standins "$path"
+  else
+    cat -- "$path"
+  fi | awk -v max="$QUEUED_LIMIT" -v keep_re="$MANUAL_KEEP_RE" '
     function state_for_heading(line, heading) {
       heading = line
       sub(/^##[[:space:]]+/, "", heading)
@@ -479,7 +485,7 @@ print_backlog_manual_compact() {
         }
       }
     }
-  ' "$path" | fm_hold_reason_decode_stream markdown
+  ' | fm_hold_reason_decode_stream markdown
 }
 
 # tasks-axi closes every listing with its own help block. This section composes
@@ -517,13 +523,26 @@ print_ready_queued_bounded() {
   '
 }
 
-print_backlog_tasks_axi_compact() {
-  local path=$1 in_flight held blocked ready err
-  if ! in_flight=$(tasks-axi list --file "$path" --state in_flight --fields "$BACKLOG_FIELDS" 2>&1); then
+# backlog_list <path> <readable> <tasks-axi list flags...>: list <path>; a
+# secondmate's `mine` view also takes each row's real blockers from <readable>.
+backlog_list() {
+  local path=$1 readable=$2 out
+  shift 2
+  out=$(tasks-axi list --file "$path" "$@" 2>&1) || { printf '%s\n' "$out"; return 1; }
+  if [ -z "$readable" ]; then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "$out" | fm_shared_backlog_real_blockers "$readable" 2>&1
+  fi
+}
+
+print_backlog_tasks_axi_compact() {  # <path> [readable]
+  local path=$1 readable=${2:-} in_flight held blocked ready err
+  if ! in_flight=$(backlog_list "$path" "$readable" --state in_flight --fields "$BACKLOG_FIELDS"); then
     err=$in_flight
-  elif ! held=$(tasks-axi list --file "$path" --state held --fields "$BACKLOG_FIELDS" 2>&1); then
+  elif ! held=$(backlog_list "$path" "$readable" --state held --fields "$BACKLOG_FIELDS"); then
     err=$held
-  elif ! blocked=$(tasks-axi list --file "$path" --state queued --blocked --fields "$BACKLOG_FIELDS" 2>&1); then
+  elif ! blocked=$(backlog_list "$path" "$readable" --state queued --blocked --fields "$BACKLOG_FIELDS"); then
     err=$blocked
   elif ! ready=$(tasks-axi ready --file "$path" 2>&1); then
     err=$ready
@@ -542,20 +561,20 @@ print_backlog_tasks_axi_compact() {
   fi
   printf 'tasks-axi compact listing failed; falling back to title-line rendering.\n'
   printf '%s\n' "$err"
-  print_backlog_manual_compact "$path" "fallback"
+  print_backlog_manual_compact "$path" "fallback" "$readable"
 }
 
-print_backlog_compact() {
-  local path=$1 label=$2
+print_backlog_compact() {  # <path> <label> [readable]
+  local path=$1 label=$2 readable=${3:-}
   subsection "$label"
   if [ -f "$path" ]; then
     if [ -s "$path" ]; then
       if fm_tasks_axi_backend_available "$CONFIG"; then
-        print_backlog_tasks_axi_compact "$path"
+        print_backlog_tasks_axi_compact "$path" "$readable"
       elif fm_backlog_backend_manual "$CONFIG"; then
-        print_backlog_manual_compact "$path" "manual backend"
+        print_backlog_manual_compact "$path" "manual backend" "$readable"
       else
-        print_backlog_manual_compact "$path" "tasks-axi unavailable or incompatible"
+        print_backlog_manual_compact "$path" "tasks-axi unavailable or incompatible" "$readable"
       fi
       print_backlog_pointer
     else
@@ -923,7 +942,23 @@ EOF
 # truncated tail must never take.
 stage fleet-state
 section "FLEET STATE"
-print_backlog_compact "$DATA/backlog.md" "data/backlog.md"
+if fm_shared_backlog_read_open "$DATA" mine; then
+  if [ -n "$FM_SHARED_BACKLOG_OWNER" ]; then
+    if READABLE_VIEW=$(fm_shared_backlog_make_view "$FM_SHARED_BACKLOG_DATA" "$FM_SHARED_BACKLOG_OWNER" readable); then
+      print_backlog_compact "$FM_SHARED_BACKLOG_READ_PATH" "shared backlog (owner $FM_SHARED_BACKLOG_OWNER)" "$READABLE_VIEW"
+      rm -f "$READABLE_VIEW"
+    else
+      subsection "shared backlog (owner $FM_SHARED_BACKLOG_OWNER)"
+      printf 'UNREADABLE: cannot build the owner view of the shared backlog\n'
+    fi
+  else
+    print_backlog_compact "$FM_SHARED_BACKLOG_READ_PATH" "data/backlog.md"
+  fi
+else
+  subsection "data/backlog.md"
+  printf 'UNREADABLE: %s\n' "${FM_BACKLOG_TRANSITION_ERROR:-the shared backlog link is not trusted}"
+fi
+fm_shared_backlog_read_done
 
 subsection "Work under way (state/*.meta)"
 META_FOUND=0

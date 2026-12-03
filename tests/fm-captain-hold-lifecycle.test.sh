@@ -77,6 +77,25 @@ run_teardown() {  # <home> <id>
 tasks_in() {  # <home> <tasks-axi args...>
   local home=$1
   shift
+  # A secondmate with a local parent keeps its tasks in the parent's shared list
+  # under its own owner, which only the home's wrapper resolves; every other home
+  # talks to its own list directly.
+  if grep -q '^route=local$' "$home/.fm-secondmate-parent" 2>/dev/null; then
+    local args=() arg started=0
+    for arg in "$@"; do
+      # The wrapper refuses add --start (only fm-spawn starts a row); the fixture
+      # adds Queued and starts the row as a second step instead.
+      if [ "$arg" = --start ] && [ "${1:-}" = add ]; then started=1; else args+=("$arg"); fi
+    done
+    mate_tasks() {
+      PATH="$home/fakebin:$PATH" REAL_TASKS_AXI="$TASKS_AXI_BIN" \
+        FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
+        FM_CONFIG_OVERRIDE="$home/config" "$ROOT/bin/fm-tasks-axi.sh" "$@"
+    }
+    mate_tasks "${args[@]}" || return
+    [ "$started" = 0 ] || mate_tasks start "${args[1]}"
+    return
+  fi
   (cd "$home" && tasks-axi "$@")
 }
 
@@ -1529,8 +1548,11 @@ EOF
     .decisions_open | any(.owner == "sample-mate" and .verb == "captain-hold"
       and (.id | endswith("sample-release-call")))
   ' >/dev/null || fail "secondmate captain call did not surface with authoritative owner: $json"
-  assert_no_grep "sample-release-call" "$parent/data/backlog.md" "secondmate call leaked into the main backlog"
-  assert_grep "sample-release-call" "$mate/data/backlog.md" "secondmate call left its authoritative backlog"
+  assert_no_grep "sample-release-call" "$mate/data/backlog.md" "secondmate call forked a private backlog in the mate home"
+  assert_grep "sample-release-call" "$parent/data/backlog.md" "secondmate call missing from the shared backlog"
+  # assert_grep is a fixed-string match, so anchor the tab-separated owner row with a real regex.
+  grep -qE "^sample-release-call[[:space:]]sample-mate$" "$parent/data/backlog-owners.tsv" ||
+    fail "secondmate call is not owned by its secondmate in the shared backlog"
   pass "main-home and secondmate-home captain calls remain correctly routed"
 }
 
@@ -4456,12 +4478,13 @@ test_complete_refuses_an_entry_held_for_another_origin() {
 }
 
 test_hold_origins_follow_backend_holds() {
-  local home phase timing failure id shown origin out parent channel occurrence until_args=() until_field
+  local home phase timing failure id shown origin out parent channel occurrence until_args=() until_field store
   for phase in new active released; do
     for timing in plain dated; do
       home=$(make_home "origin-failure-$phase-$timing")
       parent=$(make_home "origin-parent-$phase-$timing")
       channel="$parent/state/origin-mate.status"
+      store=$home
       occurrence=1
       [ "$phase" != released ] || occurrence=2
       id=sample-call
@@ -4522,6 +4545,12 @@ SH
           printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$parent" \
             > "$home/.fm-secondmate-parent"
           printf 'origin-mate\n' > "$home/.fm-secondmate-home"
+          # A secondmate with a local parent keeps its tasks in the parent's shared
+          # list under its own owner, so carry the seeded tasks over to that list.
+          cp "$home/data/backlog.md" "$parent/data/backlog.md"
+          awk '/^- \[[ x]\] / { sub(/^- \[[ x]\] /, ""); print $1 "\torigin-mate" }' "$home/data/backlog.md" \
+            > "$parent/data/backlog-owners.tsv"
+          store=$parent
         fi
         : > "$home/fail-$failure"
         if run_captain "$home" hold "$id" --title "Separate call" --reason "Choose for B" \
@@ -4550,7 +4579,7 @@ SH
           assert_equals 1 "$(grep -Fc "needs-decision [key=captain-hold-$id-$occurrence]" "$channel")" \
             "the failed origin write did not publish exactly one parent decision"
         fi
-        shown=$(tasks_in "$home" show "$id" --full)
+        shown=$(tasks_in "$store" show "$id" --full)
         assert_not_contains "$shown" 'Captain hold origin: origin-b' \
           "$phase $timing origin $failure failure published the new association"
         if [ "$phase" = active ] || [ "$failure" = write ]; then
@@ -4598,7 +4627,7 @@ SH
         assert_contains "$shown" 'Captain hold origin: origin-a' "the backend hold lost the old association before succeeding"
       fi
       assert_grep 'held: yes' "$home/before-origin-write" "the successful origin write preceded a live hold"
-      shown=$(tasks_in "$home" show "$id" --full)
+      shown=$(tasks_in "$store" show "$id" --full)
       assert_contains "$shown" 'held: yes' "the successful retry did not hold the task"
       assert_contains "$shown" 'Captain hold origin: origin-b' "a successful hold lost its association"
       assert_not_contains "$shown" 'Captain hold origin: origin-a' "a successful hold retained the old association"

@@ -613,6 +613,13 @@ DESCENDANT_TASK_IDS=()
 DESCENDANT_TASK_KINDS=()
 DESCENDANT_TASK_HOMES=()
 DESCENDANT_TREEHOUSE_LOCK_PATHS=()
+# The one refusal for a marked secondmate home whose durable parent binding
+# cannot be resolved; it changes nothing before exiting.
+teardown_refuse_unbound_parent() {  # <secondmate-id>
+  echo "REFUSED: cannot resolve the primary home for marked secondmate $1; refusing cleanup without its durable parent binding." >&2
+  exit 1
+}
+
 teardown_release_locks() {
   local status=$? i
   if declare -F teardown_release_herdr_locks >/dev/null 2>&1; then
@@ -732,6 +739,14 @@ if [ "$TEARDOWN_CLEANUP_RECOVERY" != orca ]; then
   else
     TEARDOWN_BACKLOG_GATE_STATUS=$?
     if [ "$TEARDOWN_BACKLOG_GATE_STATUS" -eq 2 ]; then
+      # A marked secondmate home finds its shared task list through its durable
+      # parent record, so an unusable record stops here first; name it with the
+      # same binding refusal the public-followup gate below would give.
+      if [ "$FORCE" != "--force" ] && [ -f "$FM_HOME/$SUB_HOME_MARKER" ] \
+        && { [ -e "$FM_HOME/$SUB_HOME_PARENT_MARKER" ] || [ -L "$FM_HOME/$SUB_HOME_PARENT_MARKER" ]; } \
+        && ! fm_secondmate_parent_record_parse "$FM_HOME/$SUB_HOME_PARENT_MARKER"; then
+        teardown_refuse_unbound_parent "$(sed -n '1p' "$FM_HOME/$SUB_HOME_MARKER")"
+      fi
       echo "error: task $ID cannot be torn down because its backlog data directory is inaccessible: $DATA ($FM_BACKLOG_TRANSITION_ERROR)" >&2
       exit 1
     fi
@@ -3770,8 +3785,7 @@ fi
 # work. Both gates live in bin/fm-public-followup-lib.sh, so a home that never
 # opted into the myfirstmate relay runs one [ -f ] test and nothing else here.
 if [ "$FORCE" != "--force" ] && [ "$PUBLIC_FOLLOWUP_PARENT_UNRESOLVED" = 1 ]; then
-  echo "REFUSED: cannot resolve the primary home for marked secondmate $SECOND_MATE_ID; refusing cleanup without its durable parent binding." >&2
-  exit 1
+  teardown_refuse_unbound_parent "$SECOND_MATE_ID"
 fi
 if [ "$FORCE" != "--force" ] \
   && [ -n "$PUBLIC_FOLLOWUP_STATE" ] \

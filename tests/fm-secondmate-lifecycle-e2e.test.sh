@@ -19,7 +19,8 @@
 #   - spawn meta records kind=secondmate, home=, and the project list; launch runs
 #     in the subhome with the persistent charter and cleared operational overrides
 #   - a bare `fm-<id>` send targets the window recorded in THIS home's meta
-#   - backlog items move verbatim into the subhome and leave the main backlog
+#   - handed-off backlog items stay verbatim in the shared main backlog, change
+#     owner to the secondmate, and appear only in the secondmate's own listing
 #   - recovery respawns from the durable registry + persistent home
 #   - teardown removes meta and the registry route only after removing the home
 set -u
@@ -182,28 +183,34 @@ EOF
     FM_FAKE_TMUX_CAPTURE="$PANE" \
     "$ROOT/bin/fm-backlog-handoff.sh" design feat-x feat-y) \
     || fail "handoff failed for in-scope items"
-  assert_contains "$out" "handed off 2 item(s) to design" "handoff did not report the moved items"
+  assert_contains "$out" "handed off 2 item(s) to design" "handoff did not report the handed-off items"
 
-  assert_no_grep 'feat-x' "$HOME_DIR/data/backlog.md" "feat-x was not removed from the main backlog"
-  assert_no_grep 'feat-y' "$HOME_DIR/data/backlog.md" "feat-y was not removed from the main backlog"
+  # A local secondmate shares this home's one task list, so the handoff changes
+  # only who owns each task: every row stays verbatim in the main backlog.
+  assert_grep '- [ ] feat-x - add feature x (repo: alpha)' "$HOME_DIR/data/backlog.md" "feat-x left the shared backlog"
+  assert_grep '- [ ] feat-y - add feature y (repo: beta) blocked-by: feat-x - waits' "$HOME_DIR/data/backlog.md" "feat-y line was not preserved verbatim"
   assert_grep 'bug-z' "$HOME_DIR/data/backlog.md" "out-of-scope bug-z was wrongly removed"
   assert_grep 'live-task' "$HOME_DIR/data/backlog.md" "in-flight item was wrongly removed"
+  assert_absent "$SUB/data/backlog.md" "the handoff wrote a separate backlog into the secondmate home"
 
-  assert_grep '- [ ] feat-x - add feature x (repo: alpha)' "$SUB/data/backlog.md" "feat-x did not arrive verbatim"
-  assert_grep '- [ ] feat-y - add feature y (repo: beta) blocked-by: feat-x - waits' "$SUB/data/backlog.md" "feat-y line not preserved verbatim"
-  awk '/^## Queued/{q=1;next} /^## /{q=0} q && /feat-x/{found=1} END{exit found?0:1}' "$SUB/data/backlog.md" \
-    || fail "feat-x did not land under the Queued section"
+  # The secondmate's own view lists exactly the tasks it now owns.
+  local mate_view
+  mate_view=$( (cd "$SUB" && PATH="$FAKEBIN:$PATH" FM_HOME="$SUB" "$ROOT/bin/fm-tasks-axi.sh" list) 2>&1) \
+    || fail "the secondmate could not list its tasks: $mate_view"
+  assert_contains "$mate_view" 'feat-x' "the secondmate does not see feat-x"
+  assert_contains "$mate_view" 'feat-y' "the secondmate does not see feat-y"
+  assert_not_contains "$mate_view" 'bug-z' "the secondmate sees out-of-scope bug-z"
+  assert_not_contains "$mate_view" 'live-task' "the secondmate sees main's in-flight task"
 
-  # Idempotent: a second handoff neither errors nor duplicates, and leaves main alone.
+  # Idempotent: a second handoff neither errors nor changes the shared list.
   before=$(cat "$HOME_DIR/data/backlog.md")
-  PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_DIR" FM_FAKE_TMUX_LOG="$LOG" \
+  out=$(PATH="$FAKEBIN:$PATH" FM_HOME="$HOME_DIR" FM_FAKE_TMUX_LOG="$LOG" \
     FM_FAKE_TMUX_CAPTURE="$PANE" \
-    "$ROOT/bin/fm-backlog-handoff.sh" design feat-x feat-y >/dev/null 2>&1 \
-    || fail "idempotent re-run failed"
-  [ "$(grep -cF -- '- [ ] feat-x - add feature x (repo: alpha)' "$SUB/data/backlog.md")" -eq 1 ] \
-    || fail "idempotent re-run duplicated feat-x in the subhome backlog"
-  [ "$before" = "$(cat "$HOME_DIR/data/backlog.md")" ] || fail "idempotent re-run mutated the main backlog"
-  pass "handoff: in-scope items move verbatim, out-of-scope stays, idempotent"
+    "$ROOT/bin/fm-backlog-handoff.sh" design feat-x feat-y 2>&1) \
+    || fail "idempotent re-run failed: $out"
+  [ "$before" = "$(cat "$HOME_DIR/data/backlog.md")" ] || fail "idempotent re-run mutated the shared backlog"
+  assert_absent "$SUB/data/backlog.md" "idempotent re-run wrote a separate secondmate backlog"
+  pass "handoff: in-scope items change owner in place, out-of-scope stays, idempotent"
 }
 
 phase_recovery() {
