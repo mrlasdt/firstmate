@@ -4240,6 +4240,21 @@ test_github_local_ci_keeps_every_other_guard() {
     || fail "local-ci-expected-head: an --expected-head binding should merge: $(cat "$case_dir/stderr")"
   assert_logged_gh_merge "$case_dir" 90 example/repo --squash
 
+  case_dir=$(make_case local-ci-earlier-pr)
+  add_gh_mocks "$case_dir" "$head"
+  printf '%s\n' 'local_ci=on' 'pr=https://github.com/example/repo/pull/89' "pr_head=$other" \
+    >> "$case_dir/state/task-x1.meta"
+  ( . "$ROOT/bin/fm-pr-lib.sh"
+    fm_pr_poll_merge_mark_notified "$case_dir/state" task-x1 github github.com example/repo 89 ) \
+    || fail "local-ci-earlier-pr: could not record the earlier PR's merge"
+  run_local_ci_merge "$case_dir" && fail "local-ci-earlier-pr: the merge should refuse unbound"
+  assert_grep 'no recorded pr_head or --expected-head binds the head local CI verified' \
+    "$case_dir/stderr" "local-ci-earlier-pr: the earlier PR's head bound the new PR"
+  assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-earlier-pr: gh pr merge ran"
+  run_local_ci_merge "$case_dir" --expected-head "$head" \
+    || fail "local-ci-earlier-pr: an --expected-head binding should merge: $(cat "$case_dir/stderr")"
+  assert_logged_gh_merge "$case_dir" 90 example/repo --squash
+
   case_dir=$(make_local_ci_case local-ci-behind "$head")
   jq -c '.mergeStateStatus = "BEHIND"' "$case_dir/github-view.json" > "$case_dir/github-view.tmp"
   mv "$case_dir/github-view.tmp" "$case_dir/github-view.json"

@@ -471,7 +471,10 @@ fi
 # (or its absence) rather than the live one: a merge refused because the head
 # moved must still refuse when it is run again.
 if [ "${FM_PR_CHECK_MERGE:-}" = 1 ] && [ "$LOCAL_CI" = on ]; then
-  PR_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
+  PR_HEAD=
+  if [ "$(grep '^pr=' "$META" | tail -1 | cut -d= -f2- || true)" = "$URL" ]; then
+    PR_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
+  fi
 fi
 META_DEVICE=$(fm_pr_file_device "$META") || exit 1
 STATE_DEVICE=$(fm_pr_file_device "$STATE") || exit 1

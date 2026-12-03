@@ -755,7 +755,9 @@ LOCAL_CI=
 LOCAL_CI_HEAD=
 if [ "$PROVIDER" = github ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
   LOCAL_CI=on
-  LOCAL_CI_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
+  if [ "$(grep '^pr=' "$META" | tail -1 | cut -d= -f2- || true)" = "$URL" ]; then
+    LOCAL_CI_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
+  fi
 fi
 
 # Pre-merge conditions for a GitLab merge request, read from one live view of
