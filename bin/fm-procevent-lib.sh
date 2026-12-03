@@ -341,7 +341,10 @@ fm_procevent_pid_age_seconds() {  # <pid>
 # was written and is not accepted; neither is a holder whose start cannot be
 # read. This is a harness-agnostic fact about the home itself, so it does not
 # depend on which harness is the primary or on whether a watcher cycle happens
-# to be armed.
+# to be armed. This mid-turn rescue is POSIX-only: on Windows the holder pid in
+# state/.lock carries the FM_WIN_PID_PREFIX tag and fails the all-digits check
+# in fm_procevent_pid_age_seconds, so the owner guard keeps its previous
+# lease-only behavior there.
 fm_procevent_owner_primary_present() {  # <state-root>
   local dir=${BASH_SOURCE[0]%/*} holder_age lock_mtime now
   [ "$dir" != "${BASH_SOURCE[0]}" ] || dir=.
