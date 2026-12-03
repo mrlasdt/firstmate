@@ -611,7 +611,10 @@ HPUBLISH="$TMP_ROOT/hpublish"; new_home "$HPUBLISH"
 fm_test_track_procevent_home "$HPUBLISH"
 pe_adapter "$HPUBLISH" register applying publish-src -- /bin/echo "apply after publish" >/dev/null
 mkdir "$HPUBLISH/state/.wake-queue"
-out=$(pe_adapter "$HPUBLISH" start publish-src 2>&1)
+# A clean round hands the source to a successor runner. A fresh registration
+# launches without waiting, so the 3600s floor on these instant sources keeps
+# each successor asleep until the test retires the source.
+out=$(FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 pe_adapter "$HPUBLISH" start publish-src 2>&1)
 assert_contains "$out" "not-autohandled: publish-src" "failed publication did not suppress automatic application"
 assert_absent "$HPUBLISH/state/applied" "a result was applied before its wake was durably published"
 assert_absent "$HPUBLISH/state/procevent-inbox/publish-src.1.handled" "a result was acknowledged before its wake was durably published"
@@ -642,7 +645,7 @@ pass "automatic application waits for durable publication and failed publication
 HSELF="$TMP_ROOT/hself"; new_home "$HSELF"
 fm_test_track_procevent_home "$HSELF"
 pe_adapter "$HSELF" register selfann self-src -- /bin/echo "self announced" >/dev/null
-out=$(pe_adapter "$HSELF" start self-src 2>&1)
+out=$(FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 pe_adapter "$HSELF" start self-src 2>&1)
 assert_contains "$out" "autohandled: self-src" "the self-announcing adapter did not apply its own capture"
 assert_not_contains "$out" "not-autohandled" "the applied capture was still reported as left for the handler"
 assert_grep 'self-src 1' "$HSELF/state/applied" "the self-announcing capture was not applied"
@@ -662,7 +665,7 @@ assert_contains "$out" "published=0" "reconcile re-announced a capture its adapt
 assert_contains "$out" "started=0" "reconcile restarted an always-ready acknowledged source and raced the next start"
 pe_adapter "$HSELF" register selfann self-src -- /bin/echo "self announced" >/dev/null
 : > "$HSELF/state/selfann-fail"
-out=$(pe_adapter "$HSELF" start self-src 2>&1)
+out=$(FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 pe_adapter "$HSELF" start self-src 2>&1)
 assert_contains "$out" "not-autohandled: self-src" "a failed self-announcing application was reported as applied"
 assert_absent "$HSELF/state/procevent-inbox/self-src.2.handled" "a failed self-announcing application was acknowledged anyway"
 assert_contains "$(wake_payloads "$HSELF")" "procevent selfann self-src 2" \
@@ -2012,8 +2015,13 @@ chmod 0600 "$CLAIM"
 pe_register "$HC" lavish stale-src -- /bin/echo recovered >/dev/null
 printf 'partial sensitive output\n' > "$HC/state/procevent/.stale-src.stale-token.output"
 chmod 0600 "$HC/state/procevent/.stale-src.stale-token.output"
-out=$(pe "$HC" start stale-src)
+# A clean round hands the source to a successor, which holds the replacement
+# claim while it waits out the launch floor. Retiring the source ends that
+# successor, and only then is the replacement generation released.
+out=$(FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 pe "$HC" start stale-src)
 assert_contains "$out" "captured:" "a claim whose runner is gone is reclaimable"
+pe "$HC" retire stale-src >/dev/null
+for _ in $(seq 1 100); do [ -e "$CLAIM" ] || break; sleep 0.1; done
 assert_absent "$CLAIM" "the replacement claim generation is released after completion"
 assert_absent "$HC/state/procevent/.stale-src.stale-token.output" "stale claim recovery removes its abandoned staging generation"
 pass "stale-owner recovery removes abandoned output without displacing a live owner"
@@ -2057,6 +2065,9 @@ sleep 0.5
 [ "$(wc -l < "$RACE_LOG" | tr -d ' ')" = 1 ] || fail "stale-claim race started more than one runner"
 : > "$RACE_TRIGGER"
 for race_pid in "${race_pids[@]}"; do wait "$race_pid" 2>/dev/null || true; done
+# The released trigger makes every later round return at once, so retire the
+# source rather than leave its chained successors relaunching beside later tests.
+pe "$HR" retire race-src >/dev/null
 pass "concurrent stale-claim replacement starts exactly one runner"
 
 # --- a crashed runner leader must not make its live child group look stale ---
@@ -3783,6 +3794,7 @@ wait "$PACE_START_PID" || fail "the replacement registration failed"
   || fail "a replacement registration did not launch immediately"
 PACE_STAMPS=$(find "$HPACE/state/procevent" -maxdepth 1 -type f \
   -name 'pace-src.*.last-launch' | wc -l | tr -d ' ')
+pe "$HPACE" retire pace-src >/dev/null
 [ "$PACE_STAMPS" = 1 ] || fail "replacement registrations accumulated stale pacing state"
 pass "a replacement registration starts with one fresh launch floor"
 
@@ -3790,19 +3802,22 @@ HPACE_RACE="$TMP_ROOT/registration-pacing-race"; new_home "$HPACE_RACE"
 fm_test_track_procevent_home "$HPACE_RACE"
 PACE_RACE_LOG="$TMP_ROOT/registration-pacing-race.log"
 pe_register "$HPACE_RACE" lavish pace-race-src -- "$FAST_SOURCE" "$PACE_RACE_LOG" >/dev/null
-FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3 pe "$HPACE_RACE" start pace-race-src >/dev/null
-# The superseded runner sleeps out its whole floor before it rechecks the
-# registration, so the floor must outlast the claim wait and re-registration
-# below even on a loaded machine; a 3s floor let the stale command launch.
-FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=15 \
-  pe "$HPACE_RACE" start pace-race-src > "$TMP_ROOT/registration-pacing-race.out" 2>&1 &
-PACE_RACE_PID=$!
+# The failed first round hands the source to a successor runner, which claims
+# the registration and sleeps out the inherited floor before it rechecks the
+# registration. The floor must outlast the claim wait and re-registration below
+# even on a loaded machine; a 3s floor let the stale command launch.
+FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=15 pe "$HPACE_RACE" start pace-race-src >/dev/null 2>&1 || true
 wait_for "$FM_PROCEVENT_CLAIM_ROOT/pace-race-src.claim" \
   || fail "the superseded pacing fixture did not claim its registration"
 [ "$(wc -l < "$PACE_RACE_LOG" | tr -d ' ')" = 1 ] \
   || fail "the superseded pacing fixture was not waiting on its launch floor"
 pe_register "$HPACE_RACE" lavish pace-race-src -- "$FAST_SOURCE" "$PACE_RACE_LOG" >/dev/null
-wait "$PACE_RACE_PID" || fail "the superseded paced runner failed"
+for _ in $(seq 1 600); do
+  [ -e "$FM_PROCEVENT_CLAIM_ROOT/pace-race-src.claim" ] || break
+  sleep 0.1
+done
+assert_absent "$FM_PROCEVENT_CLAIM_ROOT/pace-race-src.claim" \
+  "the superseded paced runner never gave up its claim"
 [ "$(wc -l < "$PACE_RACE_LOG" | tr -d ' ')" = 1 ] \
   || fail "the superseded paced runner invoked its stale command"
 # The runner marker is written before the launch floor is waited on, and a home
@@ -3811,9 +3826,10 @@ wait "$PACE_RACE_PID" || fail "the superseded paced runner failed"
 # home refuse to sweep, so assert the marker is gone and the sweep still runs.
 assert_absent "$HPACE_RACE/state/procevent/pace-race-src.runner" \
   "a superseded paced runner leaves no runner marker behind"
-FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3 pe "$HPACE_RACE" start pace-race-src >/dev/null
+FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 pe "$HPACE_RACE" start pace-race-src >/dev/null 2>&1 || true
 PACE_RACE_STAMPS=$(find "$HPACE_RACE/state/procevent" -maxdepth 1 -type f \
   -name 'pace-race-src.*.last-launch' | wc -l | tr -d ' ')
+pe "$HPACE_RACE" retire pace-race-src >/dev/null
 [ "$PACE_RACE_STAMPS" = 1 ] \
   || fail "a superseded sleeping runner recreated stale pacing state"
 pass "a superseded sleeping runner cannot recreate stale pacing state"
@@ -3828,33 +3844,36 @@ FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=1 pe "$HCOMMIT" start commit-src >/dev/null \
   || fail "a successfully published registration was not executable"
 [ "$(wc -l < "$COMMIT_LOG" | tr -d ' ')" = 1 ] \
   || fail "the committed registration did not invoke its source"
+pe "$HCOMMIT" retire commit-src >/dev/null
 pass "post-commit pacing cleanup cannot veto registration publication"
 
 HROLLBACK="$TMP_ROOT/rollback-pacing"; new_home "$HROLLBACK"
 fm_test_track_procevent_home "$HROLLBACK"
 ROLLBACK_LOG="$TMP_ROOT/rollback-pacing.log"
-pe_register "$HROLLBACK" lavish rollback-src -- "$FAST_SOURCE" "$ROLLBACK_LOG" >/dev/null
-FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=1 pe "$HROLLBACK" start rollback-src >/dev/null
-ROLLBACK_STAMP=
-for candidate in "$HROLLBACK/state/procevent"/rollback-src.*.last-launch; do
-  [ -f "$candidate" ] && ROLLBACK_STAMP=$candidate
-done
-[ -n "$ROLLBACK_STAMP" ] || fail "the first launch did not persist its pacing state"
-printf '%s\n' "$(( $(date +%s) + 3600 ))" > "$ROLLBACK_STAMP"
-FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 pe "$HROLLBACK" start rollback-src > "$TMP_ROOT/rollback.out" 2>&1 &
-ROLLBACK_START_PID=$!
-rollback_deadline=$((SECONDS + 4))
-while kill -0 "$ROLLBACK_START_PID" 2>/dev/null; do
-  if [ "$SECONDS" -ge "$rollback_deadline" ]; then
-    pe "$HROLLBACK" retire rollback-src >/dev/null 2>&1 || true
-    wait "$ROLLBACK_START_PID" 2>/dev/null || true
-    fail "a pre-reboot monotonic stamp delayed the first launch"
-  fi
-  sleep 0.1
-done
-wait "$ROLLBACK_START_PID" || fail "the rollback-paced source failed"
-[ "$(wc -l < "$ROLLBACK_LOG" | tr -d ' ')" = 2 ] \
-  || fail "the rollback-paced source did not invoke twice"
+# The first round itself replaces its pacing stamp with a value far ahead of
+# the monotonic clock, as a stamp written before a reboot would be, and fails.
+# Its chained successor reads that stamp and must launch at once despite its
+# 3600s floor.
+ROLLBACK_SOURCE="$TMP_ROOT/rollback-source.sh"
+cat > "$ROLLBACK_SOURCE" <<'SH'
+#!/usr/bin/env bash
+log=$1 reg=$2
+printf 'launch\n' >> "$log"
+if [ "$(wc -l < "$log" | tr -d ' ')" = 1 ]; then
+  for stamp in "$reg"/rollback-src.*.last-launch; do
+    [ -f "$stamp" ] && printf '%s\n' "$(( $(date +%s) + 3600 ))" > "$stamp"
+  done
+fi
+exit 1
+SH
+chmod +x "$ROLLBACK_SOURCE"
+pe_register "$HROLLBACK" lavish rollback-src -- \
+  "$ROLLBACK_SOURCE" "$ROLLBACK_LOG" "$HROLLBACK/state/procevent" >/dev/null
+FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 pe "$HROLLBACK" start rollback-src >/dev/null 2>&1 || true
+wait_for_lines "$ROLLBACK_LOG" 2 40 \
+  || { pe "$HROLLBACK" retire rollback-src >/dev/null 2>&1 || true
+       fail "a pre-reboot monotonic stamp delayed the next launch"; }
+pe "$HROLLBACK" retire rollback-src >/dev/null
 pass "a pre-reboot monotonic stamp is treated as expired"
 
 storm_deadline=$((SECONDS + 15))
@@ -5291,5 +5310,228 @@ touch "$READY_RELEASE"
 PATH="$UNDISP/bin:$PATH" FM_HOME="$UNDISP/home" \
   "$ROOT/bin/fm-procevent-lavish.sh" retire "$undisp_art" >/dev/null 2>&1 || true
 pass "arm does not launch beside a stale claim whose process group is alive"
+
+# --- a source keeps listening without any watcher cycle ----------------------
+# The primary's turn state must not decide whether a source is listening: the
+# Claude primary arms its watcher only at turn boundaries, so a long turn runs
+# no reconcile at all. These cases never call reconcile or ensure-listening.
+# Source rounds are short and the lease and launch floor are scaled down so the
+# "primary busy for a long time" window is a few seconds of real time.
+CHAIN_ADAPTERS="$TMP_ROOT/chain-adapters"
+mkdir -p "$CHAIN_ADAPTERS/bin"
+cat > "$CHAIN_ADAPTERS/bin/fm-procevent-chainplain.sh" <<'SH'
+#!/usr/bin/env bash
+exit 2
+SH
+cat > "$CHAIN_ADAPTERS/bin/fm-procevent-chainterm.sh" <<'SH'
+#!/usr/bin/env bash
+[ "${1-}" = terminal ] && exit 0
+exit 2
+SH
+chmod +x "$CHAIN_ADAPTERS/bin/"*.sh
+
+chain_pe() {  # <home> <args>...: short lease, check interval, and launch floor
+  FM_ROOT_OVERRIDE="$CHAIN_ADAPTERS" FM_PROCEVENT_OWNER_LEASE_SECONDS=2 \
+    FM_PROCEVENT_OWNER_CHECK_SECONDS=1 FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=1 pe "$@"
+}
+
+# One round per run: record the launch, block until <dir>/next appears, consume
+# it, and print its content as the round's result.
+ROUND_SOURCE="$TMP_ROOT/round-source.sh"
+cat > "$ROUND_SOURCE" <<'SH'
+#!/usr/bin/env bash
+dir=$1
+printf 'launch\n' >> "$dir/launches"
+while [ ! -e "$dir/next" ]; do
+  [ "$SECONDS" -lt "${FM_TEST_STUB_MAX_BLOCK_SECONDS:-120}" ] || exit 75
+  sleep 0.05
+done
+payload=$(cat "$dir/next")
+rm -f "$dir/next"
+printf '%s\n' "$payload"
+SH
+chmod +x "$ROUND_SOURCE"
+
+# A primary the session lock can verify: a live process whose comm is claude.
+FAKE_PRIMARY_BIN="$TMP_ROOT/fake-primary-bin"
+mkdir -p "$FAKE_PRIMARY_BIN"
+ln -s /bin/sleep "$FAKE_PRIMARY_BIN/claude"
+chain_primary_start() {  # <home>: record a live verified primary in the lock
+  "$FAKE_PRIMARY_BIN/claude" 300 &
+  CHAIN_PRIMARY_PID=$!
+  printf '%s\n' "$CHAIN_PRIMARY_PID" > "$1/state/.lock"
+}
+chain_primary_stop() { kill "$CHAIN_PRIMARY_PID" 2>/dev/null || true; wait "$CHAIN_PRIMARY_PID" 2>/dev/null || true; }
+
+# The owner lease is stale throughout these cases, so a listening runner proves
+# the lock-backed presence rule and the chain together.
+HCHAIN="$TMP_ROOT/chain-pickup"; new_home "$HCHAIN"
+fm_test_track_procevent_home "$HCHAIN"
+chain_primary_start "$HCHAIN"
+mkdir -p "$TMP_ROOT/chain-pickup-src"
+chain_pe "$HCHAIN" register chainplain chain-pickup -- "$ROUND_SOURCE" "$TMP_ROOT/chain-pickup-src" >/dev/null
+chain_pe "$HCHAIN" start chain-pickup >"$TMP_ROOT/chain-pickup.start.out" 2>&1 &
+chain_start_pid=$!
+printf 'first\n' > "$TMP_ROOT/chain-pickup-src/next"
+wait "$chain_start_pid" || fail "the first round failed"
+[ "$(count_results "$HCHAIN" chain-pickup)" = 1 ] || fail "the first round's result was not captured"
+# The first runner has returned; nothing refreshes the lease or runs reconcile
+# from here. Wait well past the lease, as a primary busy in one long turn would.
+wait_for_lines "$TMP_ROOT/chain-pickup-src/launches" 2 300 \
+  || fail "no successor runner listened after the first round ended"
+sleep 7
+[ -n "$(chain_pe "$HCHAIN" list | awk '$1 == "chain-pickup" && $3 == "live"')" ] \
+  || fail "the source stopped listening while the primary was busy: $(chain_pe "$HCHAIN" list)"
+printf 'second\n' > "$TMP_ROOT/chain-pickup-src/next"
+chain_deadline=$((SECONDS + 20))
+while [ "$(count_results "$HCHAIN" chain-pickup)" -lt 2 ]; do
+  [ "$SECONDS" -lt "$chain_deadline" ] \
+    || fail "a result after a long watcher-less stretch was never picked up"
+  sleep 0.1
+done
+chain_pe "$HCHAIN" retire chain-pickup >/dev/null
+chain_primary_stop
+pass "a source picks up a result after a long stretch with no watcher cycle"
+
+# The same shape with the primary gone is still bounded by the owner lease: a
+# stale lease is only rescued by a live verified primary in the session lock.
+HORPH="$TMP_ROOT/chain-orphan"; new_home "$HORPH"
+fm_test_track_procevent_home "$HORPH"
+chain_primary_start "$HORPH"
+mkdir -p "$TMP_ROOT/chain-orphan-src"
+chain_pe "$HORPH" register chainplain chain-orphan -- "$ROUND_SOURCE" "$TMP_ROOT/chain-orphan-src" >/dev/null
+chain_pe "$HORPH" start chain-orphan >/dev/null 2>&1 &
+chain_start_pid=$!
+printf 'first\n' > "$TMP_ROOT/chain-orphan-src/next"
+wait "$chain_start_pid" || fail "the orphan fixture's first round failed"
+wait_for_lines "$TMP_ROOT/chain-orphan-src/launches" 2 300 \
+  || fail "the orphan fixture never chained a successor"
+chain_primary_stop
+chain_deadline=$((SECONDS + 30))
+# Watch the round process itself: `list` is an owning-home command that
+# refreshes the lease, so polling it would keep the listener alive by itself.
+while pgrep -f "$ROUND_SOURCE $TMP_ROOT/chain-orphan-src" >/dev/null 2>&1; do
+  [ "$SECONDS" -lt "$chain_deadline" ] \
+    || fail "a chained listener outlived both its lease and its primary"
+  sleep 0.2
+done
+chain_pe "$HORPH" retire chain-orphan >/dev/null
+pass "a chained listener still stops once its owner lease and primary are gone"
+
+# A lock pid recycled onto a newer harness-like process is not the primary that
+# wrote the lock: that process is alive and named claude, but it started after
+# the lock was last written, so it does not rescue the stale lease.
+HRECYCLED="$TMP_ROOT/chain-recycled"; new_home "$HRECYCLED"
+fm_test_track_procevent_home "$HRECYCLED"
+chain_primary_start "$HRECYCLED"
+touch -t 202001010000 "$HRECYCLED/state/.lock"
+mkdir -p "$TMP_ROOT/chain-recycled-src"
+chain_pe "$HRECYCLED" register chainplain chain-recycled -- "$ROUND_SOURCE" "$TMP_ROOT/chain-recycled-src" >/dev/null
+chain_pe "$HRECYCLED" start chain-recycled >/dev/null 2>&1 &
+chain_start_pid=$!
+printf 'first\n' > "$TMP_ROOT/chain-recycled-src/next"
+wait "$chain_start_pid" || fail "the recycled-pid fixture's first round failed"
+wait_for_lines "$TMP_ROOT/chain-recycled-src/launches" 2 300 \
+  || fail "the recycled-pid fixture never chained a successor"
+chain_deadline=$((SECONDS + 30))
+while pgrep -f "$ROUND_SOURCE $TMP_ROOT/chain-recycled-src" >/dev/null 2>&1; do
+  [ "$SECONDS" -lt "$chain_deadline" ] \
+    || fail "a recycled lock pid kept a chained listener alive past its lease"
+  sleep 0.2
+done
+kill -0 "$CHAIN_PRIMARY_PID" 2>/dev/null \
+  || fail "the recycled-pid holder exited before the listener stopped"
+chain_primary_stop
+chain_pe "$HRECYCLED" retire chain-recycled >/dev/null
+pass "a chained listener stops when the lock pid was recycled after the lock was written"
+
+# A failed round still leaves a listener wanted, so it is chained, but its
+# successor waits out the failed-round backoff (5 seconds after one failure)
+# from the previous launch rather than the 1 second launch floor.
+HFAIL="$TMP_ROOT/chain-failed"; new_home "$HFAIL"
+fm_test_track_procevent_home "$HFAIL"
+chain_primary_start "$HFAIL"
+chain_pe "$HFAIL" register chainplain chain-failed -- "$FAST_SOURCE" "$TMP_ROOT/chain-failed.log" >/dev/null
+chain_pe "$HFAIL" start chain-failed >/dev/null 2>&1 || true
+wait_for_lines "$TMP_ROOT/chain-failed.log" 2 300 \
+  || fail "a failed round was not chained to a successor"
+chain_pe "$HFAIL" retire chain-failed >/dev/null
+chain_primary_stop
+# Launch stamps are monotonic whole seconds, so allow one second of rounding.
+perl -e '@t = <>; exit($t[1] - $t[0] >= 4 ? 0 : 1)' "$TMP_ROOT/chain-failed.log" \
+  || fail "a failed round's successor launched before the backoff: $(tr '\n' ' ' < "$TMP_ROOT/chain-failed.log")"
+pass "a failed round is chained to a successor after the failed-round backoff"
+
+# Consecutive failures double the backoff, and a clean round resets it. The
+# source fails twice, has one clean empty wait (exit 75), then fails twice more.
+# Without the reset the last gap would be 20 seconds; with it, 5 again.
+PLAN_SOURCE="$TMP_ROOT/plan-source.sh"
+cat > "$PLAN_SOURCE" <<'SH'
+#!/usr/bin/env bash
+log=$1; shift
+perl -MTime::HiRes=time -e 'printf "%.6f\n", time' >> "$log"
+n=$(wc -l < "$log" | tr -d ' ')
+[ "$n" -le "$#" ] || exit 1
+eval "exit \${$n}"
+SH
+chmod +x "$PLAN_SOURCE"
+HBACKOFF="$TMP_ROOT/chain-backoff"; new_home "$HBACKOFF"
+fm_test_track_procevent_home "$HBACKOFF"
+chain_primary_start "$HBACKOFF"
+BACKOFF_LOG="$TMP_ROOT/chain-backoff.log"
+chain_pe "$HBACKOFF" register chainplain chain-backoff -- "$PLAN_SOURCE" "$BACKOFF_LOG" 1 1 75 1 1 >/dev/null
+chain_pe "$HBACKOFF" start chain-backoff >/dev/null 2>&1 || true
+wait_for_lines "$BACKOFF_LOG" 5 900 \
+  || fail "repeated failed rounds stopped being chained: $(tr '\n' ' ' < "$BACKOFF_LOG")"
+chain_pe "$HBACKOFF" retire chain-backoff >/dev/null
+chain_primary_stop
+# Gaps follow launches 1..5: after one failure (5s), after two (10s), after a
+# clean round (launch floor only), and after one failure again (5s).
+perl -e '
+  my @t = <STDIN>;
+  my @gap = map { $t[$_ + 1] - $t[$_] } 0 .. 3;
+  my $shown = join " ", map { sprintf "%.1f", $_ } @gap;
+  $gap[0] >= 4 or die "first retry after ${shown}s gaps was faster than 5s\n";
+  $gap[1] >= 9 or die "second retry after ${shown}s gaps was faster than 10s\n";
+  $gap[3] >= 4 or die "retry after the reset in ${shown}s gaps was faster than 5s\n";
+  $gap[3] < 15 or die "a clean round did not reset the backoff: ${shown}s gaps\n";
+' < "$BACKOFF_LOG" || fail "repeated failed rounds did not follow the backoff"
+pass "repeated failed rounds never relaunch faster than the doubling backoff, and a clean round resets it"
+
+# A terminal result is a deliberate stop: it retires the source unchained.
+TERM_SOURCE="$TMP_ROOT/chain-term-source.sh"
+cat > "$TERM_SOURCE" <<'SH'
+#!/usr/bin/env bash
+printf 'launch\n' >> "$1"
+printf 'done\n'
+SH
+chmod +x "$TERM_SOURCE"
+HTERM="$TMP_ROOT/chain-terminal"; new_home "$HTERM"
+fm_test_track_procevent_home "$HTERM"
+chain_pe "$HTERM" register chainterm chain-terminal -- "$TERM_SOURCE" "$TMP_ROOT/chain-terminal.log" >/dev/null
+chain_pe "$HTERM" start chain-terminal >/dev/null 2>&1 || true
+sleep 3
+[ "$(wc -l < "$TMP_ROOT/chain-terminal.log" | tr -d ' ')" = 1 ] \
+  || fail "a terminal result was chained into another round"
+[ ! -e "$HTERM/state/procevent/chain-terminal.source" ] \
+  || fail "a terminal result left its source registered"
+pass "a terminal result is not chained"
+
+# A retired source must not be revived by the round that was ending when it was
+# retired.
+HRET="$TMP_ROOT/chain-retired"; new_home "$HRET"
+fm_test_track_procevent_home "$HRET"
+mkdir -p "$TMP_ROOT/chain-retired-src"
+chain_pe "$HRET" register chainplain chain-retired -- "$ROUND_SOURCE" "$TMP_ROOT/chain-retired-src" >/dev/null
+chain_pe "$HRET" start chain-retired >/dev/null 2>&1 &
+chain_start_pid=$!
+wait_for_lines "$TMP_ROOT/chain-retired-src/launches" 1 100 || fail "the retired fixture never started"
+chain_pe "$HRET" retire chain-retired >/dev/null
+wait "$chain_start_pid" 2>/dev/null || true
+printf 'late\n' > "$TMP_ROOT/chain-retired-src/next"
+sleep 3
+[ "$(wc -l < "$TMP_ROOT/chain-retired-src/launches" | tr -d ' ')" = 1 ] \
+  || fail "a retired source was relaunched by its own exiting runner"
+pass "a retired source is not revived by chaining"
 
 printf '\nall procevent tests passed\n'

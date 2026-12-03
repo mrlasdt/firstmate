@@ -190,7 +190,7 @@ The capability has four operations:
 | `result.silent` | `source_id`, `sequence`, `content` | `{value:true|false}` | Core records handling only for a positive, valid verdict; every failure publishes the result. |
 
 A long-poll implementation must return `no-result` before its bound timeout when no event arrives; a host timeout is an actionable package failure, not a normal discovery cadence.
-The shipped example uses a 55-second finite wait inside the default five-minute host bound, so an absent file produces no result and no wake before ordinary reconciliation starts the next wait.
+The shipped example uses a 55-second finite wait inside the default five-minute host bound, so an absent file produces no result and no wake before the exiting runner's chained successor starts the next wait, with ordinary reconciliation only as the backstop.
 The package never receives a result-file path.
 A source configuration reference is a bounded non-secret identifier or path reference stored in the private registration and sent in JSON; credential values must stay out of the reference, argv, envelopes, diagnostics, and process-event records.
 Before an external invocation can open its runner-output staging file, core validates the effective state directory and its `state/procevent/` registry as canonical, same-user, non-link private directories with safe modes.
