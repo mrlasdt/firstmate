@@ -504,6 +504,7 @@ When a spawn is interrupted after launch delivery began, its exit path re-reads 
 
 Automatic transitions run from the configured data directory's parent, letting that home's effective tasks-axi configuration address its selected adapter while keeping relative scout-report links rooted there.
 A markdown backlog is additionally addressed by an explicit `--file` at `<data>/backlog.md`, so the change lands in the home that owns the task regardless of the caller's working directory.
+For a local-route secondmate that data directory is its primary's, so its transitions land in the shared list (see "Shared task store").
 
 Any other configured adapter is addressed by that root alone, because `--file` would override the adapter's own workspace path.
 
@@ -517,9 +518,43 @@ Migrated-hold resolution on a beads home reads its graph path, binary, and prefi
 On an automatic-backend home, missing or incompatible `tasks-axi`, an unresolvable configured data directory, or one containing a control byte fails lifecycle work before mutation.
 An unreadable backend configuration can refuse lifecycle work before the no-backlog exemption applies; repair the configuration named in the diagnostic ([backend resolution contract](../bin/fm-tasks-axi-lib.sh)).
 
+### Shared task store
+
+A markdown backlog is one list shared by the primary home and every local-route secondmate.
+A secondmate home whose `.fm-secondmate-parent` record names `route=local` resolves its backlog and done archive to the primary home's `data/backlog.md` and `data/done-archive.md` ([`bin/fm-shared-backlog-lib.sh`](../bin/fm-shared-backlog-lib.sh) owns the mapping).
+A remote-route secondmate, a legacy secondmate with no parent record, and the primary home itself keep their own list; an unreadable parent record refuses every backlog read and write rather than forking the list.
+A local-route secondmate whose primary uses a backlog backend other than markdown is refused on every backlog read and write, because the shared store needs the markdown adapter.
+
+Each task has an owner, either main or a secondmate id, kept in the sidecar `data/backlog-owners.tsv` beside the shared list (`<id>`, a tab, `<owner>`; a task with no line is owned by main).
+`bin/fm-tasks-axi.sh add` records the home that adds the task as owner of the row it created, under that row's real id, so a minted id (`add "<title>" --mint`) is owned too.
+In a secondmate home every read through `bin/fm-tasks-axi.sh`, the session-start digest, the fleet snapshot, and the inbox status shows only that owner's tasks, and every write on another owner's task is refused; `mv` checks every id it names.
+`show` and `list` also show, read-only, every task of another owner that one of the secondmate's tasks is blocked by, directly or through other blockers.
+The other reads (`ready`, the no-argument dashboard, the session-start digest, the fleet snapshot, the inbox status, the record-hygiene check, the return brief's held list, and the dispatch check in `fm-spawn.sh`) count only the secondmate's own tasks, so another owner's task is never the secondmate's ready, held, in-flight, queued, or dispatchable work, and a secondmate task blocked by another owner's open task still reads as blocked.
+Each of those reads settles a blocker the way the primary does, so once the other owner finishes the blocking task, the secondmate's task stops reading as blocked everywhere at once.
+The dashboard and the digest, including its title-line listing on the manual backend or when tasks-axi is unavailable or fails, name that other owner's task as the blocker, for example `mate-r2 ... blocked_by main-q`.
+The primary home sees every task and may change any of them, which is why a decision held in a secondmate home and answered in main is one record.
+`render`, `--file`, and whole-list verbs such as `public-followup` are refused in a secondmate home because they would bypass the filter.
+
+Every write takes one lock, `data/.backlog.lock` beside the shared list, so concurrent writers from different homes serialize; a lock left by a dead process is recovered, and the wait is bounded by `FM_SHARED_BACKLOG_LOCK_WAIT` (default 120 seconds).
+The `done_keep` window prunes per owner, so one home's completions never archive another's recent Done entries.
+Handing a queued task to a local-route secondmate with `bin/fm-backlog-handoff.sh` changes its owner in the sidecar instead of moving a row.
+The handoff must name every main-owned open task in the task's connected set (its blockers and dependents, followed through blocked-by links between main's tasks), or it refuses, names the missing tasks, and changes no owner.
+A linked task another secondmate already owns stays where it is, and the handoff output names each such kept link with its owner, for example `kept link: q (owner bv1) blocked-by m`.
+
+To fold the per-home lists into the shared one, update every secondmate first so each resolves to the shared list, then run [`bin/fm-backlog-merge.sh`](../bin/fm-backlog-merge.sh) from the primary home.
+It defaults to `--dry-run`, which prints every task it would move, every id it would map onto an existing record, every same-id conflict it leaves alone, and every near-duplicate (same title or a similar id) it keeps and only reports, and it writes nothing.
+A mate task with the same id, section, and text as one already in the list is not copied again, and a main-owned record becomes the mate's.
+A mate task with the same id but different text is mapped onto the existing record only when both copies are in the same section and neither carries a hold: that record keeps its id, owner, section, and hold state and gains the mate's row and body as a dated `Merge note` in its body.
+Any other same-id pair (a different section, such as In flight or Done against Queued, or a hold on either copy) is a conflict: `--apply` changes neither record, and the mate's copy stays byte-exact in its own list until a human settles the pair and runs the merge again.
+Each mapping and each conflict is its own dry-run line naming both copies' sections and any hold.
+Near-duplicates with different ids are only reported and never mapped.
+`--apply` holds the shared-store lock from before it reads the main list and the owners file until it finishes, so a write from another home during the run is never lost.
+It backs up every list, archive, and the owners file first, never creates a duplicate or drops a task, hold, write-up link, or decision record, refuses a mate list holding text that is not a task row, and is idempotent, so a rerun after an interruption resumes cleanly without adding a task, note, or done archive twice.
+Its header owns the exact action vocabulary.
+
 ### Handoffs between homes
 
-Secondmate handoffs bypass that routine-backend choice: `fm-backlog-handoff.sh` keeps only its own fleet-level validation and delegates the item move to `tasks-axi mv`; its [script header](../bin/fm-backlog-handoff.sh) owns route-specific wake outcomes and remote outbox release.
+Secondmate handoffs bypass that routine-backend choice: `fm-backlog-handoff.sh` keeps only its own fleet-level validation and delegates the item move to `tasks-axi mv`, except that a local-route secondmate on the shared store receives an owner change instead (see "Shared task store"); its [script header](../bin/fm-backlog-handoff.sh) owns route-specific wake outcomes and remote outbox release.
 It moves in-scope `## Queued` items only and refuses `## In flight` and historical `## Done` records, which stay with their home for pruning or archiving.
 
 Handoff item bodies must use at least two leading spaces, and the helper refuses a selected item with a single-space or tab-indented continuation rather than risk orphaning it.
