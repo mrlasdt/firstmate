@@ -56,8 +56,16 @@
 # start      Claim the source, run its child to completion, durably capture the
 #            output, and publish normalized wakes for pending results. It then
 #            releases the claim, unless the adapter's `relisten` command says
-#            to poll again in this same runner. It blocks for as long as the
-#            source blocks and is meant
+#            to poll again in this same runner. Unless the round ended in a
+#            terminal result, a task-owned capture, or a firstmate-side error,
+#            the exiting runner detaches a successor runner for the same
+#            source, so listening does not wait for a watcher cycle. After a
+#            failed round (a nonzero exit other than 75, a host error, a
+#            signalled source, or an unpublished capture) the successor waits
+#            out a backoff from the previous launch: 5 seconds, doubled per
+#            consecutive failure, capped at 60, reset by a clean round.
+#            Reconcile repairs anything not chained. It blocks for as long as
+#            the source blocks and is meant
 #            to run as a supervised background process, never in a conversational
 #            turn. After publishing, it asks the source's own adapter whether the
 #            captured result ends the source and normally retires the registration
@@ -71,6 +79,11 @@
 #            no open task-owned round. This is liveness repair only - it never
 #            discovers results by
 #            polling the source, because the child blocks on the source itself.
+#            It is not how a source keeps listening between rounds (the
+#            exiting runner chains its own successor), and it is not the only
+#            thing keeping the owner lease alive: a stale lease is accepted
+#            while the session lock names a live verified primary, so a primary
+#            mid-turn with no watcher cycle does not lose its listeners.
 #            A start is REPORTED only once it is confirmed: starting a runner is
 #            detached and its errors reach no caller, so a source that cannot
 #            start would otherwise be counted exactly like one that is
@@ -946,6 +959,34 @@ isolate_runner() {  # <wait|detach> <source-id>
   isolate_process "$1" "$SCRIPT_DIR/fm-procevent.sh" _start "$2"
 }
 
+# Failed-round backoff: a successor chained after N consecutive failed rounds
+# launches no sooner than 5 seconds doubled per extra failure, capped at 60
+# seconds, after the previous launch. Past the cap the count stops growing.
+CHAIN_BACKOFF_BASE_SECONDS=5
+CHAIN_BACKOFF_CAP_SECONDS=60
+CHAIN_FAILURES_MAX=5
+
+# Print a consecutive-failure count clamped to 0..CHAIN_FAILURES_MAX; anything
+# that is not a plain decimal count is treated as zero.
+chain_failures_valid() {  # <count>
+  case "$1" in
+    ''|*[!0-9]*) printf '0\n' ;;
+    *) if [ "${#1}" -gt 2 ] || [ "$((10#$1))" -gt "$CHAIN_FAILURES_MAX" ]; then
+         printf '%s\n' "$CHAIN_FAILURES_MAX"
+       else
+         printf '%s\n' "$((10#$1))"
+       fi ;;
+  esac
+}
+
+chain_backoff_seconds() {  # <consecutive-failures>
+  local delay
+  [ "$1" -ge 1 ] || { printf '0\n'; return 0; }
+  delay=$((CHAIN_BACKOFF_BASE_SECONDS << ($1 - 1)))
+  [ "$delay" -le "$CHAIN_BACKOFF_CAP_SECONDS" ] || delay=$CHAIN_BACKOFF_CAP_SECONDS
+  printf '%s\n' "$delay"
+}
+
 require_isolated_group() {  # <role>
   local role=$1 pgid
   [ "${FM_PROCEVENT_RUNNER_GROUP:-}" = "$$" ] \
@@ -999,10 +1040,15 @@ cmd_start_public() {
 }
 
 cmd_start() {
-  local id=${1-} adapter out rc claimed bound_rc published_capture=0 handled_capture=0 self_announcing=0 task_owner='' task_pending
+  local id=${1-} adapter out rc claimed bound_rc source_rc published_capture=0 handled_capture=0 self_announcing=0 task_owner='' task_pending
   local extension_owner=0 extension_load_state extension_sequence='' extension_request_id=''
   fm_procevent_source_id_valid "$id" || die "source id must be path-safe: $id"
   require_runner_group
+  # Consecutive failed rounds handed over by a chaining predecessor. A runner
+  # that reconcile or a public start launched begins at zero, and the source
+  # child never inherits the count.
+  CHAIN_FAILURES=$(chain_failures_valid "${FM_PROCEVENT_CHAIN_FAILURES:-0}")
+  unset FM_PROCEVENT_CHAIN_FAILURES
   fm_procevent_source_lock_acquire "$id" || die "cannot lock source: $id"
   if [ ! -f "$(source_file "$id")" ] || [ -L "$(source_file "$id")" ]; then
     fm_procevent_source_lock_release "$id"
@@ -1086,11 +1132,19 @@ cmd_start() {
   CLAIM_STATE_DEVICE=$FM_PROCEVENT_CLAIM_STATE_DEVICE
   CLAIM_STATE_INODE=$FM_PROCEVENT_CLAIM_STATE_INODE
   STAGED_OUTPUT=
+  # Set where this runner ends a round with the source still registered and
+  # still wanting a listener. The exit cleanup below then hands the source to a
+  # successor runner, so listening never waits for a watcher cycle to notice
+  # the round ended. CHAIN_FAILED marks a failed round, which the successor
+  # paces with the failed-round backoff instead of the launch floor alone.
+  CHAIN_NEXT=0
+  CHAIN_FAILED=0
   # Exit cleanup must not wait for the source lock: retire and reconcile hold it
   # while waiting for this runner, so blocking here creates a circular wait
   # broken only by KILL. On contention, leave the generation-bound claim for
   # the stopper or subsequent reconciliation to reclaim.
   release_start_claim() {
+    local released=0
     extension_lifecycle_lock_release 2>/dev/null || true
     [ -z "$STAGED_OUTPUT" ] || rm -f -- "$STAGED_OUTPUT"
     fm_procevent_source_lock_try_acquire "$CLAIM_ID" 2>/dev/null || return 0
@@ -1102,8 +1156,23 @@ cmd_start() {
       fm_procevent_source_lock_release "$CLAIM_ID" 2>/dev/null || true
       return 0
     fi
-    fm_procevent_claim_release_locked "$CLAIM_ID" "$CLAIM_HOME" "$CLAIM_PID" "$CLAIM_TOKEN" 2>/dev/null || true
+    if fm_procevent_claim_release_locked "$CLAIM_ID" "$CLAIM_HOME" "$CLAIM_PID" "$CLAIM_TOKEN" 2>/dev/null; then
+      released=1
+    fi
     fm_procevent_source_lock_release "$CLAIM_ID" 2>/dev/null || true
+    # The successor claims the source itself, re-validating the registration,
+    # its binding, and any task-owned open round, so a source retired or
+    # replaced since this round simply ends the chain. The launch floor spaces
+    # its first poll. A failed launch is repaired by the next reconcile.
+    if [ "$CHAIN_NEXT" -eq 1 ] && [ "$released" -eq 1 ]; then
+      if [ "$CHAIN_FAILED" -eq 1 ]; then
+        FM_PROCEVENT_CHAIN_FAILURES=$(chain_failures_valid $((CHAIN_FAILURES + 1)))
+      else
+        FM_PROCEVENT_CHAIN_FAILURES=0
+      fi
+      export FM_PROCEVENT_CHAIN_FAILURES
+      isolate_runner detach "$CLAIM_ID" 6<&- 7<&- 8<&- 9<&- 2>/dev/null || true
+    fi
   }
   trap release_start_claim EXIT
   # 0 when this runner should poll again. The adapter's relisten command is the
@@ -1164,9 +1233,14 @@ cmd_start() {
   # it is outside this confused-agent-grade boundary.
   export FM_PROCEVENT_IN_RUNNER=1
   start_owner_guard "$id" || die "cannot start the runner's owner guard: $id"
-  local launch_floor runner inbox reservation_dir staging launch_ready launch_reply launch_pid
+  local launch_floor launch_wait runner inbox reservation_dir staging launch_ready launch_reply launch_pid
   launch_floor=$(fm_procevent_launch_floor_seconds) \
     || die "FM_PROCEVENT_LAUNCH_FLOOR_SECONDS must be whole seconds from $FM_PROCEVENT_LAUNCH_FLOOR_MIN_SECONDS to $FM_PROCEVENT_LAUNCH_FLOOR_MAX_SECONDS"
+  # The first poll after a failed round waits out the failed-round backoff,
+  # measured like the launch floor from the previous launch; later polls in
+  # this runner follow clean rounds and wait only the launch floor.
+  launch_wait=$(chain_backoff_seconds "$CHAIN_FAILURES")
+  [ "$launch_wait" -ge "$launch_floor" ] || launch_wait=$launch_floor
   if [ "$extension_owner" -eq 1 ]; then
     staging=$(fm_procevent_extension_staging_prepare "$STATE") \
       || die "cannot safely prepare the external registry staging boundary"
@@ -1211,15 +1285,17 @@ cmd_start() {
   published_capture=0
   handled_capture=0
   self_announcing=0
+  CHAIN_NEXT=0
+  CHAIN_FAILED=0
   rc=0
   durable=
   if [ "$extension_owner" -eq 0 ]; then
     printf '%s\n' "$$" > "$runner" 2>/dev/null || true
     chmod 0600 "$runner" 2>/dev/null || true
   fi
-  fm_procevent_launch_floor_wait "$STATE" "$id" "$CLAIM_REG_IDENTITY" "$launch_floor"
+  fm_procevent_launch_floor_wait "$STATE" "$id" "$CLAIM_REG_IDENTITY" "$launch_wait"
   case "$?" in
-    0) ;;
+    0) launch_wait=$launch_floor ;;
     # A superseded generation leaves nothing behind. The runner marker is
     # written before this wait, and a home sweep counts a marker with no owned
     # claim as a preflight failure, so exiting without removing it would make
@@ -1262,7 +1338,10 @@ EOF
     exec 9<&-
     case "$capture_state" in
       captured|no-result) ;;
-      failure) die "external source invocation failed: $id" ;;
+      # A signalled child is a failed round, not a deliberate stop: a retire
+      # holds the source lock or removes the claim first, so the exit cleanup
+      # cannot release and chain it.
+      failure) CHAIN_NEXT=1; CHAIN_FAILED=1; die "external source invocation failed: $id" ;;
       *) die "cannot safely stage the extension result" ;;
     esac
     if [ "$capture_state" = captured ]; then
@@ -1344,10 +1423,25 @@ EOF
       STAGED_OUTPUT=
     fi
     if { [ "$capture_state" = no-result ] || [ "$rc" -eq 75 ]; } && adopt_relisten; then
+      CHAIN_FAILURES=0
       continue
     fi
     if [ "$extension_owner" -eq 0 ]; then
       rm -f -- "$runner"
+    fi
+    # Every empty round leaves a listener wanted. A clean empty wait (exit 0,
+    # or 75 for a bounded timeout) chains at the launch floor; any other exit
+    # is a failed read or a coalesced host error, which chains under the
+    # failed-round backoff. The extension capture reports the source's exit
+    # status in the field that this function reads as the result path, and its
+    # truncation flag in rc.
+    source_rc=$rc
+    if [ "$extension_owner" -eq 1 ] && [ "$capture_state" = no-result ]; then
+      source_rc=$durable
+    fi
+    CHAIN_NEXT=1
+    if [ "$source_rc" != 0 ] && [ "$source_rc" != 75 ]; then
+      CHAIN_FAILED=1
     fi
     printf 'no-result: %s (exit %s)\n' "$id" "$rc"
     exit 0
@@ -1422,7 +1516,21 @@ EOF
   else
     printf 'not-autohandled: %s (left for the handler; still unacknowledged)\n' "$id" >&2
   fi
+  # A nonterminal result leaves a listener wanted, so the round is chained
+  # unless a task owner is holding it open until acknowledged. A published (or
+  # already handled) result with exit 0 or 75 is a clean round. Any other exit
+  # status, including an extension host error (exit 70), and a capture whose
+  # wake could not be published are failed rounds: they chain under the
+  # failed-round backoff, and reconcile still re-announces the capture.
+  if [ -z "$task_owner" ]; then
+    CHAIN_NEXT=1
+    if { [ "$rc" -ne 0 ] && [ "$rc" -ne 75 ]; } \
+      || { [ "$published_capture" -eq 0 ] && [ "$handled_capture" -eq 0 ]; }; then
+      CHAIN_FAILED=1
+    fi
+  fi
   if adapter_result_is_terminal "$adapter" "$durable"; then
+    CHAIN_NEXT=0
     retire_owned_terminal_source "$id"
     case "$?" in
       0) printf 'retired: %s (adapter classified the captured result terminal)\n' "$id" ;;
@@ -1436,6 +1544,7 @@ EOF
     exec 6<&-
   fi
   if [ "$handled_capture" -eq 1 ] && adopt_relisten; then
+    CHAIN_FAILURES=0
     continue
   fi
   break
@@ -1731,6 +1840,13 @@ cmd_reconcile() {
     fm_procevent_source_id_valid "$id" || continue
     fm_procevent_source_lock_acquire "$id" || continue
     if [ -f "$(source_file "$id")" ] && [ ! -L "$(source_file "$id")" ]; then
+      fm_procevent_source_lock_release "$id"
+      continue
+    fi
+    # Another home's runner can end its round and release this claim between
+    # the listing above and the source lock, so a claim that is gone now is
+    # settled, not uncertain.
+    if [ ! -e "$claim" ] && [ ! -L "$claim" ]; then
       fm_procevent_source_lock_release "$id"
       continue
     fi

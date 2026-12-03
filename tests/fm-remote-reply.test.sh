@@ -993,6 +993,15 @@ wait "$failed_reader" || fail "failed reader did not leave the runner"
 sleep 2
 [ "$(wc -l < "$TMP_ROOT/failed-polls" | tr -d ' ')" -eq 1 ] \
   || fail "failed reader relaunched within the launch floor"
+# The failed round hands the source to a successor listener that waits out the
+# failed-round backoff before its next read. Stop it, so the next round below
+# starts with nothing owning the source.
+for _ in $(seq 1 100); do
+  [ -f "$CLAIMS/$SID.claim" ] && break
+  sleep 0.05
+done
+[ -f "$CLAIMS/$SID.claim" ] || fail "a failed remote read did not chain a successor listener"
+stop_reply_listener || fail "the failed reader's successor listener did not stop"
 pass "a failed remote read exits instead of relistening"
 
 # Make local ingestion persistently fail after the delta has been captured.
