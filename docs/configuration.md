@@ -3172,6 +3172,8 @@ The Lavish version floors and feature probe are owned by `bin/fm-bootstrap.sh`.
 - The doorbell rings only when that idempotent write creates a fresh inbox record; filing the note into `handled/` is the worker's own acknowledgement of the delivery, so a later reconcile never moves an already-filed note back into the active inbox or re-rings its owner, and re-delivery of a note still open in the inbox is left to the steering inbox's own re-ring ladder.
 - A task-owned source with an unhandled capture is not relaunched, so delivery failure cannot consume a round and start another poll.
 - That record is the only ownership evidence there is, so while any captured round of it is unacknowledged every retirement path refuses - the runner's own terminal retirement and an explicit `retire` alike - and the refusal names the acknowledgement that releases it.
+- When the owner task has no record left (it was cleaned up), the capture takes the firstmate route instead: it wakes this home with `procevent lavish <source-id> <sequence>` and writes nothing into the removed task's inbox.
+- Reconcile applies the same rule to an unacknowledged capture already sitting in a cleaned-up task's inbox, so a round stranded before this rule existed still reaches this home.
 
 **Conclude a terminal round**
 
@@ -3184,6 +3186,9 @@ The Lavish version floors and feature probe are owned by `bin/fm-bootstrap.sh`.
 **Ownership and recovery**
 
 - A second armer is refused with the current owner named, and the source list derives `listening`, `round-open`, or `dead` from the claim and handled captures without a second ownership record.
+- Task cleanup (`bin/fm-teardown.sh`) runs `bin/fm-procevent.sh release-task <task-id>` after the task's record is gone, which retires a board whose captured round already ended and hands any other board the task still owns back to this home, so a board still listening keeps listening for firstmate.
+- A handed-back board keeps any decision binding it had (`bin/fm-captain-hold.sh bind`), so keyed answers on it still record the decision.
+- `release-task` refuses while the task still has a record, and prints nothing when the task owns no board.
 - If the hosting worker cannot be recovered, relaunch a worker to re-host first; guarded firstmate adoption is an explicit last resort only after the old claim is proved dead.
 - The cross-home gap between worker rounds remains an accepted residual until lavish-axi's exclusive listener lands.
 - The interim crew instruction emitted by `bin/fm-brief.sh` points workers at this arm-and-acknowledge contract.
@@ -3237,7 +3242,7 @@ In supported steady state, a home with no registered source runs nothing, genera
 Whether a captured result is a routine no-op is adapter knowledge too, and the runner names no adapter-specific condition for it either.
 
 - Before publishing, the runner asks the immutable captured owner through the built-in `silent` command or external `result.silent` operation and treats exit 0 as the only silence verdict: the result is recorded as durably handled and never announced, so it neither wakes a handler now nor returns on a later reconcile.
-- The task-owned terminal exception is evaluated first, so an empty terminal board round goes to its owner's steering inbox for the required conclusion instead of entering this generic silence path.
+- The task-owned terminal exception is evaluated first, so an empty terminal board round whose owner task still has a record goes to its owner's steering inbox for the required conclusion instead of entering this generic silence path; a round whose owner task was cleaned up takes this path like a firstmate-owned one.
 - A missing command, an error, any other exit, or a silence the runner cannot durably record all publish the `check` wake exactly as before, so an adapter with no notion of a no-op needs no change and an unknown or degraded result always reaches its handler.
 - For built-ins, silence remains independent of the keyed-answer feed below: suppressing an announcement never suppresses the captain's own answer.
 

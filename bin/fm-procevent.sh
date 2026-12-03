@@ -12,6 +12,7 @@
 #   fm-procevent.sh reconcile
 #   fm-procevent.sh classify <result-file>
 #   fm-procevent.sh handled <source-id> <sequence>
+#   fm-procevent.sh release-task <task-id>
 #   fm-procevent.sh retire <source-id> [--if-absent|--if-matches <adapter> -- <argv>...|--if-owner <registration-token>]
 #   fm-procevent.sh sweep-home [--preflight]
 #   fm-procevent.sh binding-retirement-preflight <binding-digest>
@@ -120,6 +121,16 @@
 #            exception: acknowledging the terminal round of a task-owned source
 #            is that board's conclude step, so it also drops the registration
 #            that kept the board with its owner, and reports `retired:` too.
+#            A captured round whose owner task has no record any more (the
+#            task was cleaned up) is announced to this home's own wake queue
+#            instead of the dead task's steering inbox.
+# release-task
+#            Hand every board a cleaned-up task still owns back to this home:
+#            <task-id>. Refuses while the task still has a record. A board whose
+#            captured round already ended is retired, and that open round wakes
+#            this home; any other board is re-armed as this home's own, with its
+#            same listener, and reports `handed-back:`. Idempotent. Cleanup runs
+#            it after removing the task record.
 # retire     Drop a registration, stop a runner this home owns, release the claim.
 #            Idempotent, and still the supported explicit path after a source has
 #            already retired itself on its adapter's terminal verdict. Existing
@@ -439,6 +450,11 @@ source_pending() {  # <source-id>
 source_retirement_blocked_locked() {  # <source-id>
   [ "$(source_kind "$1" 2>/dev/null || true)" = task-owned ] || return 1
   [ -n "$(source_pending "$1" | head -1)" ]
+}
+# A task-owned board's owner still has a task record. Cleanup removes that
+# record, after which nothing reads the task's steering inbox.
+owner_task_live() {  # <task-id>
+  [ -f "$STATE/$1.meta" ] && [ ! -L "$STATE/$1.meta" ]
 }
 runner_file()  { printf '%s/%s.runner\n' "$REG" "$1"; }
 staging_file() { printf '%s/.%s.%s.output\n' "$REG" "$1" "$2"; }
@@ -832,6 +848,13 @@ publish_result() {  # <result-file>
   [ -n "$adapter" ] || return 1
   line=$(fm_procevent_event_line "$adapter" "$id" "$seq") || return 1
   owner_task=$(fm_procevent_result_owner_task "$result" 2>/dev/null || true)
+  # An owner task with no record has been cleaned up: its steering inbox has no
+  # reader, so the round is announced to the home's own wake queue instead.
+  # Every reconcile republishes unhandled results, so a round already stranded
+  # in a dead task inbox is rescued the same way.
+  if [ -n "$owner_task" ] && ! owner_task_live "$owner_task"; then
+    owner_task=
+  fi
   fm_procevent_source_lock_acquire "$id" || return 1
   if ! fm_procevent_is_handled "$STATE" "$id" "$seq"; then
     if [ -n "$owner_task" ]; then
@@ -2282,6 +2305,92 @@ cmd_handled() {
   fi
 }
 
+cmd_release_task() {
+  local task=${1-} registration id adapter pending result result_adapter terminal binding failed=0
+  [ "$#" -eq 1 ] || usage
+  fm_pr_task_id_valid "$task" || die "task id is not valid: $task"
+  owner_task_live "$task" && die "task $task still has a record; release its boards only after cleanup removes it"
+  for registration in "$REG"/*.source; do
+    [ -f "$registration" ] && [ ! -L "$registration" ] || continue
+    id=${registration##*/}
+    id=${id%.source}
+    fm_procevent_source_id_valid "$id" || continue
+    [ "$(source_kind "$id" 2>/dev/null || true)" = task-owned ] || continue
+    [ "$(source_owner_task "$id" 2>/dev/null || true)" = "$task" ] || continue
+    fm_procevent_source_lock_acquire "$id" || { printf 'cannot lock source: %s\n' "$id" >&2; failed=1; continue; }
+    if [ "$(source_kind "$id" 2>/dev/null || true)" != task-owned ] \
+      || [ "$(source_owner_task "$id" 2>/dev/null || true)" != "$task" ]; then
+      fm_procevent_source_lock_release "$id"
+      continue
+    fi
+    if ! { adapter=$(read_adapter "$id") && read_argv "$id"; }; then
+      fm_procevent_source_lock_release "$id"
+      printf 'registration is unreadable: %s\n' "$id" >&2
+      failed=1
+      continue
+    fi
+    pending=$(source_pending "$id")
+    terminal=0
+    while IFS= read -r result; do
+      [ -n "$result" ] || continue
+      result_adapter=$(fm_procevent_result_adapter "$result" 2>/dev/null) || continue
+      adapter_result_is_terminal "$result_adapter" "$result" && { terminal=1; break; }
+    done <<EOF
+$pending
+EOF
+    if [ "$terminal" -eq 1 ]; then
+      # The board already ended. Its open round now wakes this home through the
+      # cleaned-up-owner route in publish_result, and nothing is left to listen.
+      if rm -f -- "$registration" 2>/dev/null && [ ! -e "$registration" ] && [ ! -L "$registration" ]; then
+        rm -f -- "$(runner_file "$id")"
+        fm_procevent_source_lock_release "$id"
+        printf 'retired: %s (its owner task %s is gone and the board already ended)\n' "$id" "$task"
+      else
+        fm_procevent_source_lock_release "$id"
+        printf 'cannot retire the ended board of task %s: %s\n' "$task" "$id" >&2
+        failed=1
+      fi
+      continue
+    fi
+    if [ -n "$pending" ]; then
+      # An open feedback round means no runner is live (a task-owned runner
+      # with an open round exits), so the registration is replaced in place and
+      # reconcile relaunches it as this home's own listener.
+      if fm_procevent_registration_publish_locked "$STATE" "$adapter" "$id" "${ARGV[@]}"; then
+        fm_procevent_source_lock_release "$id"
+        printf 'handed-back: %s (task %s is gone; its open round and later feedback reach this home)\n' "$id" "$task"
+      else
+        fm_procevent_source_lock_release "$id"
+        printf 'cannot hand back the board of task %s: %s\n' "$task" "$id" >&2
+        failed=1
+      fi
+      continue
+    fi
+    fm_procevent_source_lock_release "$id"
+    # No open round: a listener may still be waiting under the task's
+    # registration generation, so stop it and arm the same listener as this
+    # home's own board. The browser session keeps any feedback given meanwhile.
+    if ! binding=$("$SCRIPT_DIR/fm-captain-hold.sh" binding "$id" 2>&1) && [ -n "$binding" ]; then
+      printf 'cannot read the decision binding of %s, so it stays with task %s: %s\n' "$id" "$task" "$binding" >&2
+      failed=1
+      continue
+    fi
+    [ "$binding" != '(any)' ] || binding=--any-origin
+    if "$SCRIPT_DIR/fm-procevent.sh" retire "$id" >/dev/null \
+      && { [ -z "$binding" ] || "$SCRIPT_DIR/fm-captain-hold.sh" bind "$id" "$binding" >/dev/null \
+        || { printf 'cannot restore the decision binding of %s\n' "$id" >&2; failed=1; }; } \
+      && "$SCRIPT_DIR/fm-procevent.sh" register "$adapter" "$id" -- "${ARGV[@]}" >/dev/null; then
+      "$SCRIPT_DIR/fm-procevent.sh" ensure-listening "$id" >/dev/null 2>&1 \
+        || printf 'note: %s is handed back but not yet listening; the next reconcile restarts it\n' "$id" >&2
+      printf 'handed-back: %s (task %s is gone; later feedback reaches this home)\n' "$id" "$task"
+    else
+      printf 'cannot hand back the board of task %s: %s\n' "$task" "$id" >&2
+      failed=1
+    fi
+  done
+  [ "$failed" -eq 0 ]
+}
+
 cmd_retire() {
   local id=${1-} condition=${2-} adapter='' sep='' expected_owner='' owner='' pid='' token='' identity='' stop_state owner_state
   local extension_binding_digest='' round_owner=''
@@ -2711,6 +2820,7 @@ case "${1-}" in
   classify)           shift; cmd_classify "$@" ;;
   handled)            shift; cmd_handled "$@" ;;
   retire)             shift; cmd_retire "$@" ;;
+  release-task)       shift; cmd_release_task "$@" ;;
   sweep-home)         shift; cmd_sweep_home "$@" ;;
   binding-retirement-preflight) shift; cmd_binding_retirement_preflight "$@" ;;
   extension-retirement) shift; cmd_extension_retirement "$@" ;;
