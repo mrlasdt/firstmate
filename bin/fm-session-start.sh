@@ -584,6 +584,9 @@ print_backlog_compact() {  # <path> <label> [readable]
   local path=$1 label=$2 readable=${3:-}
   subsection "$label"
   if [ -f "$path" ]; then
+    # A local secondmate's <path> is a temporary owner view that
+    # fm_shared_backlog_read_done deletes before this digest ends, so its
+    # re-emit pointer names the command that rebuilds the view instead.
     if [ -s "$path" ] && [ "$REEMIT" -eq 1 ] && [ -n "$FM_SHARED_BACKLOG_OWNER" ]; then
       printf 'not reprinted in a context re-emit; run bin/fm-tasks-axi.sh list when this turn needs the backlog\n'
     elif [ -s "$path" ] && [ "$REEMIT" -eq 1 ]; then
