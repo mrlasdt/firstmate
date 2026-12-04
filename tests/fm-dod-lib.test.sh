@@ -708,7 +708,7 @@ test_local_ci_dod_reports_ready_without_github_checks() {
   local mode out
   for mode in no-mistakes direct-PR; do
     out="$TMP_ROOT/dod-local-ci-$mode.md"
-    fm_dod_block "$mode" lci-task fm/lci-task none '' '' auto on > "$out" \
+    fm_dod_block "$mode" lci-task fm/lci-task none '' '' auto '' on > "$out" \
       || fail "$mode: the local-CI DoD did not render"
     assert_grep "Delivery contract: mode=$mode local-ci=on" "$out" "$mode: the contract line does not carry local-ci=on"
     assert_grep 'done [at=<epoch>]: PR {url} local CI green' "$out" "$mode: the DoD does not name the local-CI ready report"
@@ -722,7 +722,7 @@ test_local_ci_dod_reports_ready_without_github_checks() {
   assert_no_grep 'Only a drive call' "$TMP_ROOT/dod-local-ci-no-mistakes.md" \
     "no-mistakes: the local-CI DoD still waits on a drive call for a green PR"
   out="$TMP_ROOT/dod-local-ci-manual.md"
-  fm_dod_block no-mistakes lci-task fm/lci-task none '' '' manual on > "$out" \
+  fm_dod_block no-mistakes lci-task fm/lci-task none '' '' manual '' on > "$out" \
     || fail "pr=manual: the local-CI DoD did not render"
   assert_grep 'Delivery contract: mode=no-mistakes local-ci=on pr=manual' "$out" "pr=manual: the contract line does not carry local-ci=on"
   assert_grep 'PR {url} local CI green' "$out" "pr=manual: the DoD does not name the local-CI ready report"
@@ -730,10 +730,10 @@ test_local_ci_dod_reports_ready_without_github_checks() {
   out="$TMP_ROOT/dod-no-local-ci.md"
   fm_dod_block no-mistakes plain-task > "$out"
   assert_no_grep 'local-ci' "$out" "an ordinary DoD names local-ci"
-  if fm_dod_block local-only lci-task fm/lci-task none '' '' auto on >/dev/null 2>&1; then
+  if fm_dod_block local-only lci-task fm/lci-task none '' '' auto '' on >/dev/null 2>&1; then
     fail "a local-only DoD accepted local-ci=on"
   fi
-  if fm_dod_block no-mistakes lci-task fm/lci-task gerrit '' '' auto on >/dev/null 2>&1; then
+  if fm_dod_block no-mistakes lci-task fm/lci-task gerrit '' '' auto '' on >/dev/null 2>&1; then
     fail "a gerrit DoD accepted local-ci=on"
   fi
   pass "the local-CI DoD reports ready on local evidence and refuses local-only and a bound forge"

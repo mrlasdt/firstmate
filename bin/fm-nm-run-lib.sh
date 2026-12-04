@@ -466,13 +466,13 @@ fm_nm_branch_sync_nested() {  # <toon-output> <sub-block> <key>
 # 0 if the run in captured `axi status` TOON $1 is still in flight: no
 # terminal outcome and no terminal status.
 fm_nm_run_is_active() {  # <toon-output>
-  local status outcome
-  fm_nm_field "$1" status status
-  fm_nm_strip_quotes "$status" status
+  local run_status outcome
+  fm_nm_field "$1" status run_status
+  fm_nm_strip_quotes "$run_status" run_status
   fm_nm_field "$1" outcome outcome
   fm_nm_strip_quotes "$outcome" outcome
   [ -z "$outcome" ] || return 1
-  case "$status" in completed|failed|cancelled) return 1 ;; esac
+  case "$run_status" in completed|failed|cancelled) return 1 ;; esac
 }
 
 # The custody exemption to the head rule above: while the pipeline OWNS the
@@ -532,12 +532,12 @@ fm_nm_run_is_parked() {  # <toon-output>
 # Dropping them would report a fix round or a ci wait as idle, which is the
 # misreport this predicate exists to prevent.
 fm_nm_run_is_executing() {  # <toon-output>
-  local status
+  local run_status
   fm_nm_run_is_active "$1" || return 1
   fm_nm_run_is_parked "$1" && return 1
-  fm_nm_field "$1" status status
-  fm_nm_strip_quotes "$status" status
-  case "$status" in
+  fm_nm_field "$1" status run_status
+  fm_nm_strip_quotes "$run_status" run_status
+  case "$run_status" in
     pending|running|fixing|ci) return 0 ;;
   esac
   return 1
