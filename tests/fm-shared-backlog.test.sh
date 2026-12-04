@@ -410,6 +410,22 @@ test_session_start_reads_the_filtered_list() {
   pass "the fleet snapshot filters a mate's view and leaves main's whole"
 }
 
+test_reemit_points_each_home_at_a_backlog_it_can_read() {
+  local primary mate out pointer
+  primary=$(mk_primary re-main)
+  mate=$(mk_mate "$primary" re-mate re1)
+  add_task "$primary" main-only "Main only" || fail "add failed"
+  add_task "$mate" mate-only "Mate only" || fail "add failed"
+  out=$(cd "$mate" && FM_HOME="$mate" "$ROOT/bin/fm-session-start.sh" --reemit 2>&1) || true
+  pointer=$(printf '%s\n' "$out" | grep 'not reprinted in a context re-emit;.*fm-tasks-axi.sh list' || true)
+  assert_contains "$pointer" "run bin/fm-tasks-axi.sh list" "the mate's re-emit does not point at its owner view"
+  assert_not_contains "$out" "fm-backlog-view." "the mate's re-emit points at a temporary view that session start deletes"
+  out=$(cd "$primary" && FM_HOME="$primary" "$ROOT/bin/fm-session-start.sh" --reemit 2>&1) || true
+  assert_contains "$out" "read $primary/data/backlog.md (or bin/fm-tasks-axi.sh list)" \
+    "main's re-emit does not point at its real backlog file"
+  pass "a re-emit points a shared mate at its owner view and main at its real backlog file"
+}
+
 test_handoff_to_a_shared_mate_changes_the_owner() {
   local primary mate out
   primary=$(mk_primary hand-main)
@@ -1005,6 +1021,7 @@ fm_test_run \
   test_pruning_removes_a_multi_paragraph_body_whole \
   test_captain_hold_from_a_mate_is_one_record \
   test_session_start_reads_the_filtered_list \
+  test_reemit_points_each_home_at_a_backlog_it_can_read \
   test_handoff_to_a_shared_mate_changes_the_owner \
   test_handoff_to_a_shared_mate_moves_whole_connected_sets \
   test_handoff_keeps_links_to_another_mates_task \
