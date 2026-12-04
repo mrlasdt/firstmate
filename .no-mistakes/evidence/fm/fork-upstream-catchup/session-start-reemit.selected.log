@@ -1,0 +1,4 @@
+ok - --reemit stays under the hook output cap, keeps the safety lines inline, and points to each bulky section
+ok - --reemit prints a supervision command that runs from a home path with a space
+# fm-session-start.test.sh: all assertions passed
+exit=0

@@ -1,0 +1,32 @@
+ok - a hold write-up round-trips through the store, the brief reader, and the bearings snapshot
+ok - the bearings snapshot reads only open decisions' write-ups
+ok - a hold without a write-up behaves exactly as before
+ok - a new hold lifecycle never inherits the previous call's write-up
+ok - a failed re-hold leaves the open call's write-up unchanged
+ok - an open re-hold under a changed reason drops the old write-up
+ok - an invalid write-up refuses the hold before anything changes
+ok - answer intake and resolution records stay unchanged without the dedicated opt-in
+ok - marked hold reasons round-trip through public reads, fleet, startup, and return without changing other fields
+ok - report-only unresolved captain call is reproduced and completion refuses before loss
+ok - the completion gate attests captain-held inventory and transfers open status decisions
+ok - answer records the captain's words, closes idempotently, and releases routed work
+ok - option answers keep their displayed words and expose one selected-answer line
+ok - release frees held work with the captain's words recorded and the body preserved
+ok - a captain hold is released only in an attended session: away refuses, quiet and no record release
+ok - a release waiting on the task lock rechecks the away posture under the lock
+ok - captain holds become visible only after their hold-set timestamp is durable
+ok - an interrupted answer preserves its hold age until close retry
+ok - a deferred captain call leaves the live Captain's Call until its date and stays answerable
+ok - an out-of-band close is recordable with the captain's word and nothing else
+ok - ended visual review follows the same captain-hold completion owner
+ok - resolved findings and decision-like prose do not create captain-held tasks
+ok - completion keeps an armed PR identity last in the task record
+ok - completion replaces a completion pair recorded after pr= by the previous writer
+ok - terminal single-owner stale status decisions do not block empty inventory
+ok - main-home and secondmate-home captain calls remain correctly routed
+ok - a secondmate home publishes each hold occurrence and its answer on the parent channel
+ok - hold and answer republish the home summary at the write
+ok - secondmate resolutions publish before retiring durable retry triggers
+/Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8ZVED87Q8SC1KYPC6BFB73D/bin/fm-wake-lib.sh: line 1839: 59383 Terminated: 15          tasks-axi hold --help 2>&1
+     59384                       | grep -F -- '--kind captain' > /dev/null
+Terminated: 15

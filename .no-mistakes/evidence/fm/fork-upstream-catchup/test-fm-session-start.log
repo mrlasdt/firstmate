@@ -1,0 +1,7 @@
+ok - follow instructions add exactly one digest line only while the home opts in
+ok - context digest distinguishes ABSENT, empty-but-present, and populated files
+ok - a lock refusal prints a loud read-only banner, skips every mutating step, and still completes the digest
+ok - session start stays read-only when lock ownership cannot be published
+ok - locked session start freezes trace context and lock refusal leaves it unchanged
+not ok - concurrent session-lock acquisition produced 2 winners
+exit=1

@@ -1,0 +1,7 @@
+97d8de3a run1: ok - concurrent session-lock acquisition admits exactly one live harness
+97d8de3a run2: ok - concurrent session-lock acquisition admits exactly one live harness
+97d8de3a run3: ok - concurrent session-lock acquisition admits exactly one live harness
+97d8de3a run4: ok - concurrent session-lock acquisition admits exactly one live harness
+97d8de3a run5: ok - concurrent session-lock acquisition admits exactly one live harness
+c1a8dfa6 run1: not ok - concurrent session-lock acquisition produced 2 winners
+c1a8dfa6 run2: not ok - concurrent session-lock acquisition produced 2 winners

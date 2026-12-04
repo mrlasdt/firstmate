@@ -1,0 +1,35 @@
+1..32
+ok - a local secondmate resolves to its primary home's data
+ok - remote and legacy mates keep their own list and a broken record refuses instead of forking
+ok - add records the owner and a mate lists only its own tasks while main sees all
+ok - a mate's write on a task it does not own is refused and main may change any task
+ok - a mate sees the foreign tasks its work is blocked by, read-only, and blocked work is not ready
+ok - an add records its owner under the id it really created, minted or given
+ok - a mate move checks every id it names, whole-list verbs are refused, and a move clears every moved owner
+ok - a broken parent record and a non-markdown primary refuse every backlog read and write
+ok - four concurrent writers serialize through one lock with no lost task or owner
+ok - a lock left by a dead process does not block writers
+ok - done pruning counts each owner's tasks separately
+ok - pruning a task removes every paragraph of its body
+ok - a decision held in a mate home and answered in main is one shared record
+ok - the fleet snapshot filters a mate's view and leaves main's whole
+ok - a re-emit points a shared mate at its owner view and main at its real backlog file
+ok - handing a task to a shared mate changes its owner without moving a row
+ok - a handoff to a shared mate takes a whole connected set or changes nothing
+ok - a handoff keeps and names links to a task another mate owns
+ok - a mate's ready, digest, snapshot, inbox, and dispatch reads count only its own rows
+ok - a mate home's record hygiene and held listing skip the other owners' blocker rows
+ok - a mate's snapshot reads another owner's blockers as main does: finished ones clear, open ones block
+ok - a mate's manual digest names each task's real blocker
+ok - a blocked-by token followed by a reason blocks in every reader and handoff
+ok - the dry run prints every move, collision, duplicate and near-duplicate and writes nothing
+ok - apply keeps every task, maps same-id records onto one with a merge note, preserves bodies and links, and backs up first
+ok - a second apply finds nothing to merge and writes nothing
+ok - a merge interrupted before the mate lists and archive were reset resumes without adding a task, note, or archive twice
+ok - a same-id copy in another section or under a hold is a conflict both records survive, and a same-section unheld copy still maps
+ok - apply reads the main list only under the shared-store lock, so a concurrent write is kept
+ok - apply refuses a mate list with text it would lose and writes nothing
+ok - remote-route and legacy mates keep their own lists through the merge
+ok - the merge refuses to run from a secondmate home
+FM_TEST_COMPLETE
+exit=0

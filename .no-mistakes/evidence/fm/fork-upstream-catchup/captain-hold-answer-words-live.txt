@@ -1,0 +1,42 @@
+### opt-in answer words (config/hold-answer-words) - live run against lab home
+$ fm-captain-hold.sh hold pick-db --title Pick the database --reason captain must choose: (A) SQLite or (B) Postgres
+pick-db
+[exit=0]
+$ touch config/hold-answer-words
+$ printf 'B' > bare.txt
+$ fm-captain-hold.sh answer pick-db --decision-file /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.4EasLQ/bare.txt
+fm-captain-hold: decision file contains only option B; include the displayed option words
+[exit=1]
+$ decision file: 'Answer as shown to the captain: B) Postgres' + 'Captain said: go with B'
+$ fm-captain-hold.sh answer pick-db --decision-file /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.4EasLQ/full.txt
+answered: pick-db
+[exit=0]
+$ fm-tasks-axi.sh show pick-db
+task:
+  id: pick-db
+  title: Pick the database
+  state: done
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "captain must choose: (A) SQLite or (B) Postgres"
+  hold_kind: captain
+  hold_until: "-"
+  kind: captain
+  repo: firstmate
+  priority: "-"
+  created: "-"
+  closed: 2026-12-04
+  deps: none
+  links: none
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: c0eead2eaedda7804d25b37b57b4b00cc231f506e24484c3658458d45a41755e\nResolution mode: answered\n\nCaptain decision:\nAnswer as shown to the captain: B) Postgres\nCaptain said: go with B\nSelected answer: B) Postgres"
+[exit=0]
+
+### same bare 'B' answer without the opt-in flag (control)
+$ rm config/hold-answer-words
+$ fm-captain-hold.sh hold pick-cache --title Pick the cache --reason captain must choose: (A) none or (B) redis
+pick-cache
+[exit=0]
+$ fm-captain-hold.sh answer pick-cache --decision-file /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.4EasLQ/bare.txt
+answered: pick-cache
+[exit=0]

@@ -1,0 +1,15 @@
+1..12
+ok - absent config: a mate's captain-hold line still wakes, unchanged
+ok - listed mate: its own captain hold gives no wake and is read at the next drain
+ok - listed mate: a held-back hold still shows in OPEN DECISIONS at the next drain
+ok - listed mate: a recorded answer (resolved) gives no wake and is read at the next drain
+ok - listed mate: a done line acknowledging a steer gives no wake and is read at the next drain
+ok - listed mate: several routine lines in one batch are all absorbed together
+ok - listed mate: blocked, failed, PR-ready, ordinary done, other questions and unknown kinds still wake at once
+ok - listed mate: a routine line sharing a batch with a blocker wakes
+ok - unlisted mate: both a hold and an acknowledgement wake exactly as before
+ok - a listed id whose record is not a secondmate keeps its wake
+ok - a relative state dir resolves its own home's config
+ok - a held-back mate hold surfaces at the next heartbeat
+FM_TEST_COMPLETE
+exit=0

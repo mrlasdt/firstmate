@@ -1,0 +1,6 @@
+1..3
+ok - an arrived captain-hold date wakes once per task and date, undated and other kinds stay quiet
+ok - a Done captain hold whose date has passed stays quiet
+ok - a re-dated hold fires again on its new date
+FM_TEST_COMPLETE
+exit=0

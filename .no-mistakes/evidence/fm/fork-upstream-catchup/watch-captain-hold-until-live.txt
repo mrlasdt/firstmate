@@ -1,0 +1,24 @@
+### captain-hold --until date wake (opt-in config/open-decision-reminders) - live fm-watch.sh against lab home; today UTC = 2026-12-04
+$ fm-captain-hold.sh hold revisit-pricing --title Revisit pricing --reason captain said revisit later --until 2026-12-04
+revisit-pricing
+[exit=0]
+$ fm-captain-hold.sh hold undated-q --title Undated question --reason no date given
+undated-q
+[exit=0]
+$ touch config/open-decision-reminders
+$ fm-watch.sh   (run 1, bounded to 90s)
+zsh: command not found: timeout 90 /Users/hungbui/.no-mistakes/worktrees/2261c0704e21/01M8ZVED87Q8SC1KYPC6BFB73D/bin/fm-watch.sh
+[exit=127]
+$ ls state/ | grep -i captain-hold; cat state/.captain-hold-due
+$ fm-wake-queue contents:
+(eval):14: no matches found: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Q7SBsD/state/*wake*
+$ fm-watch.sh   (run 1, killed after 90s if still blocking)
+[exit=0]
+check: captain hold revisit-pricing recheck due 2026-12-04
+$ cat state/.captain-hold-due
+revisit-pricing	2026-12-04
+$ fm-watch.sh   (run 2 - restart must NOT refire the recorded pair; killed after 30s)
+[exit=0]
+check: rearm-resurface
+$ cat state/.wake-queue
+1796366264	1	check	captain-hold-due:revisit-pricing:2026-12-04	check: captain hold revisit-pricing recheck due 2026-12-04

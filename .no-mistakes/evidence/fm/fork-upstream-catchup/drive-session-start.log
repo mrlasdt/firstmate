@@ -1,0 +1,34 @@
+== mate: fm-tasks-axi.sh list (what the re-emit pointer tells the agent to run)
+count: 10
+tasks[10]{id,state,kind,repo,title}:
+  mate-task-01,queued,ship,alpha,Mate-owned task 01 with a long descriptive title padding
+  mate-task-02,queued,ship,alpha,Mate-owned task 02 with a long descriptive title padding
+  mate-task-03,queued,ship,alpha,Mate-owned task 03 with a long descriptive title padding
+  mate-task-04,queued,ship,alpha,Mate-owned task 04 with a long descriptive title padding
+  mate-task-05,queued,ship,alpha,Mate-owned task 05 with a long descriptive title padding
+  mate-task-06,queued,ship,alpha,Mate-owned task 06 with a long descriptive title padding
+== home=P mode=normal chars=46811
+81:a compact data/backlog.md listing, a bounded tail of every state/*.status,
+85:data/backlog.md or state/*.status: re-reading everything defeats the entire
+94:  - a full task body is needed (bin/fm-tasks-axi.sh show <id> --full, or data/backlog.md),
+95:  - the backlog listing disclosed omitted queued items and this turn needs them,
+105:data/backlog.md
+107:compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)
+== home=P mode=reemit chars=5871
+43:at once, and do NOT bulk-read data/backlog.md or state/*.status.
+50:data/backlog.md
+52:not reprinted in a context re-emit; read /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.XosfjO/primary/data/backlog.md (or bin/fm-tasks-axi.sh list) when this turn needs the backlog
+== home=M mode=normal chars=30282
+81:a compact data/backlog.md listing, a bounded tail of every state/*.status,
+85:data/backlog.md or state/*.status: re-reading everything defeats the entire
+94:  - a full task body is needed (bin/fm-tasks-axi.sh show <id> --full, or data/backlog.md),
+95:  - the backlog listing disclosed omitted queued items and this turn needs them,
+105:shared backlog (owner sm1)
+107:compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)
+== home=M mode=reemit chars=5477
+43:at once, and do NOT bulk-read data/backlog.md or state/*.status.
+50:shared backlog (owner sm1)
+52:not reprinted in a context re-emit; run bin/fm-tasks-axi.sh list when this turn needs the backlog
+== temp backlog views: before=2 after=2 (no new leftovers expected)
+== does every path the mate re-emit says to read exist?
+exists  /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.XosfjO/mate/data/captain.md
