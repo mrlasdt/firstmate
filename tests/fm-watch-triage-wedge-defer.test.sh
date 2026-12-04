@@ -228,8 +228,17 @@ test_wedge_threshold_recheck_names_the_captain_for_a_held_lane() {
 # The backlog record of the same hold. Once firstmate hands a decision to the
 # captain through bin/fm-captain-hold.sh, the worker's own line stays whatever it
 # was, so a stuck worker on a stable pane reaches the wedge timer with nothing in
-# its status log that reads as a wait. The open captain call must bound the wedge
-# ladder exactly as a `captain-held:` line does.
+# its status log that reads as a wait. The open captain call must keep the lane
+# off the wedge ladder exactly as a `captain-held:` line does.
+#
+# Unlike that line, a backlog hold is never rechecked on the flat cadence, in
+# either posture. Firstmate recorded the hold itself, and the hold's own
+# reminders own it (a dated hold's `captain hold <id> recheck due` check; an
+# undated hold is deliberately left alone), so the recheck has nothing new to
+# say. A replay of the week to 4 Dec 2026 found 17 such rechecks, the first at
+# the very first threshold because a backlog hold has no written record to age,
+# and every one ended with no action. The away-posture record keeps
+# silencing it as before.
 backlog_hold_wedge_fixture() {  # <name> <status-age-secs> [<wedge-timer-age-secs>] [<status-log>]
   local dir
   dir=$(wedge_threshold_fixture "$1" "${4:-working: answering the dialog}" "$2" "${3-}") || return 1
@@ -243,59 +252,77 @@ backlog_hold_wedge_fixture() {  # <name> <status-age-secs> [<wedge-timer-age-sec
 }
 
 test_wedge_threshold_defers_to_a_backlog_captain_hold() {
-  local dir state fakebin out capture window key n queued armed_timer past
+  local dir state fakebin out capture window key n armed_timer past decision
   local working='state: working · source: run-step · ci running'
   command -v tasks-axi >/dev/null 2>&1 \
     || { echo "skip: tasks-axi not found (backlog captain hold wedge bound)"; return 0; }
   window="test:fm-wedge"; key=$(watch_window_key "$window")
 
-  # A fresh status line is no record of when the hold began, so the first
-  # threshold rechecks it once, as a wait on the captain with no wait age.
-  dir=$(backlog_hold_wedge_fixture backlog-hold-quiet 0) \
+  # The replayed shape, with the captain present (no away-posture record): a
+  # fresh status line, the idle timer already well past the threshold, and a
+  # recheck cadence short enough that the throttle cannot be what keeps it
+  # quiet. It is absorbed whole, threshold after threshold, with no wake, no
+  # recheck printed, no wedge escalation counted and no recheck throttle armed.
+  # The idle timer still restarts each time, so the backlog read that proves the
+  # hold stays at one per threshold rather than one per poll.
+  dir=$(backlog_hold_wedge_fixture backlog-hold-present 0 2000) \
     || fail "could not build a backlog captain-hold wedge fixture"
   state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
-  FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" \
-    wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" exit \
-    || fail "a backlog-held lane was never rechecked at the threshold: $(cat "$out")"
-  grep -F 'awaiting the captain' "$out" >/dev/null \
-    || fail "the backlog-hold recheck did not name the captain: $(cat "$out")"
-  grep -F 'possible wedge' "$out" >/dev/null \
-    && fail "a backlog-held lane was reported as a possible wedge: $(cat "$out")"
-  grep -E ', waiting [0-9]+s' "$out" >/dev/null \
-    && fail "the backlog-hold recheck published the status line's age as the hold's: $(cat "$out")"
-  ack_stopped_cycle "$state" || fail "could not acknowledge the backlog-hold recheck"
-
-  # Inside the recheck cadence the hold is absorbed whole, threshold after threshold.
-  queued=$(wedge_stale_wakes "$state" "$window")
+  armed_timer=$(cat "$state/.stale-since-$key")
   n=1
   while [ "$n" -le 3 ]; do
-    FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" \
+    FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
       wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" absorb \
-      || fail "a backlog-held lane wedge-escalated at threshold $n: $(cat "$out")"
+      || fail "a backlog-held lane woke firstmate at threshold $n with the captain present: $(cat "$out")"
     n=$((n + 1))
   done
-  [ "$(wedge_stale_wakes "$state" "$window")" -eq "$queued" ] \
-    || fail "a backlog-held lane queued a further wake inside its recheck cadence: $(cat "$state/.wake-queue")"
+  [ "$(wedge_stale_wakes "$state" "$window")" -eq 0 ] \
+    || fail "a backlog-held lane queued a recheck with the captain present: $(cat "$state/.wake-queue")"
+  [ ! -s "$out" ] \
+    || fail "a backlog-held lane printed a recheck with the captain present: $(cat "$out")"
   [ ! -e "$state/.wedge-escalations-$key" ] \
     || fail "a backlog-held lane counted $(cat "$state/.wedge-escalations-$key") wedge escalation(s)"
+  [ ! -e "$state/.waiting-resurfaced-$key" ] \
+    || fail "a backlog-held lane armed a recheck throttle it never needs"
+  [ "$(cat "$state/.stale-since-$key")" != "$armed_timer" ] \
+    || fail "a silenced backlog hold left the idle timer expired, so its backlog read repeats on every poll"
+  grep -F 'backlog hold is never rechecked' "$state/.watch-triage.log" >/dev/null \
+    || fail "the silenced backlog hold was not recorded in the triage log: $(cat "$state/.watch-triage.log")"
+
+  # The hold was the only thing keeping the lane off the wedge ladder, so once
+  # the captain answers and the hold is released, the same quiet lane escalates
+  # at the next threshold exactly as an unheld one does.
+  decision="$dir/captain-decision.txt"
+  printf 'Keep the dialog default.\n' > "$decision"
+  run_hold "$dir" answer wedge --decision-file "$decision" --release \
+    || fail "could not release the backlog captain hold"
+  : > "$out"
+  FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
+    wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" exit \
+    || fail "a lane whose captain hold was released stayed silent: $(cat "$out")"
+  grep -F 'possible wedge, escalation 1' "$out" >/dev/null \
+    || fail "a lane whose captain hold was released did not rejoin the wedge ladder: $(cat "$out")"
+  ack_stopped_cycle "$state" || fail "could not acknowledge the released-hold escalation"
 
   # A paused line whose own clearing time has passed explains nothing, so the
-  # hold the worker's line never shows still bounds the ladder.
+  # hold the worker's line never shows still keeps the lane off the ladder, and
+  # silently.
   past=$(iso_utc_at "$(( $(date +%s) - 7200 ))")
   dir=$(backlog_hold_wedge_fixture backlog-hold-elapsed-pause 0 '' \
     "paused: waiting on the build queue until $past") \
     || fail "could not build a backlog captain-hold wedge fixture"
   state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
-  FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" \
-    wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" exit \
-    || fail "a backlog-held lane behind an elapsed pause was never rechecked: $(cat "$out")"
-  grep -F 'awaiting the captain' "$out" >/dev/null \
-    || fail "a backlog-held lane behind an elapsed pause was not rechecked as a wait on the captain: $(cat "$out")"
-  grep -F 'possible wedge' "$out" >/dev/null \
-    && fail "a backlog-held lane behind an elapsed pause was reported as a possible wedge: $(cat "$out")"
+  n=1
+  while [ "$n" -le 3 ]; do
+    FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" \
+      wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" absorb \
+      || fail "a backlog-held lane behind an elapsed pause woke firstmate at threshold $n: $(cat "$out")"
+    n=$((n + 1))
+  done
+  [ "$(wedge_stale_wakes "$state" "$window")" -eq 0 ] \
+    || fail "a backlog-held lane behind an elapsed pause queued a wake: $(cat "$state/.wake-queue")"
   [ ! -e "$state/.wedge-escalations-$key" ] \
     || fail "a backlog-held lane behind an elapsed pause counted a wedge escalation"
-  ack_stopped_cycle "$state" || fail "could not acknowledge the elapsed-pause backlog-hold recheck"
 
   # While the away-posture record exists it is never rechecked, and the backlog
   # read that proves the hold is paced by the idle timer rather than every poll.
@@ -317,7 +344,7 @@ test_wedge_threshold_defers_to_a_backlog_captain_hold() {
     || fail "a backlog-held lane printed a recheck while the away-posture record existed: $(cat "$out")"
   [ "$(cat "$state/.stale-since-$key")" != "$armed_timer" ] \
     || fail "an away-silenced backlog hold left the idle timer expired, so its backlog read repeats on every poll"
-  pass "a backlog captain hold bounds the wedge ladder like a captain-held line, and stays silent while the captain is away"
+  pass "a backlog captain hold keeps the lane off the wedge ladder and is never rechecked in either posture, and releasing it puts the lane back on the ladder"
 }
 
 # --- the wedge threshold reads the crew's own parked-gate state --------------

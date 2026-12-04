@@ -57,14 +57,16 @@
 #                          Unless afk is active. A pane about to escalate
 #                          that can account for its quiet - a `paused:` external
 #                          wait or a verified `captain-held` transfer its worker
-#                          declared, a backlog captain hold on its task, or,
-#                          where config/wedge-defer-worker-wait arms it, its own
-#                          still-open newest `blocked:` or `needs-decision:`
-#                          line, or, where config/wedge-defer-parked-gate
-#                          arms it, a validation gate of its own awaiting a
-#                          supervisor decision nobody has answered yet - is
-#                          deferred to that same long recheck cadence instead
-#                          (wedge_wait_evidence), and a pane whose own task
+#                          declared, or, where config/wedge-defer-worker-wait
+#                          arms it, its own still-open newest `blocked:` or
+#                          `needs-decision:` line, or, where
+#                          config/wedge-defer-parked-gate arms it, a
+#                          validation gate of its own awaiting a supervisor
+#                          decision nobody has answered yet - is deferred to
+#                          that same long recheck cadence instead
+#                          (wedge_wait_evidence); a backlog captain hold on its
+#                          task defers it with no recheck at all, because the
+#                          hold's own reminders own it, and a pane whose own task
 #                          worktree was written during the quiet window is
 #                          deferred rather than escalated (wedge_defer_writing),
 #                          because files appearing there are liveness the pane and
@@ -496,7 +498,9 @@ case "$SECONDMATE_LIVENESS_WINDOW_SECS" in ''|*[!0-9]*|0) SECONDMATE_LIVENESS_WI
 # These cases re-surface once for a recheck every PAUSE_RESURFACE_SECS - far
 # longer than the wedge threshold, but finite so a forgotten wait cannot rot
 # invisibly - except an item held for the captain while the away-posture record
-# exists, which is never rechecked (away_record_present below).
+# exists, which is never rechecked (away_record_present below), and a backlog
+# captain hold deferring the wedge ladder, which is never rechecked in either
+# posture (wedge_defer_wait).
 PAUSE_RESURFACE_SECS=${FM_PAUSE_RESURFACE_SECS:-$FM_PAUSE_RESURFACE_SECS_DEFAULT}
 # A declared wait that names WHEN it clears (`paused: ... until <UTC ISO 8601>`,
 # status_paused_until in fm-classify-lib.sh) is condition-aware: it is not
@@ -1890,6 +1894,17 @@ EOF
 # pass, so a number read from it would never grow and would tell a supervisor
 # that a day-old gate opened four minutes ago. The bounded re-surface still
 # fires, governed by its own throttle instead of by a wait age.
+# A backlog captain hold is the exception: it is never rechecked here, in either
+# posture. Firstmate recorded that hold itself through bin/fm-captain-hold.sh, so
+# a recheck of the quiet lane behind it tells firstmate nothing it does not
+# already hold, and the hold's own reminders own it - a dated hold gets its
+# `captain hold <id> recheck due` check, and an undated one is deliberately left
+# to the captain. Having no written record to age, it used to recheck at the very
+# first threshold and then on the flat cadence; a replay of the week to
+# 4 Dec 2026 found 17 of those wakes and every one ended with no action. The
+# deferral still holds only while the hold does: once it is answered or
+# released, wedge_wait_evidence stops returning it and the next threshold
+# escalates the lane as usual.
 # A CAPTAIN-facing wait is not rechecked at all while the away-posture record
 # exists: the one human who can answer it is away, the return brief already lists
 # it, and every other captain-facing path in this file absorbs it silently for
@@ -1901,9 +1916,9 @@ EOF
 # status-line read that predates this deferral. There is nothing costly to
 # throttle there, so the recheck owed on return stays owed in full the moment the
 # record is archived rather than starting a cadence nobody could act on. A
-# backlog-only hold is proven by a backlog read, so its timer is restarted. The
-# costly parked-gate consult is owed to the supervisor instead, never silenced
-# here, and its own deferral restarts the timer below.
+# backlog hold is proven by a backlog read, so its timer is restarted in both
+# postures. The costly parked-gate consult is owed to the supervisor instead,
+# never silenced here, and its own deferral restarts the timer below.
 # The escalation counter is left alone, exactly as the write deferral leaves it:
 # this is not an escalation, and a later genuine one must keep the
 # demand-inspection history it had already earned.
@@ -1937,10 +1952,14 @@ EOF
     return 1
   fi
   key=$(window_key "$win")
-  if [ "$whom" = captain ] && away_record_present; then
+  if [ "$kind" = "$WEDGE_BACKLOG_HOLD_KIND" ]; then
     # The backlog hold alone costs a backlog read to prove, so restart its idle
     # timer to keep that read at one per STALE_ESCALATE_SECS instead of every poll.
-    [ "$kind" != "$WEDGE_BACKLOG_HOLD_KIND" ] || date +%s > "$since_file"
+    date +%s > "$since_file"
+    triage_log "absorbed $label ($kind, a backlog hold is never rechecked; its own hold reminders own it): $win"
+    return 0
+  fi
+  if [ "$whom" = captain ] && away_record_present; then
     triage_log "absorbed $label ($kind, never rechecked while the away-posture record exists): $win"
     return 0
   fi
