@@ -441,7 +441,8 @@ run_extension_section_lane() {
 
 # The coordinator stops any section lane, including the aggregate run's, that
 # outlives this bound, so no wait inside a section can usefully run longer.
-EXTENSION_SECTION_LANE_MAX_SECONDS=34
+# lifecycle-flow alone takes about 46s on macOS, so leave room for full-suite load.
+EXTENSION_SECTION_LANE_MAX_SECONDS=120
 
 run_extension_section_lanes() {
   local section result_file section_rc timeout_seconds deadline deadline_epoch index remaining launched total maximum_sections
@@ -1286,8 +1287,9 @@ host_error_case() {
   [ "$(wc -l < "$poll_count" | tr -d ' ')" -eq 1 ] || fail "healthy poll did not reach adapter"
   host_fault() {  # on|off
     case "$shape:$1" in
-      package:on) mv "$installed" "$installed.saved" ;;
-      package:off) mv "$installed.saved" "$installed" ;;
+      # macOS refuses to rename a directory its owner cannot write; the root is 0555.
+      package:on) chmod 0700 "$installed" && mv "$installed" "$installed.saved" ;;
+      package:off) mv "$installed.saved" "$installed" && chmod 0555 "$installed" ;;
       conflict:on)
         node -e 'const fs=require("fs"); const p=process.argv[1]; const b=JSON.parse(fs.readFileSync(p)); b.capabilities[0].adapter_names=["ext-host-error"]; fs.writeFileSync(p,JSON.stringify(b)+"\n");' \
           "$home/config/extensions.d/org.example.other.json"
@@ -1425,11 +1427,13 @@ identical_installed=$(binding_value "$H_IDENTICAL" org.example.identical package
 # rounds also retire that successor and register the source again. The missing
 # package also refuses registration, so it is restored only while registering.
 identical_failure_round() {  # <output-file> <failure-message>
+  # macOS refuses to rename a directory its owner cannot write; the root is 0555.
+  chmod 0700 "$identical_installed"
   mv "$identical_installed" "$identical_installed.saved"
   FM_HOME="$H_IDENTICAL" "$PROCEVENT" start identical-source > "$1" 2>&1 || fail "$2"
   FM_HOME="$H_IDENTICAL" "$PROCEVENT" retire identical-source --if-owner "$identical_token" >/dev/null \
     || fail "cannot retire the identical successor listener"
-  mv "$identical_installed.saved" "$identical_installed"
+  mv "$identical_installed.saved" "$identical_installed" && chmod 0555 "$identical_installed"
   identical_register
 }
 for _ in 1 2; do
