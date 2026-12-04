@@ -159,17 +159,27 @@
 # blocked: record in the target task's state/<id>.status. fm-send itself
 # appends the closing resolved line to that status file, so the captain-facing
 # OPEN DECISIONS record closes at answer time and never depends on the busy
-# worker writing a matching resolved line. For ordinary keys the payload is
-# "resolved [key=<key>]: answered: <capped excerpt>" before the emission-time
-# handling owned by bin/fm-classify-lib.sh. A reserved key
+# worker writing a matching resolved line. Before that append, fm-send writes
+# the full answer once to a durable copy under data/<id>/answers/ (it outlives
+# the inbox record, which the worker moves and cleanup deletes, and exists on
+# the remote and typed planes too). For ordinary keys the payload is
+# "resolved [key=<key>]: msg=<absolute copy path> answered: <excerpt>" before
+# the emission-time handling owned by bin/fm-classify-lib.sh. The excerpt is
+# the key's own part of the answer: when the key starts with a decision code
+# such as s72 and the answer names several codes of that family, the excerpt
+# runs from the first case-insensitive mention of that code to the next other
+# code, so a multi-key answer never repeats the first code's text under every
+# key; any other key keeps the whole one-line answer. The status-line cap may
+# still shorten the excerpt, never the pointer. A reserved key
 # (pending-reply-* today; bin/fm-classify-lib.sh's reserved-key guard) is
 # closed with the owning library's vocabulary note
 # (fm_pending_reply_close_note_for_key / fm_pending_reply_resolved_note), so
 # the fold actually drops it; a bare answered: note is not a reserved-key
-# transition and is never written for those keys. If this send cannot produce
-# a note the guard will accept, or the structural key would be lost to the
-# status-line cap, it refuses before sending and names the cause rather than
-# exiting 0 on a silent no-op. A key nothing owns refuses the same way, for the
+# transition and is never written for those keys. That note carries the msg=
+# pointer only when the whole pointer fits the cap. If this send cannot produce
+# a note the guard will accept, or the structural key or an ordinary key's
+# pointer would be lost to the status-line cap, it refuses before sending and
+# names the cause rather than exiting 0 on a silent no-op. A key nothing owns refuses the same way, for the
 # same reason: delivering an answer this send cannot close would leave the
 # decision open behind an answer the operator believes settled it. That refusal
 # never costs the message - it lists the keys the status log still holds open and
@@ -258,6 +268,7 @@ if [ -z "${FM_HOME+x}" ] || [ -z "${FM_HOME:-}" ]; then
 fi
 
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
+DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 if [ ! -d "$FM_HOME" ]; then
   echo "error: FM_HOME '$FM_HOME' is not a directory; fm-send cannot resolve this home's state" >&2
   exit 1
@@ -613,6 +624,28 @@ RESOLVE_STATUS_FILE=
 RESOLVE_STATUS_KEYS=
 RESOLVE_HOLD_KEYS=
 RESOLVE_CLOSE_MAX=$FM_LINE_CAP_DEFAULT
+# Absolute path of the full-answer copy every status-log close line points at
+# (msg=). It lives in the task's durable data/<id>/answers/ rather than the
+# steering inbox, because the worker's acknowledgement moves an inbox record and
+# cleanup removes the inbox, and the remote and typed planes leave no local
+# message file at all.
+RESOLVE_ANSWER_FILE=
+
+# Choose the answer copy's path before the send, so the cap probe measures the
+# exact pointer the close lines will carry. The file itself is written only
+# after delivery (fm_send_close_resolved_keys).
+fm_send_choose_answer_file() {
+  local dir base n=0
+  dir="$DATA/$RESOLVE_TASK_ID/answers"
+  mkdir -p -- "$dir" 2>/dev/null || return 1
+  dir=$(CDPATH='' cd -- "$dir" && pwd -P) || return 1
+  base="$dir/$(date +%s)-$$"
+  RESOLVE_ANSWER_FILE="$base.msg"
+  while [ -e "$RESOLVE_ANSWER_FILE" ]; do
+    n=$((n + 1))
+    RESOLVE_ANSWER_FILE="$base-$n.msg"
+  done
+}
 
 # Resolve a --resolve-key key that the status log no longer owns to the
 # captain-held task that carries it: the key as a task id itself (the collapsed
@@ -679,16 +712,74 @@ fm_send_resend_exe() {
   printf '%q' "$SCRIPT_DIR/fm-send.sh"
 }
 
-# Close-note body for --resolve-key. Ordinary keys keep answered: <excerpt>.
-# A pending-reply-* key uses the owning library's vocabulary so the reserved-key
-# fold actually closes it (fm_pending_reply_close_note_for_key).
-fm_send_resolve_close_note() { # <key> <excerpt>
-  local k=$1 excerpt=$2 owned
-  if owned=$(fm_pending_reply_close_note_for_key "$k" "$RESOLVE_TASK_ID" operator-resolve-key "$excerpt"); then
+# The part of a one-line answer that belongs to one key. A key whose prefix
+# before its first "-" is a decision code (letters then digits, e.g. s72 in
+# s72-apac-jpm) gets that code's own segment when the answer also names another
+# code of the same letter family: from the code's first whole-word,
+# case-insensitive mention up to the next mention of a different code of that
+# family, or the end. Any other key, or an answer that names only one code,
+# keeps the whole answer.
+fm_send_resolve_key_excerpt() { # <key> <one-line-answer>
+  local code=${1%%-*} family
+  if ! printf '%s' "$code" | grep -Eq '^[A-Za-z]+[0-9]+$'; then
+    printf '%s' "$2"
+    return 0
+  fi
+  family=${code%%[0-9]*}
+  # The answer travels through the environment: awk -v would expand backslashes.
+  FM_SEND_KEY_EXCERPT_TEXT=$2 LC_ALL=C awk -v code="$code" -v family="$family" 'BEGIN {
+    text = ENVIRON["FM_SEND_KEY_EXCERPT_TEXT"]; lt = tolower(text); code = tolower(code); re = tolower(family) "[0-9]+"
+    start = 0; stop = 0; other = 0; off = 0; rest = lt
+    while (match(rest, re)) {
+      pos = off + RSTART; len = RLENGTH; tok = substr(lt, pos, len)
+      before = (pos > 1) ? substr(lt, pos - 1, 1) : ""
+      after = substr(lt, pos + len, 1)
+      if (before !~ /[a-z0-9]/ && after !~ /[a-z0-9]/) {
+        if (tok == code) {
+          if (!start) start = pos
+        } else {
+          other = 1
+          if (start && !stop) stop = pos
+        }
+      }
+      off = pos + len - 1; rest = substr(lt, off + 1)
+    }
+    if (!start || !other) { printf "%s", text; exit }
+    seg = stop ? substr(text, start, stop - start) : substr(text, start)
+    sub(/[ ]+$/, "", seg)
+    printf "%s", seg
+  }'
+}
+
+# Close-note body for --resolve-key: msg=<durable answer copy> first, so the
+# line cap can never cut the pointer, then the key's own excerpt. Ordinary keys
+# write "msg=<path> answered: <excerpt>". A pending-reply-* key keeps the
+# owning library's vocabulary first so the reserved-key fold actually closes it
+# (fm_pending_reply_close_note_for_key), with the pointer and excerpt as its
+# extra text; that vocabulary is long, so when the capped line cannot keep the
+# whole pointer the reserved note carries the excerpt alone rather than a cut
+# path.
+fm_send_resolve_close_note() { # <key> <one-line-answer>
+  local k=$1 excerpt owned
+  excerpt=$(fm_send_resolve_key_excerpt "$k" "$2")
+  if owned=$(fm_pending_reply_close_note_for_key "$k" "$RESOLVE_TASK_ID" operator-resolve-key "msg=$RESOLVE_ANSWER_FILE $excerpt"); then
+    if ! fm_send_close_line_keeps_pointer "resolved [key=$k]: $owned"; then
+      owned=$(fm_pending_reply_close_note_for_key "$k" "$RESOLVE_TASK_ID" operator-resolve-key "$excerpt")
+    fi
     printf '%s' "$owned"
     return 0
   fi
-  printf 'answered: %s' "$excerpt"
+  printf 'msg=%s answered: %s' "$RESOLVE_ANSWER_FILE" "$excerpt"
+}
+
+# Whether a close line, once capped exactly as the writer caps it, still holds
+# the whole msg= pointer.
+fm_send_close_line_keeps_pointer() { # <close-line>
+  fm_cap_line_var "$1" "$RESOLVE_CLOSE_MAX"
+  case "$FM_LINE_CAP_LINE" in
+  *"msg=$RESOLVE_ANSWER_FILE "* | *"msg=$RESOLVE_ANSWER_FILE") return 0 ;;
+  esac
+  return 1
 }
 
 if [ -n "$FIRE_AND_FORGET_ID" ]; then
@@ -801,6 +892,10 @@ if [ -n "$RESOLVE_KEYS" ]; then
   RESOLVE_CLOSE_MAX=$((FM_LINE_CAP_DEFAULT - $(status_stamp_width)))
   [ "$RESOLVE_CLOSE_MAX" -ge 0 ] || RESOLVE_CLOSE_MAX=0
   resolve_excerpt=$(printf '%s' "$*" | tr '\n\r\t' '   ' | LC_ALL=C tr -d '\000-\037\177')
+  if [ -n "$RESOLVE_STATUS_KEYS" ] && ! fm_send_choose_answer_file; then
+    echo "error: --resolve-key cannot create the answer copy directory $DATA/$RESOLVE_TASK_ID/answers that each close line points at; nothing was sent." >&2
+    exit 1
+  fi
   for k in $RESOLVE_STATUS_KEYS; do
     probe=$(fm_send_resolve_close_note "$k" "$resolve_excerpt")
     if ! _fm_decision_key_transition_allowed "$k" "$probe"; then
@@ -812,6 +907,11 @@ if [ -n "$RESOLVE_KEYS" ]; then
     probe_key=$(_fm_decision_key "$FM_LINE_CAP_LINE") || probe_key=
     if [ "$(status_line_verb "$FM_LINE_CAP_LINE")" != resolved ] || [ "$probe_key" != "$k" ]; then
       echo "error: --resolve-key cannot close a decision key of length ${#k}: its ${#probe_line}-character close record exceeds the $FM_LINE_CAP_DEFAULT-character status-line cap, and truncation would remove the structural key delimiter. Refusing rather than writing an ineffective close; nothing was sent." >&2
+      exit 1
+    fi
+    if ! fm_pending_reply_close_note_for_key "$k" x x >/dev/null &&
+      ! fm_send_close_line_keeps_pointer "$probe_line"; then
+      echo "error: --resolve-key '$k': its close record would exceed the $FM_LINE_CAP_DEFAULT-character status-line cap before the full msg=$RESOLVE_ANSWER_FILE pointer, so the line could not lead back to the answer. Refusing rather than writing a broken pointer; nothing was sent." >&2
       exit 1
     fi
   done
@@ -838,6 +938,16 @@ fm_send_close_resolved_keys() { # <answer-text>
     close_lines+=("$FM_LINE_CAP_LINE")
   done
   [ "${#close_lines[@]}" -gt 0 ] || return 0
+  # The full answer every close line's msg= names, written before the lines so
+  # no close ever points at a missing file. noclobber keeps one send from
+  # overwriting another's copy.
+  if ! (set -C && printf '%s\n' "$1" > "$RESOLVE_ANSWER_FILE") 2>/dev/null; then
+    printf -v manual_close_cmd ' %q' "${close_lines[@]}"
+    printf -v manual_close_cmd "printf '%%s\\n' %q > %q && printf '%%s\\n'%s >> %q" \
+      "$1" "$RESOLVE_ANSWER_FILE" "$manual_close_cmd" "$RESOLVE_STATUS_FILE"
+    echo "error: the answer was delivered to $T, but its full copy could not be written to $RESOLVE_ANSWER_FILE, so decision key(s) '$RESOLVE_STATUS_KEYS' were not closed. Close them manually with: $manual_close_cmd - do not resend the answer." >&2
+    return 1
+  fi
   append_rc=0
   fm_wake_status_append_self_announced "$STATE" "$RESOLVE_STATUS_FILE" "${close_lines[@]}" || append_rc=$?
   if [ "$append_rc" -eq 2 ]; then
