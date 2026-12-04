@@ -4254,10 +4254,12 @@ test_github_local_ci_keeps_every_other_guard() {
   assert_grep 'no recorded pr_head or --expected-head binds the head local CI verified' \
     "$case_dir/stderr" "local-ci-earlier-pr: the earlier PR's head bound the new PR"
   assert_no_grep 'pr merge' "$case_dir/gh.log" "local-ci-earlier-pr: gh pr merge ran"
+  # shellcheck disable=SC2031 # the earlier subshell only sources fm-pr-lib.sh, whose head assignment stays inside it; this test's $head is unchanged
   run_local_ci_merge "$case_dir" --expected-head "$head" \
     || fail "local-ci-earlier-pr: an --expected-head binding should merge: $(cat "$case_dir/stderr")"
   assert_logged_gh_merge "$case_dir" 90 example/repo --squash
 
+  # shellcheck disable=SC2031 # the earlier subshell only sources fm-pr-lib.sh, whose head assignment stays inside it; this test's $head is unchanged
   case_dir=$(make_local_ci_case local-ci-behind "$head")
   jq -c '.mergeStateStatus = "BEHIND"' "$case_dir/github-view.json" > "$case_dir/github-view.tmp"
   mv "$case_dir/github-view.tmp" "$case_dir/github-view.json"
