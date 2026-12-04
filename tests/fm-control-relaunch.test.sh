@@ -2796,7 +2796,9 @@ fi
 case "${1:-} ${2:-}" in
   'pane get')
     if [ "${3:-}" = "$(cat "$D/herdr-pane")" ]; then
-      printf '{"result":{"pane":{"pane_id":"%s","foreground_cwd":"%s"}}}\n' \
+      # The viewport height is what the herdr adapter's composer capture reads
+      # the bottom rows by (bin/backends/herdr.sh fm_backend_herdr_viewport_rows).
+      printf '{"result":{"pane":{"pane_id":"%s","foreground_cwd":"%s","scroll":{"offset_from_bottom":0,"viewport_rows":40}}}}\n' \
         "${3:-}" "$(cat "$D/cwd")"
     else
       # Only the pane this case says survived can be read back. Any other pane
