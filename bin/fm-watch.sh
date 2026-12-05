@@ -1986,6 +1986,9 @@ EOF
   fi
   if [ "$whom" = captain ] && away_record_present; then
     if [ "$kind" = "$WEDGE_BACKLOG_HOLD_DUE_KIND" ]; then
+      if wedge_dead_record "$win" "$since_file" "$label" "$age" "$hash" "$task"; then
+        return 0
+      fi
       clear_write_tracking "$key"
       date +%s > "$since_file"
     fi

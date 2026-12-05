@@ -414,18 +414,22 @@ test_wedge_threshold_rechecks_a_backlog_hold_past_its_date() {
 # reported once, in either posture, and later thresholds on the same dead pane
 # stay silent.
 test_wedge_threshold_reports_a_dead_worker_behind_a_backlog_hold() {
-  local dir state fakebin out capture window key n posture queued
+  local dir state fakebin out capture window key n posture queued until now
   local working='state: working · source: run-step · ci running'
   command -v tasks-axi >/dev/null 2>&1 \
     || { echo "skip: tasks-axi not found (backlog captain hold dead worker)"; return 0; }
   window="test:fm-wedge"; key=$(watch_window_key "$window")
-  for posture in present away; do
-    dir=$(backlog_hold_wedge_fixture "backlog-hold-dead-$posture" 0 2000) \
+  for posture in present away away-past-date; do
+    until=''; now=''
+    if [ "$posture" = away-past-date ]; then
+      until=2026-08-01; now=1785542400
+    fi
+    dir=$(backlog_hold_wedge_fixture "backlog-hold-dead-$posture" 0 2000 '' "$until") \
       || fail "could not build a backlog captain-hold wedge fixture"
     state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
     [ "$posture" = present ] || write_away_record "$state"
     FM_TEST_PANE_COMMAND=bash FM_TEST_TMUX_WINDOWS=fm-wedge \
-      FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
+      FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 FM_WATCH_NOW_EPOCH="$now" \
       wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" exit \
       || fail "a dead worker behind a backlog hold never woke firstmate ($posture): $(cat "$out")"
     grep -F 'agent dead' "$out" >/dev/null \
@@ -439,7 +443,7 @@ test_wedge_threshold_reports_a_dead_worker_behind_a_backlog_hold() {
     n=1
     while [ "$n" -le 2 ]; do
       FM_TEST_PANE_COMMAND=bash FM_TEST_TMUX_WINDOWS=fm-wedge \
-        FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
+        FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 FM_WATCH_NOW_EPOCH="$now" \
         wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" absorb \
         || fail "a dead worker behind a backlog hold was re-reported at threshold $n ($posture): $(cat "$out")"
       n=$((n + 1))
@@ -449,7 +453,7 @@ test_wedge_threshold_reports_a_dead_worker_behind_a_backlog_hold() {
     [ ! -e "$state/.wedge-escalations-$key" ] \
       || fail "a dead worker behind a backlog hold counted a wedge escalation ($posture)"
   done
-  pass "a dead worker behind a backlog captain hold is reported once in either posture, then stays silent"
+  pass "a dead worker behind a backlog captain hold is reported once in either posture, dated past its date or not, then stays silent"
 }
 
 # --- the wedge threshold reads the crew's own parked-gate state --------------
