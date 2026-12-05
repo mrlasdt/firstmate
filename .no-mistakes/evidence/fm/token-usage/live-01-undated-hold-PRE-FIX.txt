@@ -1,0 +1,305 @@
+--- backlog row (tasks-axi show wedge):
+  state: queued
+  held: yes
+  hold_kind: captain
+  hold_until: "-"
+--- fm-captain-hold.sh open wedge --identity --until (exit and output):
+fm-captain-hold.sh - deterministic mechanics for tasks held for the captain.
+
+The semantic policy is owned once by
+.agents/skills/captain-hold-lifecycle/SKILL.md. This script never reads
+report, visual-review, chat, or terminal prose to guess whether the captain
+owes an answer. The invoking agent decides what is genuinely waiting on the
+captain; this script supplies guarded creation, a durable record of what the
+captain actually said, the investigation completion gate, and the one
+keyed-answer intake every channel feeds.
+
+There is no separate decision type. A captain call is an ordinary backlog
+task held for the captain through this script's mandatory `hold` subcommand,
+and its identity is simply the task id. Older installs created derived
+`<origin>-decision-<key>` identities through bin/fm-decision-hold.sh; those
+rows are already plain task ids, so they keep working here unchanged, and
+the legacy inputs noted below resolve them without a migration.
+All backlog reads and mutations address the active home's configured data
+directory the way bin/fm-backlog-transition-lib.sh does, which keeps main-home
+and secondmate-home ownership aligned with the work that discovered the call.
+
+Usage:
+  fm-captain-hold.sh hold <task-id> --reason <reason> \
+    [--title <title>] [--repo <repo>] [--origin <origin-id>] [--until YYYY-MM-DD] \
+    [--brief-file <path>]
+  fm-captain-hold.sh brief <task-id> [--json]
+  fm-captain-hold.sh answer <task-id> --decision-file <path> [--release]
+  fm-captain-hold.sh pr-policy <task-id> <PR-url> <merged|closed|terminal> <close|release>
+  fm-captain-hold.sh settle-pr <task-id> <PR-url>
+  fm-captain-hold.sh answers [<legacy-origin> | --any-origin] --source <provenance>   (keyed answers on stdin)
+  fm-captain-hold.sh reconcile-requests --source-id <source-id> --source <provenance>   (task ids on stdin)
+  fm-captain-hold.sh bind <source-id> [<legacy-origin> | --any-origin]
+  fm-captain-hold.sh unbind <source-id>
+  fm-captain-hold.sh binding <source-id>
+  fm-captain-hold.sh complete <origin-id> (--none | <task-id>...)
+  fm-captain-hold.sh verify <origin-id>
+  fm-captain-hold.sh open <task-id> [--identity] [--distinguish-absent]
+  fm-captain-hold.sh diverged
+  fm-captain-hold.sh reconcile list
+  fm-captain-hold.sh reconcile close <task-id> --evidence-file <path>
+  fm-captain-hold.sh reconcile note <task-id> --note-file <path>
+
+`hold` places an existing task under an active captain hold, or creates the
+task first when no work item exists to hold (--title required to create; the
+optional --origin records provenance in the new task's body and supplies the
+default repo from that origin's metadata). Prefer holding the work item the
+question gates over minting a new row. Creating a missing row uses
+`tasks-axi add --kind captain`: that kind is backlog metadata, and the Beads
+adapter maps it to native issue type `task`. Captain holds have no due
+semantics (`--until` is the optional hold deferral), so the create waives
+Beads `due.required` through `BD_DUE_REQUIRED` rather than inventing a due
+date or registering a `types.custom` captain issue type. The command records
+a UTC `Captain hold set:` timestamp in the task body: repeating an active
+hold preserves the existing timestamp, while re-holding released work starts
+a new lifecycle. A task already closed is refused rather than reopened.
+`--origin` also records the origin on a `Captain hold origin:` body line, which
+`complete` and `verify` check. The reason may hold parentheses and line breaks:
+tasks-axi refuses them, so `hold` escapes them where it writes the reason and
+readers decode them (bin/fm-hold-reason-lib.sh owns the encoding).
+`--until` records the captain's own deferral date through `tasks-axi hold
+--until`, so a "revisit later" answer is stored as a date instead of a live
+card.
+
+`--brief-file` attaches the decision's full write-up (question, why it
+matters, background, each option with its consequence, the recommendation and
+its reason) as a JSON file whose fields bin/fm-decision-brief-lib.sh owns. It
+is validated and stored durably beside the data directory as
+captain-briefs/<task-id>.json once the hold has succeeded (an invalid write-up
+is refused before anything changes, and a failed hold never replaces the
+stored write-up), and holding again with the same file is a no-op while a
+different file replaces the stored write-up. A hold without `--brief-file`
+keeps the write-up of a call that is already open with the same reason, and
+discards the previous call's write-up when it starts a new hold lifecycle or
+re-holds an open call under a changed reason. `brief`
+prints the stored write-up as plain text, or as its normalized JSON with
+`--json`, and exits 1 when the task has none. Every surface that presents the
+call (the bearings board and chat) shows this one record.
+
+`answer` records the captain's exact words and resolves the call in the same
+act. It requires a non-empty captain decision file of at most 8192 bytes.
+With config/hold-answer-words present, it also refuses a file holding only
+an option selection (one letter or digit, bare, in parentheses, or followed
+by `.` or `)`, with any surrounding blanks), because the displayed option
+words must be recorded with it. It writes a resolution block while
+preserving the leading hold-set stamp until the close succeeds (the previous
+body is preserved and archived through tasks-axi --archive-body). It closes
+a question with `tasks-axi done` - or, with `--release`, lifts the hold with
+`tasks-axi unhold` so a captain-gated WORK item resumes without closing - and
+restores resolution-first body ordering. `--release` is attended-only: while
+the away-posture record exists (state/.afk-contract, or the daemon flag
+state/.afk, read as away; a quiet record is a present captain) it is refused
+before anything is written, so an unattended supervisor cannot free held work
+with its own words and then steer it; the captain releases the hold in an
+attended session. A closing answer without `--release` is not gated by
+posture. An exact retry also completes unfinished ordering normalization and
+is idempotent only when its requested close mode matches the newest record;
+a changed decision or a mode mismatch is rejected.
+A re-held task may record a new answer on top. On a task already closed outside this script,
+`answer` records the missing resolution block (the old `repair` path) only
+when the task still carries the captain-hold provenance tasks-axi preserves
+through a close, so an ordinary finished task cannot be dressed up as an
+answered captain call. A hold that expired by date (`--until` in the past) is
+still answerable: the surviving hold annotations, not tasks-axi's live
+`held:` bit, prove the captain owned it.
+
+ONE KEYED-ANSWER INTAKE, FED BY EVERY CHANNEL.
+"A keyed answer resolves its matching captain-held task" is a single
+capability, owned here and nowhere else. `answers` reads
+`<task-id>\t<answer>\t<label>[\t<mode>]` lines on stdin and resolves each named
+task through the very same `answer` path above, so every guard applies
+identically no matter which channel the answer arrived on. The key IS the
+task id - no identity arithmetic. With config/hold-answer-words present, an
+answer that is only an option selection (surrounding blanks ignored) needs
+the label carrying the option words as the captain saw them; a missing or
+blank label reports the row `skipped:` and
+feeds nothing, because missing words are never inferred. With that same flag,
+blank labels are omitted and a non-reconciled resolution record ends with one
+`Selected answer:` line only when it holds a single-line selection: the
+displayed label when present, else the answer, else a decision that is one
+line long. A multi-line decision with no `Answer:` or `Answer as shown to
+the captain:` line has no `Selected answer:` line.
+The optional fourth field selects the close:
+empty or `done` completes the task, `release` lifts the hold so held work
+resumes; anything else is skipped. A `release` line while the away-posture
+record exists is reported as `refused:` under the same attended-only rule as
+`answer --release` and feeds nothing. A key that names no task, a task that is
+not held for the captain, or a task already closed is reported as `skipped:`
+and feeds nothing. A replayed delivery whose answer digest and requested
+close mode both match the newest record is reported `closed:` and is a no-op;
+a mode mismatch is skipped. The command exits nonzero when any key was
+skipped. `--source` is provenance text recorded in the
+durable decision, never a behavior switch: this command has no per-channel
+branch and no knowledge of chat, review decks, or any transport.
+Legacy input: an optional positional origin (or a stored concrete-origin
+binding) makes a key that names no task fall back to the old
+`<origin>-decision-<key>` identity, so an in-flight pre-collapse channel
+keeps closing its rows; `--any-origin` and the stored `(any)` marker mean
+what an absent origin means and are accepted for the same reason.
+
+RECONCILE IS RESERVED AT THIS INTAKE, NOT FILTERED IN A CHANNEL.
+The exact answer value `reconcile` means "go re-check reality", never "the
+captain answered". `answers` matches it before it reads the close mode,
+visibly refuses it, and never passes it to `answer`, so no channel and no
+card-declared mode can turn it into a close, release, or request. A separate
+`reconcile-requests` intake verifies a captured source's binding before it
+records a durable request under `state/reconcile-requests/`.
+
+`reconcile` is the verify-then-decide half. Both outcomes require the pending
+request created by the captain's board selection. `close` is the moot outcome:
+it requires the evidence that made the call moot, writes a `reconciled` resolution record
+under a `Reconciliation evidence:` label so it can never read as the
+captain's words, and closes the task. `note` is the still-active outcome: it
+appends one dated `Captain hold reconciled:` note and leaves the hold in
+place. A normal answer also retires the request because the call is settled.
+`list` is the read-only enumeration.
+docs/captain-hold-lifecycle.md owns the semantics.
+
+A channel's ONLY job is to turn whatever it received into those keyed lines
+and pipe them here. It must never map keys to tasks, build decision records,
+choose a close mode beyond what its card declared, or close anything itself.
+
+`bind`, `unbind`, and `binding` record that a captured-answer SOURCE feeds
+this intake, for any channel whose answers arrive detached from their origin
+(a process-event source id, for example). The binding is a private record
+under `state/decision-bindings/`; a source with no binding feeds nothing, so
+this whole path is opt-in per source and an unbound source behaves as if it
+did not exist. `bind` deliberately does not require the source to exist yet,
+so a channel can be bound BEFORE it is armed. The optional second argument
+exists only for legacy pre-collapse records and callers: a concrete origin is
+stored verbatim and used as the composition fallback above, and
+`--any-origin` stores the same `(any)` marker a plain `bind <source-id>`
+stores. `binding` prints the stored value verbatim and `answers` accepts it,
+so the process-event runner's feed seam is unchanged.
+
+`complete` is the shared investigation and visual-review completion gate.
+It attests, in the origin task's metadata, the reviewed inventory of
+captain-held tasks that carry the origin's unresolved captain calls.
+`--none` is an explicit semantic attestation that the just-reviewed surface
+has no unresolved captain call, and is refused while the origin still has an
+open keyed status decision. With a non-empty inventory, every listed task is
+verified durable (docs/captain-hold-lifecycle.md owns the inventory checks),
+is never the origin itself, and, when `hold --origin` recorded one, was held
+for this origin; a hold with no recorded origin is accepted on durability
+alone and named in the output,
+the inventory is unioned idempotently into the metadata, and every still-open
+keyed status decision is transferred to its durable owner with a
+`captain-held [key=...]` status close naming the inventory. Later review
+passes may add ids. A post-teardown visual review can complete against the
+surviving report and tasks without recreating task state.
+`verify` is read-only and is called by scout teardown, so teardown cannot
+erase a source before this gate has succeeded: every recorded inventory
+entry must still satisfy the same durability and origin checks as `complete`,
+and no keyed status decision may be open.
+`complete` and `verify` also read an entry that markdown Done retention moved
+into the configured Done archive, where it counts only through a recorded
+resolution; no other subcommand reads the archive.
+Metadata compatibility: the attestation keeps the historical
+`decisions_reviewed=1` and `decision_keys=` keys, and an inventory entry that
+names no existing task resolves through the legacy `<origin>-decision-<entry>`
+identity, so pre-collapse metadata written by fm-decision-hold.sh verifies
+unchanged. An entry that exists as a task id is always that task. On the
+Beads backend an attested legacy markdown id that resolves to no task is
+accepted through the migrated row fm-hold-migration produced, found by the
+authoritative evidence first: a row whose notes carry the marker line
+"migrated from data/backlog.md id <legacy id>", alone or followed by
+" on <date>". Only when no row carries that line is the legacy id tried under
+the configured beads prefix, and that name-only guess is accepted solely for
+a single row still held for the captain; two such rows refuse rather than
+attest, and `complete` names each prefix-resolved row beside its attested
+legacy id so the guess stays auditable.
+
+`open` is the read-only predicate a mechanical closer asks before it may
+retire a task's row: is this task still an open captain call? Exit 0 means it
+is (not Done, hold kind captain), 1 means it is not, and 2 means the answer
+could not be established, so a caller that must never close a live call can
+treat "cannot tell" as its own case instead of as a no. With
+`--distinguish-absent`, an absent local task returns 3 instead of 1; a home
+with no backlog file counts as absent, because it records no captain calls.
+It prints nothing on these predicate results and mutates nothing, unless
+`--identity` asks it to print this call's
+LIFECYCLE identity, which it does on an exit 0 only. That identity - the
+hold-set stamp and the count of recorded answers - is what distinguishes two
+successive calls on one task id: re-holding released work starts a new
+lifecycle without necessarily touching the task's status log, so a consumer
+that bounds repeated work per call cannot use the task id alone.
+bin/fm-teardown.sh asks it before its automatic
+backlog close and, on 0, returns the row to Queued with its deliverable
+recorded instead (bin/fm-backlog-transition-lib.sh owns that transition), so
+holding the very work item a question gates is safe; only `answer` with the
+captain's words, evidence-backed `reconcile close`, or the opt-in PR policy
+below settles the call.
+bin/fm-watch.sh asks it when an ordinary
+crew task reaches a due stale alarm - its open backlog hold need not appear in
+the task's last status line - and on a 0 bounds repeated alarms from new pane
+hashes for the decision.
+
+`diverged` is the read-only guard over the seam between the two records of
+one captain call. See "record divergence" beside command_diverged below.
+
+With config/hold-pr-settle present, pr-policy declares which forge events
+answer this particular hold. It adds the structured PR link and atomically
+records data/<task>/hold-pr-policy.json: schema fm-hold-pr.v1, task, url, on,
+action, fingerprint (SHA-256 of the shown reason, title without its structured
+links, hold-set timestamp and resolution count), occurrence.
+`close` asserts the task contains only the decision; `release` preserves
+unfinished work. `terminal` accepts either merge or unmerged closure.
+No policy is inferred from links or prose. Re-holding invalidates the policy,
+and editing the reason or title makes it stale; linking another PR does not.
+A policy that can no longer settle is removed: silently once the task is done
+or no longer a captain hold, and with a non-zero exit naming the cause when
+the question changed or the PR ended in the other terminal state.
+A `release` policy waits while the home is away, like `answer --release`, and
+a later settle-pr applies it. Only github.com PRs supported
+by the contribution observer qualify. settle-pr reads that observer's durable,
+validated terminal evidence, never caller-supplied state or a captain answer.
+It records forge-closed/forge-released reconciliation evidence before changing
+the task, and retries interrupted settlement without duplicating the record.
+Successful settlement removes the policy after parent-channel publication.
+Removing the presence flag disables policy registration and settlement.
+
+Resolution records: the block written into the body names this script, the
+decision digest, and a `Resolution mode:` of answered, released, repaired,
+reconciled, forge-closed, or forge-released.
+Records written by the retired fm-decision-hold.sh (routed,
+declined, answered, repaired) are recognized everywhere a record is read, so
+nothing already closed needs rewriting.
+
+Parent channel: inside a secondmate home a task held for the captain, and its
+answer, are captain-facing facts the moment they are recorded, so `hold`
+publishes `needs-decision [key=captain-hold-<task>-<n>]` and `answer` (and
+`answers`) the matching `resolved` line on the parent channel through
+bin/fm-parent-channel-lib.sh, whether or not the mate model appends anything.
+<n> is the count of resolution records the body already carries plus one, so
+a released and re-held task opens and closes a distinct parent decision with
+no new persisted state, and an exact retry republishes the same line, which
+the channel deduplicates against that key's latest line, so a hold re-dated
+back to an earlier `--until` is still delivered. A `hold --until` adds the
+structured `[until=YYYY-MM-DD]` field to that line, which the parent watcher's
+open-decision reminders read to keep the relayed key quiet until that date
+(bin/fm-watch.sh open_decision_reminder_tick). A main home has no channel and
+publishes nothing.
+The hold or answer is already durable in the backlog, so a channel that
+cannot be written is reported as `actionable:` on stderr rather than undoing
+the record; bin/fm-inactive-reconcile.sh's diagnostics name a broken binding.
+
+Home summary: the fleet pane reads a secondmate's open decisions from its
+published state/home-summary.json, so a successful hold, answer, answers,
+pr-policy, settle-pr, or reconcile close/note republishes this home's summary
+on exit through bin/fm-home-summary-refresh.sh --best-effort, which never
+changes the command's result.
+exit=2
+--- watcher run (undated, up to 25s, FM_STALE_ESCALATE_SECS=3, FM_PAUSE_RESURFACE_SECS=5):
+watcher exited after 13s with a wake (exit=0)
+--- watcher stdout (what firstmate would be woken with):
+stale: lab:fm-wedge (idle 3s - captain hold, awaiting the captain - held in the backlog, rechecked on a long cadence not a wedge; answer the held decision or release the hold)
+--- wake queue rows for the lane:
+1796433142	1	stale	lab:fm-wedge	stale: lab:fm-wedge (idle 3s - captain hold, awaiting the captain - held in the backlog, rechecked on a long cadence not a wedge; answer the held decision or release the hold)
+--- triage log lines for the lane:
+  [2026-12-05T08:12:18+0700] absorbed non-terminal stale (provably working): lab:fm-wedge
+--- watcher stderr:

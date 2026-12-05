@@ -1,0 +1,19 @@
+--- backlog row (tasks-axi show wedge):
+  state: queued
+  held: yes
+  hold_kind: captain
+  hold_until: "-"
+--- fm-captain-hold.sh open wedge --identity --until (exit and output):
+2026-12-05T01:12:25Z#0
+-
+exit=0
+--- watcher run (undated, up to 25s, FM_STALE_ESCALATE_SECS=3, FM_PAUSE_RESURFACE_SECS=5):
+watcher still running after 25s: no wake delivered
+--- watcher stdout (what firstmate would be woken with):
+--- wake queue rows for the lane:
+--- triage log lines for the lane:
+  [2026-12-05T08:12:35+0700] absorbed non-terminal stale (provably working): lab:fm-wedge
+  [2026-12-05T08:12:39+0700] absorbed non-terminal stale (captain hold, a backlog hold is never rechecked before its date): lab:fm-wedge
+  [2026-12-05T08:12:43+0700] absorbed non-terminal stale (captain hold, a backlog hold is never rechecked before its date): lab:fm-wedge
+  [2026-12-05T08:12:48+0700] absorbed non-terminal stale (captain hold, a backlog hold is never rechecked before its date): lab:fm-wedge
+--- watcher stderr:

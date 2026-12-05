@@ -1,0 +1,8 @@
+ok - a backlog captain hold keeps the lane off the wedge ladder and is never rechecked in either posture, and releasing it puts the lane back on the ladder
+test_wedge_threshold_defers_to_a_backlog_captain_hold exit=0
+ok - a dated backlog hold is silent before its date and rechecked on the bounded cadence once it passes
+test_wedge_threshold_rechecks_a_backlog_hold_past_its_date exit=0
+ok - a dead worker behind a backlog captain hold is reported once in either posture, dated past its date or not, then stays silent
+test_wedge_threshold_reports_a_dead_worker_behind_a_backlog_hold exit=0
+ok - a captain-held lane is rechecked as a hold on the captain, never as an external wait, and never at all while the captain is away
+test_wedge_threshold_recheck_names_the_captain_for_a_held_lane exit=0

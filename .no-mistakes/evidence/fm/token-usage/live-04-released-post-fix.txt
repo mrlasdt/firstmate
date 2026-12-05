@@ -1,0 +1,16 @@
+--- backlog row (tasks-axi show wedge):
+  state: queued
+  held: no
+  hold_kind: "-"
+  hold_until: "-"
+--- fm-captain-hold.sh open wedge --identity --until (exit and output):
+exit=1
+--- watcher run (released, up to 25s, FM_STALE_ESCALATE_SECS=3, FM_PAUSE_RESURFACE_SECS=5):
+watcher exited after 11s with a wake (exit=0)
+--- watcher stdout (what firstmate would be woken with):
+stale: lab:fm-wedge (idle 3s, possible wedge, escalation 1)
+--- wake queue rows for the lane:
+1796433243	1	stale	lab:fm-wedge	stale: lab:fm-wedge (idle 3s, possible wedge, escalation 1)
+--- triage log lines for the lane:
+  [2026-12-05T08:13:59+0700] absorbed non-terminal stale (provably working): lab:fm-wedge
+--- watcher stderr:

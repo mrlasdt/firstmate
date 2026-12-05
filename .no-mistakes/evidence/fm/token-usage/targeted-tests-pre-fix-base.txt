@@ -1,0 +1,4 @@
+not ok - a backlog-held lane woke firstmate at threshold 1 with the captain present: stale: test:fm-wedge (idle 2009s - captain hold, awaiting the captain - held in the backlog, rechecked on a long cadence not a wedge; answer the held decision or release the hold)
+test_wedge_threshold_defers_to_a_backlog_captain_hold exit=1
+not ok - a dated backlog hold woke firstmate before its date at threshold 1: stale: test:fm-wedge (idle 2004s - captain hold, awaiting the captain - held in the backlog, rechecked on a long cadence not a wedge; answer the held decision or release the hold)
+test_wedge_threshold_rechecks_a_backlog_hold_past_its_date exit=1

@@ -1,0 +1,18 @@
+--- backlog row (tasks-axi show wedge):
+  state: queued
+  held: yes
+  hold_kind: captain
+  hold_until: 2026-12-10
+--- fm-captain-hold.sh open wedge --identity --until (exit and output):
+2026-12-05T01:14:36Z#0
+2026-12-10
+exit=0
+--- watcher run (dead-past-away, up to 25s, FM_STALE_ESCALATE_SECS=3, FM_PAUSE_RESURFACE_SECS=5):
+watcher exited after 10s with a wake (exit=0)
+--- watcher stdout (what firstmate would be woken with):
+stale: lab:fm-wedge (idle 3s, agent dead - the endpoint is still there with no agent running in it, so this is not a wedge; reported once and not re-escalated while it stays that way - reconcile this record, and check for unlanded work before any cleanup)
+--- wake queue rows for the lane:
+1796433289	1	stale	lab:fm-wedge	stale: lab:fm-wedge (idle 3s, agent dead - the endpoint is still there with no agent running in it, so this is not a wedge; reported once and not re-escalated while it stays that way - reconcile this record, and check for unlanded work before any cleanup)
+--- triage log lines for the lane:
+  [2026-12-05T08:14:45+0700] absorbed non-terminal stale (provably working): lab:fm-wedge
+--- watcher stderr:
