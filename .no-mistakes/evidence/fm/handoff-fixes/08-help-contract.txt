@@ -1,0 +1,13 @@
+161:worker writing a matching resolved line. Before that append, fm-send writes
+162-the full answer once to a durable copy under data/<id>/answers/ (it outlives
+163-the inbox record, which the worker moves and cleanup deletes, and exists on
+164-the remote and typed planes too). For ordinary keys the payload is
+165-"resolved [key=<key>]: msg=<absolute copy path> answered: <excerpt>" before
+166-the emission-time handling owned by bin/fm-classify-lib.sh. The excerpt is
+167-this send's whole text as sent, flattened to one line: fm-send never splits,
+168-parses or interprets the answer, so every key of one send records the same
+169-text. Send one message per decision - the sender, not fm-send, decides which
+170-part of a combined answer belongs to which decision - and use several keys in
+171-one send only for keys that share that one answer. The status-line cap may
+172-still shorten the excerpt, never the pointer. A reserved key
+173-(pending-reply-* today; bin/fm-classify-lib.sh's reserved-key guard) is

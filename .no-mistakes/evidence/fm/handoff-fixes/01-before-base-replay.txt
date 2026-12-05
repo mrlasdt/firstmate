@@ -1,0 +1,20 @@
+### BEFORE (base c5d2fd36): 2 Dec combined answer relayed with three --resolve-key flags
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hbase
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the requested message WILL still be sent.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+fm-send: doorbell not typed because the agent in sess:fm-sandbox-mate has exited; the steer is durably recorded at /private/tmp/fmlab.vcoRTj/hbase/state/sandbox-mate.inbox/001.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+exit=0
+--- status log:
+needs-decision [key=s71-handbook-publish]: S71 publish the handbook main page
+needs-decision [key=s72-apac-jpm]: S72 APAC JPM previous-day files
+needs-decision [key=s73-l-stocks-more]: S73 more l_stocks topics
+resolved [key=s71-handbook-publish] [at=1796440564]: answered: Owner's answers in main chat, 2 Dec: S71 a - publish the handbook main page yourself, then create the 19 report pages under it as drafts only the [truncated]
+resolved [key=s72-apac-jpm] [at=1796440564]: answered: Owner's answers in main chat, 2 Dec: S71 a - publish the handbook main page yourself, then create the 19 report pages under it as drafts only the owner s [truncated]
+resolved [key=s73-l-stocks-more] [at=1796440564]: answered: Owner's answers in main chat, 2 Dec: S71 a - publish the handbook main page yourself, then create the 19 report pages under it as drafts only the ow [truncated]
+--- data/:
+/private/tmp/fmlab.vcoRTj/hbase/data

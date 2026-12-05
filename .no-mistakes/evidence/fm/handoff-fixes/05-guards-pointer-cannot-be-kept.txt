@@ -1,0 +1,26 @@
+### home 172-char path: /private/tmp/fmlab.vcoRTj/deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-x
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-x
+error: --resolve-key 'db-choice': its close record would exceed the 220-character status-line cap before the full msg=/private/tmp/fmlab.vcoRTj/deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-deeply-nested-home-directory-x/data/sandbox-mate/answers/1796440650-66296.msg pointer, so the line could not lead back to the answer. Refusing rather than writing a broken pointer; nothing was sent.
+exit=1
+--- status log:
+needs-decision [key=db-choice]: postgres or sqlite
+--- inbox records: 
+--- answers: 
+### home 32-char path: /private/tmp/fmlab.vcoRTj/hnodir
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hnodir
+error: --resolve-key cannot create the answer copy directory /private/tmp/fmlab.vcoRTj/hnodir/data/sandbox-mate/answers that each close line points at; nothing was sent.
+exit=1
+--- status log:
+needs-decision [key=db-choice]: postgres or sqlite
+--- inbox records: 
+--- answers: /private/tmp/fmlab.vcoRTj/hnodir/data/sandbox-mate 
+### home 29-char path: /private/tmp/fmlab.vcoRTj/hro
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hro
+error: the answer was delivered to sess:fm-sandbox-mate, but its full copy could not be written to /private/tmp/fmlab.vcoRTj/hro/data/sandbox-mate/answers/1796440654-68810.msg, so decision key(s) 'db-choice' were not closed. Close them manually with: printf '%s
+' use\ postgres > /private/tmp/fmlab.vcoRTj/hro/data/sandbox-mate/answers/1796440654-68810.msg && printf '%s
+' resolved\ \[key=db-choice\]:\ msg=/private/tmp/fmlab.vcoRTj/hro/data/sandbox-mate/answers/1796440654-68810.msg\ answered:\ use\ postgres >> /private/tmp/fmlab.vcoRTj/hro/state/sandbox-mate.status - do not resend the answer.
+exit=1
+--- status log:
+needs-decision [key=db-choice]: postgres or sqlite
+--- inbox records: 001.msg handled 
+--- answers: 

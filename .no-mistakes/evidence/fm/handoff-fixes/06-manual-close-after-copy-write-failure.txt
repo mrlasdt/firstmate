@@ -1,0 +1,11 @@
+### Operator pastes the printed manual close command
+printf '%s
+' use\ postgres > /private/tmp/fmlab.vcoRTj/hro/data/sandbox-mate/answers/1796440664-75959.msg && printf '%s
+' resolved\ \[key=db-choice\]:\ msg=/private/tmp/fmlab.vcoRTj/hro/data/sandbox-mate/answers/1796440664-75959.msg\ answered:\ use\ postgres >> /private/tmp/fmlab.vcoRTj/hro/state/sandbox-mate.status
+manual exit=0
+--- status log:
+needs-decision [key=db-choice]: postgres or sqlite
+resolved [key=db-choice]: msg=/private/tmp/fmlab.vcoRTj/hro/data/sandbox-mate/answers/1796440664-75959.msg answered: use postgres
+--- pointer file:
+use postgres
+--- OPEN DECISIONS lines: 0

@@ -1,0 +1,12 @@
+### reserved pending-reply key: drain before
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+mate [key=pending-reply-abcdef0123456789] blocked: pending-reply-missed: task=mate pending-reply-id=abcdef0123456789 request=ship it
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+send exit=0
+### drain after
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+mate resolved [key=pending-reply-abcdef0123456789] [at=1796440727]: pending-reply-resolved: task=mate pending-reply-id=abcdef0123456789 via=operator-resolve-key ack, false escalation
+### status
+blocked [key=pending-reply-abcdef0123456789]: pending-reply-missed: task=mate pending-reply-id=abcdef0123456789 request=ship it
+resolved [key=pending-reply-abcdef0123456789] [at=1796440727]: pending-reply-resolved: task=mate pending-reply-id=abcdef0123456789 via=operator-resolve-key ack, false escalation

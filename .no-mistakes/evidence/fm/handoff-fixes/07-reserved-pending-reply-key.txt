@@ -1,0 +1,24 @@
+### reserved key, home path 29 chars
+--- before: OPEN DECISIONS lines: 1
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hpr
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+fm-send: doorbell not typed because the agent in sess:fm-mate has exited; the steer is durably recorded at /private/tmp/fmlab.vcoRTj/hpr/state/mate.inbox/001.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+exit=0
+blocked [key=pending-reply-abcdef0123456789]: pending-reply-missed: task=mate pending-reply-id=abcdef0123456789 request=ship it
+resolved [key=pending-reply-abcdef0123456789] [at=1796440687]: pending-reply-resolved: task=mate pending-reply-id=abcdef0123456789 via=operator-resolve-key ack, false escalation
+len=127
+len=177
+--- after: lines mentioning key in drain: 1
+--- answer copies: /private/tmp/fmlab.vcoRTj/hpr/data/mate/answers/1796440686-88012.msg
+### reserved key, home path 68 chars
+--- before: OPEN DECISIONS lines: 1
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hpr-with-a-longer-home-directory-name-here
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+fm-send: doorbell not typed because the agent in sess:fm-mate has exited; the steer is durably recorded at /private/tmp/fmlab.vcoRTj/hpr-with-a-longer-home-directory-name-here/state/mate.inbox/001.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+exit=0
+blocked [key=pending-reply-abcdef0123456789]: pending-reply-missed: task=mate pending-reply-id=abcdef0123456789 request=ship it
+resolved [key=pending-reply-abcdef0123456789] [at=1796440700]: pending-reply-resolved: task=mate pending-reply-id=abcdef0123456789 via=operator-resolve-key ack, false escalation
+len=127
+len=177
+--- after: lines mentioning key in drain: 1
+--- answer copies: /private/tmp/fmlab.vcoRTj/hpr-with-a-longer-home-directory-name-here/data/mate/answers/1796440700-1273.msg

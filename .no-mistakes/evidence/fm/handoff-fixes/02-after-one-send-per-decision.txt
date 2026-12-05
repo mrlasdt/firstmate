@@ -1,0 +1,36 @@
+### AFTER (target fb8d92fa): firstmate relays the 2 Dec answer as one send per decision (F183)
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hnew
+fm-send: doorbell not typed because the agent in sess:fm-sandbox-mate has exited; the steer is durably recorded at /private/tmp/fmlab.vcoRTj/hnew/state/sandbox-mate.inbox/001.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+exit=
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hnew
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+fm-send: doorbell not typed because the agent in sess:fm-sandbox-mate has exited; the steer is durably recorded at /private/tmp/fmlab.vcoRTj/hnew/state/sandbox-mate.inbox/002.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+exit=
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hnew
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+fm-send: doorbell not typed because the agent in sess:fm-sandbox-mate has exited; the steer is durably recorded at /private/tmp/fmlab.vcoRTj/hnew/state/sandbox-mate.inbox/003.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+exit=
+--- status log:
+needs-decision [key=s71-handbook-publish]: S71 publish the handbook main page
+needs-decision [key=s72-apac-jpm]: S72 APAC JPM previous-day files
+needs-decision [key=s73-l-stocks-more]: S73 more l_stocks topics
+resolved [key=s71-handbook-publish] [at=1796440582]: msg=/private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440581-11140.msg answered: S71 a - publish the handbook main page yourself, then create th [truncated]
+resolved [key=s72-apac-jpm] [at=1796440590]: msg=/private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440585-16616.msg answered: S72 c - first find out when JPM's previous-day files land, before any c [truncated]
+resolved [key=s73-l-stocks-more] [at=1796440598]: msg=/private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440594-22357.msg answered: S73 - keep the half list as written, add no further l_stocks topic [truncated]
+--- line lengths:
+77
+66
+64
+220
+220
+220
+--- each msg= pointer:
+== /private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440581-11140.msg
+-rw-r--r--  1 hungbui  wheel  268 Dec  5 10:16 /private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440581-11140.msg
+S71 a - publish the handbook main page yourself, then create the 19 report pages under it as drafts only the owner sees; keep the page titles as the report names and do not share any of them until the owner has read the main page and approved the layout in main chat.
+== /private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440585-16616.msg
+-rw-r--r--  1 hungbui  wheel  283 Dec  5 10:16 /private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440585-16616.msg
+S72 c - first find out when JPM's previous-day files land, before any code; your SSH to ny5-dtltrad03 was denied, but this morning's l_stocks write reached that host through aiagent, so try that route first, and ask at the first blocker with options rather than guessing a schedule.
+== /private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440594-22357.msg
+-rw-r--r--  1 hungbui  wheel  146 Dec  5 10:16 /private/tmp/fmlab.vcoRTj/hnew/data/sandbox-mate/answers/1796440594-22357.msg
+S73 - keep the half list as written, add no further l_stocks topics, and report only if a topic in that list turns out to have no data behind it.

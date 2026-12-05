@@ -1,0 +1,11 @@
+### Worker handles the messages (inbox -> handled/), then cleanup removes the inbox
+pending-replies
+sandbox-mate.meta
+sandbox-mate.status
+s71-handbook-publish pointer OK -> S71 a - publish the handbook main page yourself, then create
+s72-apac-jpm pointer OK -> S72 c - first find out when JPM's previous-day files land, b
+s73-l-stocks-more pointer OK -> S73 - keep the half list as written, add no further l_stocks
+--- fm-wake-drain output (captain view):
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+drain exit=0
+--- OPEN DECISIONS present? 0

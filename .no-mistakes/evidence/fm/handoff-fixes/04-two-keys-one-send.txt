@@ -1,0 +1,13 @@
+### One send, two keys sharing one multi-line answer
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/tmp/fmlab.vcoRTj/hshared
+fm-send: doorbell not typed because the agent in sess:fm-sandbox-mate has exited; the steer is durably recorded at /private/tmp/fmlab.vcoRTj/hshared/state/sandbox-mate.inbox/001.msg for recovery (stuck-crewmate-recovery), and the watcher will not re-ring a dead pane
+--- status log:
+needs-decision [key=q1]: which database for the cache?
+needs-decision [key=q2]: which database for the queue?
+resolved [key=q1] [at=1796440638]: msg=/private/tmp/fmlab.vcoRTj/hshared/data/sandbox-mate/answers/1796440637-57478.msg answered: use postgres for both keep sqlite only for local tests
+resolved [key=q2] [at=1796440638]: msg=/private/tmp/fmlab.vcoRTj/hshared/data/sandbox-mate/answers/1796440637-57478.msg answered: use postgres for both keep sqlite only for local tests
+--- status line count:        4
+--- distinct msg= paths:
+/private/tmp/fmlab.vcoRTj/hshared/data/sandbox-mate/answers/1796440637-57478.msg
+use postgres for both
+keep sqlite only for local tests
