@@ -65,10 +65,11 @@
 #                          decision nobody has answered yet - is deferred to
 #                          that same long recheck cadence instead
 #                          (wedge_wait_evidence); a backlog captain hold on its
-#                          task defers it with no recheck at all, because the
-#                          hold's own reminders own it, though a held pane whose
-#                          agent is gone is still reported once
-#                          (wedge_dead_record), and a pane whose own task
+#                          task that is undated or before its `hold --until`
+#                          date defers it with no recheck at all, and one past
+#                          its date takes that long recheck cadence, though a
+#                          pane held with no recheck whose agent is gone is still
+#                          reported once (wedge_dead_record), and a pane whose own task
 #                          worktree was written during the quiet window is
 #                          deferred rather than escalated (wedge_defer_writing),
 #                          because files appearing there are liveness the pane and
@@ -1670,7 +1671,10 @@ wait_record() {  # <kind> <subject> <whom> <action> <age-record>
 # (task_captain_call_open), which a worker's line never shows once firstmate
 # hands the call to the captain; it is read only here, at the threshold. That
 # line predates the hold, so it is no record of when the hold began and the hold
-# publishes no wait age.
+# publishes no wait age. The same read returns the hold's `hold --until` date,
+# judged from 00:00 UTC like open_decision_hold_deferred: an undated hold or one
+# before its date is a plain `captain hold` record, and one on or past its date,
+# or with a malformed date, is a `captain hold past its date` record instead.
 #
 # The generated brief promises that declaring one buys the long recheck cadence
 # instead of a wedge, and the wedge timer is reachable while that declaration
@@ -1747,8 +1751,9 @@ wait_record() {  # <kind> <subject> <whom> <action> <age-record>
 # `needs-decision` at all, and only in the at-threshold branch - at most once per
 # window per STALE_ESCALATE_SECS, never on an ordinary poll.
 WEDGE_BACKLOG_HOLD_KIND='captain hold'
+WEDGE_BACKLOG_HOLD_DUE_KIND='captain hold past its date'
 wedge_wait_evidence() {  # <task> -> one wait_record on stdout
-  local task=$1 last until statusf run verb
+  local task=$1 last until statusf run verb now
   [ -n "$task" ] || return 1
   statusf="$STATE/$task.status"
   last=$(status_declared_wait_line "$statusf")
@@ -1764,8 +1769,14 @@ wedge_wait_evidence() {  # <task> -> one wait_record on stdout
     return 0
   fi
   if task_captain_call_open "$task"; then
-    wait_record "$WEDGE_BACKLOG_HOLD_KIND" 'awaiting the captain - held in the backlog' \
-      captain 'answer the held decision or release the hold' ''
+    watch_now_epoch_to now
+    if open_decision_hold_deferred "$CAPTAIN_CALL_HOLD_UNTIL" "$now"; then
+      wait_record "$WEDGE_BACKLOG_HOLD_KIND" 'awaiting the captain - held in the backlog' \
+        captain 'answer the held decision or release the hold' ''
+    else
+      wait_record "$WEDGE_BACKLOG_HOLD_DUE_KIND" 'awaiting the captain - held in the backlog past its hold date' \
+        captain 'answer the held decision, release the hold or re-date it' ''
+    fi
     return 0
   fi
   if [ -e "$CONFIG/wedge-defer-worker-wait" ] && verb=$(status_worker_wait_verb "$statusf"); then
@@ -1896,15 +1907,19 @@ EOF
 # pass, so a number read from it would never grow and would tell a supervisor
 # that a day-old gate opened four minutes ago. The bounded re-surface still
 # fires, governed by its own throttle instead of by a wait age.
-# A backlog captain hold is the exception: it is never rechecked here, in either
-# posture. Firstmate recorded that hold itself through bin/fm-captain-hold.sh, so
-# a recheck of the quiet lane behind it tells firstmate nothing it does not
-# already hold, and the hold's own reminders own it - a dated hold gets its
-# `captain hold <id> recheck due` check, and an undated one is deliberately left
-# to the captain. Having no written record to age, it used to recheck at the very
-# first threshold and then on the flat cadence; a replay of the week to
-# 4 Dec 2026 found 17 of those wakes and every one ended with no action. The
-# deferral still holds only while the hold does: once it is answered or
+# A backlog captain hold that is undated, or still before its `hold --until`
+# date, is the exception: it is never rechecked here, in either posture.
+# Firstmate recorded that hold itself through bin/fm-captain-hold.sh, so a
+# recheck of the quiet lane behind it tells firstmate nothing it does not already
+# hold: an undated hold is deliberately left to the captain, and a dated one is
+# owed nothing before its date. Having no written record to age, it used to
+# recheck at the very first threshold and then on the flat cadence; a replay of
+# the week to 4 Dec 2026 found 17 of those wakes and every one ended with no
+# action. Once a dated hold's date arrives it is a `captain hold past its date`
+# record, which takes the ordinary bounded recheck below like any other wait,
+# because the opt-in `captain hold <id> recheck due` reminder (config/
+# open-decision-reminders) is the only other thing that would ever surface it.
+# The deferral still holds only while the hold does: once it is answered or
 # released, wedge_wait_evidence stops returning it and the next threshold
 # escalates the lane as usual. Silencing the recheck must not silence a death,
 # though: with no recheck left, nothing else would ever bring firstmate back to a
@@ -1966,10 +1981,14 @@ EOF
     # timer to keep that read at one per STALE_ESCALATE_SECS instead of every poll.
     clear_write_tracking "$key"
     date +%s > "$since_file"
-    triage_log "absorbed $label ($kind, a backlog hold is never rechecked; its own hold reminders own it): $win"
+    triage_log "absorbed $label ($kind, a backlog hold is never rechecked before its date): $win"
     return 0
   fi
   if [ "$whom" = captain ] && away_record_present; then
+    if [ "$kind" = "$WEDGE_BACKLOG_HOLD_DUE_KIND" ]; then
+      clear_write_tracking "$key"
+      date +%s > "$since_file"
+    fi
     triage_log "absorbed $label ($kind, never rechecked while the away-posture record exists): $win"
     return 0
   fi
@@ -3069,14 +3088,28 @@ pause_state_class() {  # <window> <task>
 STALE_WAIT_DECLARATION=
 
 CAPTAIN_CALL_IDENTITY=
+CAPTAIN_CALL_HOLD_UNTIL=
 
 task_captain_call_open() {  # <task>
-  local task=$1
+  local task=$1 out
   CAPTAIN_CALL_IDENTITY=
+  CAPTAIN_CALL_HOLD_UNTIL=
   [ -n "$task" ] || return 1
-  CAPTAIN_CALL_IDENTITY=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-captain-hold.sh" \
-    open "$task" --identity 2>/dev/null) || return 1
+  out=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-captain-hold.sh" \
+    open "$task" --identity --until 2>/dev/null) || return 1
+  CAPTAIN_CALL_IDENTITY=${out%%$'\n'*}
+  case "$out" in *$'\n'*) CAPTAIN_CALL_HOLD_UNTIL=${out##*$'\n'} ;; esac
   return 0
+}
+
+# The clock a backlog hold's `hold --until` date is judged against: the real
+# one, or FM_WATCH_NOW_EPOCH for deterministic tests.
+watch_now_epoch_to() {  # <output-variable>
+  if [ -n "${FM_WATCH_NOW_EPOCH:-}" ]; then
+    printf -v "$1" '%s' "$FM_WATCH_NOW_EPOCH"
+  else
+    fm_epoch_seconds_to "$1"
+  fi
 }
 
 # 0 while a relayed captain hold stays exempt: undated (`-`), or before 00:00

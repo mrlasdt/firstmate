@@ -231,15 +231,16 @@ test_wedge_threshold_recheck_names_the_captain_for_a_held_lane() {
 # its status log that reads as a wait. The open captain call must keep the lane
 # off the wedge ladder exactly as a `captain-held:` line does.
 #
-# Unlike that line, a backlog hold is never rechecked on the flat cadence, in
-# either posture. Firstmate recorded the hold itself, and the hold's own
-# reminders own it (a dated hold's `captain hold <id> recheck due` check; an
-# undated hold is deliberately left alone), so the recheck has nothing new to
-# say. A replay of the week to 4 Dec 2026 found 17 such rechecks, the first at
-# the very first threshold because a backlog hold has no written record to age,
-# and every one ended with no action. The away-posture record keeps
-# silencing it as before.
-backlog_hold_wedge_fixture() {  # <name> <status-age-secs> [<wedge-timer-age-secs>] [<status-log>]
+# Unlike that line, an undated backlog hold, or one before its `hold --until`
+# date, is never rechecked on the flat cadence, in either posture. Firstmate
+# recorded the hold itself, an undated hold is deliberately left to the captain
+# and a dated one is owed nothing before its date, so the recheck has nothing
+# new to say. A replay of the week to 4 Dec 2026 found 17 such rechecks, the
+# first at the very first threshold because a backlog hold has no written record
+# to age, and every one ended with no action. The away-posture record keeps
+# silencing it as before. A dated hold past its date is rechecked again (see
+# test_wedge_threshold_rechecks_a_backlog_hold_past_its_date).
+backlog_hold_wedge_fixture() {  # <name> <status-age-secs> [<wedge-timer-age-secs>] [<status-log>] [<hold-until>]
   local dir
   dir=$(wedge_threshold_fixture "$1" "${4:-working: answering the dialog}" "$2" "${3-}") || return 1
   mkdir -p "$dir/data"
@@ -247,7 +248,11 @@ backlog_hold_wedge_fixture() {  # <name> <status-age-secs> [<wedge-timer-age-sec
   printf '## In flight\n\n## Queued\n\n## Done\n' > "$dir/data/backlog.md"
   (cd "$dir" && tasks-axi add wedge 'stuck at a captain-only dialog' --file data/backlog.md) >/dev/null 2>&1 \
     || return 1
-  run_hold "$dir" hold wedge --reason 'awaiting the captain on the dialog' || return 1
+  if [ -n "${5-}" ]; then
+    run_hold "$dir" hold wedge --reason 'awaiting the captain on the dialog' --until "$5" || return 1
+  else
+    run_hold "$dir" hold wedge --reason 'awaiting the captain on the dialog' || return 1
+  fi
   printf '%s\n' "$dir"
 }
 
@@ -351,6 +356,56 @@ test_wedge_threshold_defers_to_a_backlog_captain_hold() {
   [ "$(cat "$state/.stale-since-$key")" != "$armed_timer" ] \
     || fail "an away-silenced backlog hold left the idle timer expired, so its backlog read repeats on every poll"
   pass "a backlog captain hold keeps the lane off the wedge ladder and is never rechecked in either posture, and releasing it puts the lane back on the ladder"
+}
+
+# A dated hold is silent only until its `hold --until` date. The recheck-due
+# reminder for a dated hold is opt-in (config/open-decision-reminders, absent
+# here), so once the date arrives the lane must take the ordinary bounded
+# recheck again or nothing would ever surface it. The watcher's clock is frozen
+# at either side of 00:00 UTC on the date.
+test_wedge_threshold_rechecks_a_backlog_hold_past_its_date() {
+  local dir state fakebin out capture window key n
+  local working='state: working · source: run-step · ci running'
+  local until=2026-08-01 due=1785542400
+  command -v tasks-axi >/dev/null 2>&1 \
+    || { echo "skip: tasks-axi not found (dated backlog captain hold)"; return 0; }
+  window="test:fm-wedge"; key=$(watch_window_key "$window")
+
+  dir=$(backlog_hold_wedge_fixture backlog-hold-dated-before 0 2000 '' "$until") \
+    || fail "could not build a dated backlog captain-hold wedge fixture"
+  state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
+  n=1
+  while [ "$n" -le 3 ]; do
+    FM_WATCH_NOW_EPOCH=$((due - 1)) FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
+      wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" absorb \
+      || fail "a dated backlog hold woke firstmate before its date at threshold $n: $(cat "$out")"
+    n=$((n + 1))
+  done
+  [ "$(wedge_stale_wakes "$state" "$window")" -eq 0 ] && [ ! -s "$out" ] \
+    || fail "a dated backlog hold was rechecked before its date: $(cat "$out")"
+  grep -F 'backlog hold is never rechecked' "$state/.watch-triage.log" >/dev/null \
+    || fail "a dated backlog hold before its date was not absorbed: $(cat "$state/.watch-triage.log")"
+
+  dir=$(backlog_hold_wedge_fixture backlog-hold-dated-past 0 2000 '' "$until") \
+    || fail "could not build a dated backlog captain-hold wedge fixture"
+  state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
+  FM_WATCH_NOW_EPOCH=$due FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
+    wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" exit \
+    || fail "a dated backlog hold past its date never woke firstmate: $(cat "$out")"
+  grep -F 'held in the backlog past its hold date' "$out" >/dev/null \
+    || fail "the recheck did not say the hold's date has passed: $(cat "$out")"
+  grep -F 'answer the held decision, release the hold or re-date it' "$out" >/dev/null \
+    || fail "the recheck did not name the action that clears a dated hold: $(cat "$out")"
+  grep -F 'possible wedge' "$out" >/dev/null \
+    && fail "a dated backlog hold past its date was reported as a possible wedge: $(cat "$out")"
+  [ "$(wedge_stale_wakes "$state" "$window")" -eq 1 ] \
+    || fail "a dated backlog hold past its date queued no single recheck: $(cat "$state/.wake-queue")"
+  [ -e "$state/.waiting-resurfaced-$key" ] \
+    || fail "the past-date recheck armed no throttle, so it would repeat on every threshold"
+  [ ! -e "$state/.wedge-escalations-$key" ] \
+    || fail "a dated backlog hold past its date counted a wedge escalation"
+  ack_stopped_cycle "$state" || fail "could not acknowledge the past-date recheck"
+  pass "a dated backlog hold is silent before its date and rechecked on the bounded cadence once it passes"
 }
 
 # With no recheck left, the hold must not hide a worker that died behind it: an
@@ -1055,6 +1110,7 @@ fm_test_run \
   test_wedge_threshold_keeps_a_wait_past_a_default_key_answer \
   test_wedge_threshold_recheck_names_the_captain_for_a_held_lane \
   test_wedge_threshold_defers_to_a_backlog_captain_hold \
+  test_wedge_threshold_rechecks_a_backlog_hold_past_its_date \
   test_wedge_threshold_reports_a_dead_worker_behind_a_backlog_hold \
   test_wedge_threshold_defers_to_a_parked_gate_awaiting_a_human \
   test_wedge_threshold_parked_gate_needs_an_unanswered_decision \
