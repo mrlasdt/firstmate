@@ -269,6 +269,10 @@ test_wedge_threshold_defers_to_a_backlog_captain_hold() {
     || fail "could not build a backlog captain-hold wedge fixture"
   state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
   armed_timer=$(cat "$state/.stale-since-$key")
+  # Write- and guard-deferral chains left from before the hold: each absorb
+  # starts a new quiet stretch, so they must not outlive it.
+  printf '%s\n' "$(( $(date +%s) - 9000 ))" > "$state/.writing-since-$key"
+  printf '2\n' > "$state/.guard-deferrals-$key"
   n=1
   while [ "$n" -le 3 ]; do
     FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
@@ -286,6 +290,8 @@ test_wedge_threshold_defers_to_a_backlog_captain_hold() {
     || fail "a backlog-held lane armed a recheck throttle it never needs"
   [ "$(cat "$state/.stale-since-$key")" != "$armed_timer" ] \
     || fail "a silenced backlog hold left the idle timer expired, so its backlog read repeats on every poll"
+  [ ! -e "$state/.writing-since-$key" ] && [ ! -e "$state/.guard-deferrals-$key" ] \
+    || fail "a silenced backlog hold restarted the idle timer but kept the deferral chains of an earlier quiet stretch"
   grep -F 'backlog hold is never rechecked' "$state/.watch-triage.log" >/dev/null \
     || fail "the silenced backlog hold was not recorded in the triage log: $(cat "$state/.watch-triage.log")"
 
@@ -345,6 +351,50 @@ test_wedge_threshold_defers_to_a_backlog_captain_hold() {
   [ "$(cat "$state/.stale-since-$key")" != "$armed_timer" ] \
     || fail "an away-silenced backlog hold left the idle timer expired, so its backlog read repeats on every poll"
   pass "a backlog captain hold keeps the lane off the wedge ladder and is never rechecked in either posture, and releasing it puts the lane back on the ladder"
+}
+
+# With no recheck left, the hold must not hide a worker that died behind it: an
+# agent that exits while its pane keeps the same frame never churns the pane, so
+# the dead-record probe is the only thing that can bring firstmate back. It is
+# reported once, in either posture, and later thresholds on the same dead pane
+# stay silent.
+test_wedge_threshold_reports_a_dead_worker_behind_a_backlog_hold() {
+  local dir state fakebin out capture window key n posture queued
+  local working='state: working · source: run-step · ci running'
+  command -v tasks-axi >/dev/null 2>&1 \
+    || { echo "skip: tasks-axi not found (backlog captain hold dead worker)"; return 0; }
+  window="test:fm-wedge"; key=$(watch_window_key "$window")
+  for posture in present away; do
+    dir=$(backlog_hold_wedge_fixture "backlog-hold-dead-$posture" 0 2000) \
+      || fail "could not build a backlog captain-hold wedge fixture"
+    state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
+    [ "$posture" = present ] || write_away_record "$state"
+    FM_TEST_PANE_COMMAND=bash FM_TEST_TMUX_WINDOWS=fm-wedge \
+      FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
+      wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" exit \
+      || fail "a dead worker behind a backlog hold never woke firstmate ($posture): $(cat "$out")"
+    grep -F 'agent dead' "$out" >/dev/null \
+      || fail "a dead worker behind a backlog hold was not reported as dead ($posture): $(cat "$out")"
+    [ "$(wedge_stale_wakes "$state" "$window")" -eq 1 ] \
+      || fail "a dead worker behind a backlog hold queued no single stale wake ($posture): $(cat "$state/.wake-queue")"
+    ack_stopped_cycle "$state" || fail "could not acknowledge the dead-worker report ($posture)"
+    queued=$(wedge_stale_wakes "$state" "$window")
+
+    : > "$out"
+    n=1
+    while [ "$n" -le 2 ]; do
+      FM_TEST_PANE_COMMAND=bash FM_TEST_TMUX_WINDOWS=fm-wedge \
+        FM_HOME="$dir" FM_DATA_OVERRIDE="$dir/data" FM_TEST_PAUSE_RESURFACE=240 \
+        wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$working" absorb \
+        || fail "a dead worker behind a backlog hold was re-reported at threshold $n ($posture): $(cat "$out")"
+      n=$((n + 1))
+    done
+    [ "$(wedge_stale_wakes "$state" "$window")" -eq "$queued" ] && [ ! -s "$out" ] \
+      || fail "a dead worker behind a backlog hold was reported more than once ($posture): $(cat "$out")"
+    [ ! -e "$state/.wedge-escalations-$key" ] \
+      || fail "a dead worker behind a backlog hold counted a wedge escalation ($posture)"
+  done
+  pass "a dead worker behind a backlog captain hold is reported once in either posture, then stays silent"
 }
 
 # --- the wedge threshold reads the crew's own parked-gate state --------------
@@ -1005,6 +1055,7 @@ fm_test_run \
   test_wedge_threshold_keeps_a_wait_past_a_default_key_answer \
   test_wedge_threshold_recheck_names_the_captain_for_a_held_lane \
   test_wedge_threshold_defers_to_a_backlog_captain_hold \
+  test_wedge_threshold_reports_a_dead_worker_behind_a_backlog_hold \
   test_wedge_threshold_defers_to_a_parked_gate_awaiting_a_human \
   test_wedge_threshold_parked_gate_needs_an_unanswered_decision \
   test_wedge_threshold_parked_gate_is_off_until_armed \

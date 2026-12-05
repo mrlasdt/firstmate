@@ -66,7 +66,9 @@
 #                          that same long recheck cadence instead
 #                          (wedge_wait_evidence); a backlog captain hold on its
 #                          task defers it with no recheck at all, because the
-#                          hold's own reminders own it, and a pane whose own task
+#                          hold's own reminders own it, though a held pane whose
+#                          agent is gone is still reported once
+#                          (wedge_dead_record), and a pane whose own task
 #                          worktree was written during the quiet window is
 #                          deferred rather than escalated (wedge_defer_writing),
 #                          because files appearing there are liveness the pane and
@@ -1904,7 +1906,11 @@ EOF
 # 4 Dec 2026 found 17 of those wakes and every one ended with no action. The
 # deferral still holds only while the hold does: once it is answered or
 # released, wedge_wait_evidence stops returning it and the next threshold
-# escalates the lane as usual.
+# escalates the lane as usual. Silencing the recheck must not silence a death,
+# though: with no recheck left, nothing else would ever bring firstmate back to a
+# held lane whose agent exited behind an unchanged frame, so the dead-record probe
+# runs before the hold is absorbed and reports that death once, paced by the same
+# idle timer the absorb restarts.
 # A CAPTAIN-facing wait is not rechecked at all while the away-posture record
 # exists: the one human who can answer it is away, the return brief already lists
 # it, and every other captain-facing path in this file absorbs it silently for
@@ -1922,8 +1928,8 @@ EOF
 # The escalation counter is left alone, exactly as the write deferral leaves it:
 # this is not an escalation, and a later genuine one must keep the
 # demand-inspection history it had already earned.
-wedge_defer_wait() {  # <window> <since-file> <triage-label> <idle-age> <wait-record>
-  local win=$1 since_file=$2 label=$3 age=$4 record=$5
+wedge_defer_wait() {  # <window> <since-file> <triage-label> <idle-age> <wait-record> <pane-hash> <task>
+  local win=$1 since_file=$2 label=$3 age=$4 record=$5 hash=$6 task=$7
   local kind subject whom action anchor key mtime wage min_age waited us ok
   us=$(printf '\037')
   IFS=$us read -r kind subject whom action anchor <<EOF
@@ -1953,8 +1959,12 @@ EOF
   fi
   key=$(window_key "$win")
   if [ "$kind" = "$WEDGE_BACKLOG_HOLD_KIND" ]; then
+    if wedge_dead_record "$win" "$since_file" "$label" "$age" "$hash" "$task"; then
+      return 0
+    fi
     # The backlog hold alone costs a backlog read to prove, so restart its idle
     # timer to keep that read at one per STALE_ESCALATE_SECS instead of every poll.
+    clear_write_tracking "$key"
     date +%s > "$since_file"
     triage_log "absorbed $label ($kind, a backlog hold is never rechecked; its own hold reminders own it): $win"
     return 0
@@ -2255,6 +2265,8 @@ wedge_write_escalation_count() {  # <window> <window-key> <escalation-file> <sin
 # its worktree, and the dead-record probe runs last of the three, so the two
 # cheaper deferrals keep the panes they already own on their existing bounded
 # cadences and only a pane that would otherwise alarm pays for a backend read.
+# A backlog captain hold is the one wait that pays for it too: it is never
+# rechecked, so wedge_defer_wait probes it before absorbing the lane.
 # Under a fired cap the dead-record probe runs first instead, because the cap
 # silences escalations only and must never silence a death the operator still
 # needs; the caller re-arms the shared timer on its not-dead outcome, so the
@@ -2377,7 +2389,7 @@ wedge_timer_check() {  # <window> <since-file> <triage-label> <escalation-count-
           return 0
         fi
         if evidence=$(wedge_wait_evidence "$task") &&
-           wedge_defer_wait "$win" "$since_file" "$label" "$age" "$evidence"; then
+           wedge_defer_wait "$win" "$since_file" "$label" "$age" "$evidence" "$hash" "$task"; then
           return 0
         fi
         if crew_worktree_written_since "$task" "$STATE" "$since_file"; then
