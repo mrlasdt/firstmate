@@ -486,7 +486,7 @@ fm_pr_metadata_identity_parse() {
           fm_pr_head_valid "$value" || post_pr_invalid=1
         fi
         ;;
-      control_relaunch_tx=*|x_request=*|x_request_ts=*|x_followups=*|x_platform=*|x_reply_max_chars=*|merge_checks_waived=*)
+      control_relaunch_tx=*|claude_session_id=*|x_request=*|x_request_ts=*|x_followups=*|x_platform=*|x_reply_max_chars=*|merge_checks_waived=*)
         # Lifecycle, relay, and merge-record fields may be appended after the PR identity.
         ;;
       *)
