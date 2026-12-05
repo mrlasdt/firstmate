@@ -40,11 +40,17 @@ set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # shellcheck source=/dev/null
 . "$ROOT/bin/fm-marker-lib.sh"
+# shellcheck source=/dev/null
+. "$ROOT/bin/fm-line-cap-lib.sh"
 
 SEND="$ROOT/bin/fm-send.sh"
 DRAIN="$ROOT/bin/fm-wake-drain.sh"
 
-TMP_ROOT=$(fm_test_tmproot fm-send-resolve-key)
+# Every close line carries the absolute msg= path of its answer copy under the
+# home's data/. A real home's path is short (~/firstmate/data), while a macOS
+# TMPDIR can be long enough to leave the capped line no room for the answer, so
+# the fixture homes live under /tmp to keep the line budget realistic.
+TMP_ROOT=$(TMPDIR=/tmp fm_test_tmproot fmrk)
 
 # Stub tmux: logs literal typed text to FM_SEND_LOG and lets the submit path
 # reach a clean "empty" verdict (numeric cursor_y, empty bordered composer).
@@ -139,7 +145,7 @@ test_answer_send_closes_open_decision() {
   grep -qF "go with REST" "$home/state/t1.inbox/001.msg" \
     || fail "the answer text should reach the worker's durable inbox record"
   assert_contains "$(cat "$log")" "Firstmate instruction waiting" "the doorbell should be rung for the answer"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/t1.status" | grep -qF 'resolved [key=api-shape]: answered: go with REST' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/t1.status" | grep -qF 'resolved [key=api-shape]: answered: go with REST' \
     || fail "fm-send did not append the closing resolved line:"$'\n'"$(cat "$home/state/t1.status")"
   # The drain folded the worker's `working:` line but never listed it, so the
   # close must leave the file for the watcher instead of marking it seen.
@@ -175,7 +181,7 @@ test_answer_close_is_self_announced() {
 
   run_send "$fb" "$home" "$log" t9 --resolve-key port-choice "use 9090"; rc=$?
   expect_code 0 "$rc" "the answer send should succeed"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/t9.status" | grep -qF 'resolved [key=port-choice]: answered: use 9090' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/t9.status" | grep -qF 'resolved [key=port-choice]: answered: use 9090' \
     || fail "the closing resolved line is missing"
   FM_STATE_OVERRIDE="$home/state" bash -c '
     . "$1"; fm_wake_signal_seen_current "$2" "$3"
@@ -267,7 +273,7 @@ test_colon_first_key_position_is_answerable() {
 
   run_send "$fb" "$home" "$log" t8 --resolve-key seam-max-bound "cap it at 4"; rc=$?
   expect_code 0 "$rc" "answering a colon-first stated key should succeed, not refuse as unknown"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/t8.status" | grep -qF 'resolved [key=seam-max-bound]: answered: cap it at 4' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/t8.status" | grep -qF 'resolved [key=seam-max-bound]: answered: cap it at 4' \
     || fail "the closing resolved line is missing:"$'\n'"$(cat "$home/state/t8.status")"
 
   out=$(drain_out "$home")
@@ -375,7 +381,7 @@ test_failed_ring_still_closes_at_enqueue() {
   expect_code 0 "$rc" "a failed doorbell must not fail the durably enqueued answer"
   grep -qF 'token is in the vault now' "$home/state/t5.inbox/001.msg" \
     || fail "the answer must be durably recorded despite the failed ring"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/t5.status" | grep -qF 'resolved [key=creds]: answered: token is in the vault now' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/t5.status" | grep -qF 'resolved [key=creds]: answered: token is in the vault now' \
     || fail "the enqueued answer must close the decision at answer time: $(cat "$home/state/t5.status")"
   out=$(drain_out "$home")
   if printf '%s' "$out" | grep -F '[key=creds]' >/dev/null; then
@@ -497,6 +503,103 @@ test_local_secondmate_answer_marked_and_closed() {
   pass "fm-send --resolve-key: a marked local-secondmate answer closes with the plain answer text"
 }
 
+# Replay of the 2 Dec S71/S72/S73 answer relayed to a local secondmate, sent
+# the way the header asks: one message per decision, each with its own key and
+# its own long text. Each close line must point, right after the key, at a full
+# copy of that send's text that still exists after the worker handles the
+# message, and must carry that send's own answer, never another code's.
+test_one_send_per_code_replay_keeps_own_text_and_msg_pointer() {
+  local dir fb log home rc k line path n s71 s72 s73 text
+  local -a keys texts
+  dir="$TMP_ROOT/percode"; mkdir -p "$dir"
+  fb=$(make_stubs "$dir"); log="$dir/send.log"
+  home=$(setup_home percode)
+  fm_write_secondmate_meta "$home/state/sandbox-mate.meta" "$home" "sess:fm-sandbox-mate"
+  {
+    printf 'needs-decision [key=s71-handbook-publish]: S71 publish the handbook main page\n'
+    printf 'needs-decision [key=s72-apac-jpm]: S72 APAC JPM previous-day files\n'
+    printf 'needs-decision [key=s73-l-stocks-more]: S73 more l_stocks topics\n'
+  } > "$home/state/sandbox-mate.status"
+  s71="S71 a - publish the handbook main page yourself, then create the 19 report pages under it as drafts only the owner sees; keep the page titles as the report names and do not share any of them until the owner has read the main page and approved the layout in main chat."
+  s72="S72 c - first find out when JPM's previous-day files land, before any code; your SSH to ny5-dtltrad03 was denied, but this morning's l_stocks write reached that host through aiagent, so try that route first, and ask at the first blocker with options rather than guessing a schedule."
+  s73="S73 - the status line already closes with the owner's topic answer, which you applied; keep the half list as written, add no further l_stocks topics, and report only if a topic in that list turns out to have no data behind it."
+  keys=(s71-handbook-publish s72-apac-jpm s73-l-stocks-more)
+  texts=("$s71" "$s72" "$s73")
+
+  for n in 0 1 2; do
+    run_send "$fb" "$home" "$log" fm-sandbox-mate --resolve-key "${keys[$n]}" "${texts[$n]}"; rc=$?
+    expect_code 0 "$rc" "the answer send for ${keys[$n]} should succeed"
+  done
+
+  for n in 0 1 2; do
+    k=${keys[$n]}; text=${texts[$n]}
+    line=$(grep -F "resolved [key=$k]" "$home/state/sandbox-mate.status" || true)
+    [ -n "$line" ] || fail "key $k was not closed: $(cat "$home/state/sandbox-mate.status")"
+    [ "${#line}" -le "$FM_LINE_CAP_DEFAULT" ] \
+      || fail "the close line for $k exceeds the one-line status cap (${#line}): $line"
+    path=$(printf '%s\n' "$line" | sed -nE 's/^resolved \[key=[^]]*\]( \[at=[0-9]+\])?: msg=([^ ]+) answered: .*/\2/p')
+    [ -n "$path" ] || fail "the close line for $k has no msg= pointer right after the key: $line"
+    case "$path" in
+      /*) : ;;
+      *) fail "the msg= pointer for $k is not absolute: $path" ;;
+    esac
+    [ -f "$path" ] || fail "the msg= pointer for $k names a file that does not exist: $path"
+    grep -qF "$text" "$path" || fail "the msg= file for $k does not hold that send's full text: $(cat "$path")"
+    assert_contains "$line" "answered: ${text:0:40}" "the close line for $k should carry its own send's text"
+  done
+
+  # The worker handling the messages (moving them to handled/) must not break a pointer.
+  mkdir -p "$home/state/sandbox-mate.inbox/handled"
+  mv "$home/state/sandbox-mate.inbox/"*.msg "$home/state/sandbox-mate.inbox/handled/"
+  line=$(grep -F 'resolved [key=s72-apac-jpm]' "$home/state/sandbox-mate.status")
+  path=$(printf '%s\n' "$line" | sed -nE 's/.*: msg=([^ ]+) answered: .*/\1/p')
+  [ -f "$path" ] || fail "the msg= pointer broke once the worker handled the message: $path"
+  text=$(printf '%s\n' "$line" | sed -E 's/.*: msg=[^ ]+ answered: //')
+  case "$text" in
+    *"S71"*|*"handbook"*) fail "S72's close line carries S71's text: $line" ;;
+  esac
+  line=$(grep -F 'resolved [key=s73-l-stocks-more]' "$home/state/sandbox-mate.status")
+  text=$(printf '%s\n' "$line" | sed -E 's/.*: msg=[^ ]+ answered: //')
+  case "$text" in
+    *"S71"*|*"S72"*) fail "S73's close line carries another code's text: $line" ;;
+  esac
+  if drain_out "$home" | grep -F 'OPEN DECISIONS' >/dev/null; then
+    fail "the answered decisions still list as open"
+  fi
+  pass "fm-send --resolve-key: one send per code keeps each code's own text and a lasting msg= pointer"
+}
+
+# One send with two keys records that send's whole text, unsplit, under both
+# keys - even when the text names codes that look like the keys - and both
+# close lines point at the same durable copy.
+test_two_keys_one_send_record_the_same_whole_text() {
+  local dir fb log home rc answer line_x line_y path_x path_y text_x text_y
+  dir="$TMP_ROOT/twokeys"; mkdir -p "$dir"
+  fb=$(make_stubs "$dir"); log="$dir/send.log"
+  home=$(setup_home twokeys)
+  fm_write_secondmate_meta "$home/state/sandbox-mate.meta" "$home" "sess:fm-sandbox-mate"
+  {
+    printf 'needs-decision [key=s71-x]: S71 publish now?\n'
+    printf 'needs-decision [key=s72-y]: S72 wait for files?\n'
+  } > "$home/state/sandbox-mate.status"
+  answer="S71 a - publish, S72 b - wait"
+
+  run_send "$fb" "$home" "$log" fm-sandbox-mate --resolve-key s71-x --resolve-key s72-y "$answer"; rc=$?
+  expect_code 0 "$rc" "a two-key send should succeed"
+  line_x=$(grep -F 'resolved [key=s71-x]' "$home/state/sandbox-mate.status" || true)
+  line_y=$(grep -F 'resolved [key=s72-y]' "$home/state/sandbox-mate.status" || true)
+  [ -n "$line_x" ] && [ -n "$line_y" ] || fail "both keys should close: $(cat "$home/state/sandbox-mate.status")"
+  path_x=$(printf '%s\n' "$line_x" | sed -nE 's/.*: msg=([^ ]+) answered: .*/\1/p')
+  path_y=$(printf '%s\n' "$line_y" | sed -nE 's/.*: msg=([^ ]+) answered: .*/\1/p')
+  [ -n "$path_x" ] && [ -f "$path_x" ] || fail "s71-x has no existing msg= copy: $line_x"
+  [ "$path_x" = "$path_y" ] || fail "both keys of one send should point at the same copy: $path_x vs $path_y"
+  text_x=$(printf '%s\n' "$line_x" | sed -E 's/.*: msg=[^ ]+ answered: //')
+  text_y=$(printf '%s\n' "$line_y" | sed -E 's/.*: msg=[^ ]+ answered: //')
+  [ "$text_x" = "$answer" ] || fail "s71-x should record the whole text unsplit, got: $text_x"
+  [ "$text_y" = "$answer" ] || fail "s72-y should record the whole text unsplit, got: $text_y"
+  pass "fm-send --resolve-key: two keys of one send record the same whole text and copy"
+}
+
 # Remote secondmate: the answer crosses the (stubbed) ssh transport through the
 # real fm-on.sh + registry route, while the close is the SAME local ledger
 # append as every other target kind - the transport is the only difference.
@@ -537,7 +640,7 @@ test_remote_secondmate_answer_closes_locally() {
   expect_code 0 "$rc" "a remote secondmate answer send should succeed"
   assert_grep 'fm-remote-entrypoint.sh' "$ssh_log" \
     "the answer message should cross the remote transport"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/rsm.status" | grep -qF 'resolved [key=upgrade-window]: answered: the weekend, freeze Friday' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/rsm.status" | grep -qF 'resolved [key=upgrade-window]: answered: the weekend, freeze Friday' \
     || fail "the remote answer did not close the local ledger: $(cat "$home/state/rsm.status")"
   out=$(drain_out "$home")
   if printf '%s' "$out" | grep -F 'OPEN DECISIONS' >/dev/null; then
@@ -572,7 +675,7 @@ test_remote_reply_corr_tag_does_not_block_resolve_key() {
     FM_SSH_BIN="$fb/fake-ssh" FM_SSH_LOG="$ssh_log" FM_FAKE_SSH_RC=0 \
     "$SEND" rsm --resolve-key loan-installment-cadence-amount "monthly" >/dev/null 2>&1; rc=$?
   expect_code 0 "$rc" "answering a corr-tagged remote decision should succeed, not refuse as unknown"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/rsm.status" | grep -qF 'resolved [key=loan-installment-cadence-amount]: answered: monthly' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/rsm.status" | grep -qF 'resolved [key=loan-installment-cadence-amount]: answered: monthly' \
     || fail "the closing resolved line is missing:"$'\n'"$(cat "$home/state/rsm.status")"
 
   out=$(drain_out "$home")
@@ -885,7 +988,7 @@ test_decision_answer_partition_relocates_under_the_record() {
   # ordinary lease guard alone.
   FM_SUPERVISION_ACTOR=branch run_send "$fb" "$home" "$log" t1 --resolve-key token "refreshed the token; resume"; rc=$?
   expect_code 0 "$rc" "an attended branch resolving a blocker is ordinary steering"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/t1.status" | grep -qF 'resolved [key=token]: answered: refreshed the token; resume' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/t1.status" | grep -qF 'resolved [key=token]: answered: refreshed the token; resume' \
     || fail "the branch's blocker answer did not close the key:"$'\n'"$(cat "$home/state/t1.status")"
   grep -qF "refreshed the token; resume" "$home/state/t1.inbox/001.msg" \
     || fail "the branch's blocker answer did not reach the worker's inbox"
@@ -896,7 +999,7 @@ test_decision_answer_partition_relocates_under_the_record() {
     FM_SUPERVISION_ACTOR=branch "$SEND" t1 --resolve-key api-shape "go with REST" 2>&1); rc=$?
   expect_code 0 "$rc" "under the away-posture record the branch's decision answer must be sent: $out"
   assert_contains "$out" "main is parked" "the relocation did not announce itself"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/t1.status" | grep -qF 'resolved [key=api-shape]: answered: go with REST' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/t1.status" | grep -qF 'resolved [key=api-shape]: answered: go with REST' \
     || fail "the relocated answer did not close the decision:"$'\n'"$(cat "$home/state/t1.status")"
   grep -qF "go with REST" "$home/state/t1.inbox/002.msg" \
     || fail "the relocated answer did not reach the worker's inbox"
@@ -910,7 +1013,7 @@ test_decision_answer_partition_relocates_under_the_record() {
   printf 'needs-decision [key=db]: postgres or sqlite\n' >> "$home/state/t1.status"
   run_send "$fb" "$home" "$log" t1 --resolve-key db "postgres"; rc=$?
   expect_code 0 "$rc" "main answering a decision attended is unaffected by the partition"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/t1.status" | grep -qF 'resolved [key=db]: answered: postgres' \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/t1.status" | grep -qF 'resolved [key=db]: answered: postgres' \
     || fail "main's attended decision answer did not close the key"
   pass "fm-send --resolve-key: a decision answer refuses the attended branch before sending, a blocked: key stays steering, and the away-posture record relocates the answer"
 }
@@ -946,7 +1049,7 @@ test_listed_key_closes_a_trailing_token_blocker() {
     "the key the listing showed ('$key') must close the entry the listing showed it for"
   grep -qF "restart the run" "$home/state/t10.inbox/001.msg" \
     || fail "the answer never reached the worker's durable inbox record"
-  sed -E 's/ \[at=[0-9]+\]//' "$home/state/t10.status" | grep -F "resolved [key=$key]: answered: restart the run" >/dev/null \
+  sed -E 's/ \[at=[0-9]+\]//; s/: msg=[^ ]+ /: /' "$home/state/t10.status" | grep -F "resolved [key=$key]: answered: restart the run" >/dev/null \
     || fail "the closing resolved line is missing:"$'\n'"$(cat "$home/state/t10.status")"
 
   out=$(drain_out "$home")
@@ -1186,6 +1289,8 @@ test_failed_enqueue_does_not_close
 test_multiple_keys_close_together
 test_multiple_keys_close_after_fold_is_self_announced
 test_local_secondmate_answer_marked_and_closed
+test_one_send_per_code_replay_keeps_own_text_and_msg_pointer
+test_two_keys_one_send_record_the_same_whole_text
 test_remote_secondmate_answer_closes_locally
 test_remote_reply_corr_tag_does_not_block_resolve_key
 test_remote_transport_failure_does_not_close
