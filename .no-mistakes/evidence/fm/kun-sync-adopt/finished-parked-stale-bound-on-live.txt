@@ -1,0 +1,19 @@
+=== config/finished-parked-stale-bound: on  (lab config/: [finished-parked-stale-bound ])
+worker: real tmux window primary:fm-parked, idle (claude-hook settled), status log: failed: cannot reproduce the bug on main
+crew-state verdict (real bin/fm-crew-state.sh): state: failed · source: status-log · cannot reproduce the bug on main
+--- round 1: watcher exited with a wake? yes
+    stdout: signal: <lab>/state/parked.status
+--- round 2: watcher exited with a wake? yes
+    stdout: stale: primary:fm-parked
+--- round 3: watcher exited with a wake? no
+--- round 4: watcher exited with a wake? no
+--- (adversarial) worker appends a NEW status record: failed: second attempt also failed, new evidence attached
+--- round 5: watcher exited with a wake? yes
+    stdout: signal: <lab>/state/parked.status
+--- round 6: watcher exited with a wake? yes
+    stdout: stale: primary:fm-parked
+--- round 7: watcher exited with a wake? no
+--- watch-triage.log lines about the worker:
+[2026-12-06T07:30:43+0700] absorbed stale (finished and parked: crew state failed from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already 
+[2026-12-06T07:31:16+0700] absorbed stale (finished and parked: crew state failed from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already 
+[2026-12-06T07:32:04+0700] absorbed stale (finished and parked: crew state failed from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already 

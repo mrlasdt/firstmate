@@ -1,0 +1,12 @@
+=== config/finished-parked-stale-bound: off  (lab config/: [])
+worker: real tmux window primary:fm-parked, idle (claude-hook settled), status log: failed: cannot reproduce the bug on main
+crew-state verdict (real bin/fm-crew-state.sh): state: failed · source: status-log · cannot reproduce the bug on main
+--- round 1: watcher exited with a wake? yes
+    stdout: signal: <lab>/state/parked.status
+--- round 2: watcher exited with a wake? yes
+    stdout: stale: primary:fm-parked
+--- round 3: watcher exited with a wake? yes
+    stdout: stale: primary:fm-parked
+--- round 4: watcher exited with a wake? yes
+    stdout: stale: primary:fm-parked
+--- watch-triage.log lines about the worker:

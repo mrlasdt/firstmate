@@ -1,0 +1,30 @@
+=== lab home config/: []
+$ fm-procevent-when.sh arm probe --interval 0.2 --stable 1 --condition /usr/bin/true --action /usr/bin/true
+armed: when-probe
+$ fm-procevent.sh start when-probe   (runs the real child until it captures its terminal result)
+retired: when-probe (adapter classified the captured result terminal)
+captured: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.B7scwN/state/procevent-inbox/when-probe.1.result
+$ fm-procevent.sh reconcile  (#1): reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0  -> wake-queue rows: 2
+$ fm-procevent.sh reconcile  (#2): reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0  -> wake-queue rows: 3
+$ fm-procevent.sh reconcile  (#3): reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0  -> wake-queue rows: 4
+$ fm-procevent.sh reconcile  (#4): reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0  -> wake-queue rows: 5
+  final queue:
+    check	procevent:when-probe:1	check: procevent when when-probe 1
+    check	procevent:when-probe:1	check: procevent when when-probe 1
+    check	procevent:when-probe:1	check: procevent when when-probe 1
+    check	procevent:when-probe:1	check: procevent when when-probe 1
+    check	procevent:when-probe:1	check: procevent when when-probe 1
+
+=== lab home config/: [procevent-publish-once ]
+$ fm-procevent-when.sh arm probe --interval 0.2 --stable 1 --condition /usr/bin/true --action /usr/bin/true
+armed: when-probe
+$ fm-procevent.sh start when-probe   (runs the real child until it captures its terminal result)
+retired: when-probe (adapter classified the captured result terminal)
+captured: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.JVkp6J/state/procevent-inbox/when-probe.1.result
+$ fm-procevent.sh reconcile  (#1): reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0  -> wake-queue rows: 1
+$ fm-procevent.sh reconcile  (#2): reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0  -> wake-queue rows: 1
+$ fm-procevent.sh reconcile  (#3): reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0  -> wake-queue rows: 1
+$ fm-procevent.sh reconcile  (#4): reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0  -> wake-queue rows: 1
+  final queue:
+    check	procevent:when-probe:1	check: procevent when when-probe 1
+
