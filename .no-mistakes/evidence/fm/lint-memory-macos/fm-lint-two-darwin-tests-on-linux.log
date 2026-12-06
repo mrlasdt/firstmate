@@ -1,0 +1,8 @@
+Linux
+/usr/bin/time: invalid option -- 'l'
+Try '/usr/bin/time --help' for more information.
+--- GNU time check above
+fatal: not a git repository: (null)
+ok - Darwin defaults FM_LINT_JOBS to 1 while explicit overrides and Linux stay unchanged
+ok - Darwin RSS guard stops the root process group and fails by name with measured size
+exit=0

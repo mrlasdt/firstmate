@@ -1,0 +1,4 @@
+fm-lint.sh: ShellCheck 0.11.0 (pinned 0.11.0)
+fm-lint.sh: full ShellCheck extended analysis enabled
+env -u FM_LINT_JOBS bin/fm-lint.sh --telemetry $E/heavy-launch.tsv   213.17s user 138.81s system 54% cpu 10:50.87 total
+exit=0
