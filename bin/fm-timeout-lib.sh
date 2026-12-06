@@ -44,7 +44,10 @@
 #       caller. The command runs in its own process group; TERM goes to that
 #       group at the bound, and KILL once <grace-seconds> more have passed,
 #       for a command that ignores TERM or is mid-way through work it will not
-#       abandon. A TERM, INT, or HUP delivered to the bounding process is
+#       abandon. If FM_EXEC_TIMED_MAX_RSS_KIB is set to a positive integer,
+#       the perl watchdog also polls the group's resident memory via ps and
+#       starts the same TERM-then-KILL escalation with exit 251 past the
+#       ceiling. A TERM, INT, or HUP delivered to the bounding process is
 #       forwarded to the group and starts the same grace. The perl watchdog
 #       also starts that escalation when its own parent dies before it could
 #       be signalled (an owner torn down by an outer group-kill cannot leave
@@ -334,7 +337,7 @@ fm_timed_out() {  # <status>
 # which keeps the bound off perl's platform-dependent syscall-restart signal
 # semantics and off the drift of counting sleep intervals.
 fm_exec_timed() {  # <seconds> <grace-seconds> <command...>
-  local seconds=${1:-} grace=${2:-} value owner timeout_path
+  local seconds=${1:-} grace=${2:-} value owner max_rss_kib timeout_path
   for value in "$seconds" "$grace"; do
     case "$value" in
       '' | 0* | *[!0-9]*)
@@ -350,14 +353,23 @@ fm_exec_timed() {  # <seconds> <grace-seconds> <command...>
   fi
   owner=${FM_EXEC_TIMED_OWNER_PID:-$$}
   unset FM_EXEC_TIMED_OWNER_PID
+  max_rss_kib=${FM_EXEC_TIMED_MAX_RSS_KIB:-0}
+  unset FM_EXEC_TIMED_MAX_RSS_KIB
+  case "$max_rss_kib" in
+    0) ;;
+    '' | 0* | *[!0-9]*)
+      echo "fm_exec_timed: FM_EXEC_TIMED_MAX_RSS_KIB must be a positive integer, got $max_rss_kib" >&2
+      exit 125
+      ;;
+  esac
   if command -v perl >/dev/null 2>&1; then
     exec perl -MPOSIX=WNOHANG,setpgid -MTime::HiRes=time -e '
-      my ($bound, $grace, $owner, $shell_parent) = (shift, shift, shift, shift);
+      my ($bound, $grace, $owner, $shell_parent, $max_rss_kib) = (shift, shift, shift, shift, shift);
       # exec preserves the shell PID, including in Bash 3.2 subshells where
       # BASHPID is unavailable. Keep the pre-exec parent for startup races.
       $owner = $shell_parent if $owner == $$;
       my $parent = getppid();
-      my ($pid, $pending, $kill_at, $timed_out) = (0, "", 0, 0);
+      my ($pid, $pending, $kill_at, $timed_out, $rss_exceeded) = (0, "", 0, 0, 0);
       for my $sig (qw(TERM INT HUP)) {
         $SIG{$sig} = sub {
           if ($pid) { kill $sig, -$pid } else { $pending = $sig }
@@ -376,9 +388,23 @@ fm_exec_timed() {  # <seconds> <grace-seconds> <command...>
       $pid = $child;
       kill $pending, -$pid if $pending;
       my $deadline = time + $bound;
+      my $next_rss_check = $max_rss_kib ? time + 0.05 : 0;
+      sub group_rss_kib {
+        my ($pgid) = @_;
+        open my $ps, "-|", "ps", "-axo", "pgid=,rss=" or return 0;
+        my $sum = 0;
+        while (<$ps>) {
+          if (/^\s*(\d+)\s+(\d+)\s*$/) {
+            $sum += $2 if $1 == $pgid;
+          }
+        }
+        close $ps;
+        return $sum;
+      }
       sub finish {
         my $status = shift;
         kill "KILL", -$pid if $kill_at;
+        exit 251 if $rss_exceeded;
         exit 124 if $timed_out;
         exit(($status & 127) ? 128 + ($status & 127) : $status >> 8);
       }
@@ -399,10 +425,20 @@ fm_exec_timed() {  # <seconds> <grace-seconds> <command...>
         } elsif (getppid() != $parent || !kill(0, $owner)) {
           $kill_at = time + $grace;
           kill "TERM", -$pid;
+        } elsif ($max_rss_kib && time >= $next_rss_check) {
+          my $rss_kib = group_rss_kib($pid);
+          if ($rss_kib > $max_rss_kib) {
+            $rss_exceeded = 1;
+            $kill_at = time + $grace;
+            print STDERR "fm_exec_timed: resident memory $rss_kib KiB exceeded ceiling $max_rss_kib KiB\n";
+            kill "TERM", -$pid;
+          } else {
+            $next_rss_check = time + 0.25;
+          }
         }
         select undef, undef, undef, 0.05;
       }
-    ' -- "$seconds" "$grace" "$owner" "$PPID" "$@"
+    ' -- "$seconds" "$grace" "$owner" "$PPID" "$max_rss_kib" "$@"
   elif timeout_path=$(fm_external_timeout_path); then
     exec "$timeout_path" -k "$grace" "$seconds" "$@"
   fi

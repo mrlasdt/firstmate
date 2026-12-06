@@ -2005,7 +2005,7 @@ SH
     awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ && $9 == 0 && $10 == "memory-fallback" { found=1 } END { exit !found }' \
       "$tmp/pass.$mode.roots.tsv" || fail "the clean fallback was not recorded distinctly"
     rss_kib=$(awk -F '\t' '$1 == "end" && $3 ~ /teardown\.sh$/ { print $11 }' "$tmp/pass.$mode.roots.tsv")
-    if [ "$mode" -eq 1 ]; then
+    if [ "$mode" -eq 1 ] || [ "$(uname -s)" = Darwin ]; then
       assert_grep $'meta\tbounds_enforced\t1' "$tmp/pass.$mode.roots.tsv" \
         "the bounded fallback did not enforce bounds"
       case "$rss_kib" in ''|*[!0-9]*) fail "the fallback attempts lost per-root RSS reporting: $rss_kib" ;; esac
@@ -2360,14 +2360,25 @@ test_roots_sidecar_records_per_root_lifecycle() {
   [ -f "$roots_log" ] || fail "the run wrote no per-root sidecar beside telemetry"
   grep -q $'^format\tfm-lint-roots-v1$' "$roots_log" \
     || fail "the sidecar is missing its format header"
-  grep -q $'^meta\tbounds_enforced\t0$' "$roots_log" \
-    || fail "the sidecar did not record the unenforced bounds state"
-  grep -q $'^meta\ttiming_mechanism\tnone$' "$roots_log" \
-    || fail "the sidecar did not record the timing mechanism"
-  grep -q $'^meta\troot_deadline_seconds\tunbounded$' "$roots_log" \
-    || fail "the sidecar did not record the unbounded deadline state"
-  grep -q $'^meta\troot_memory_limit_kib\tunbounded$' "$roots_log" \
-    || fail "the sidecar did not record the unbounded memory state"
+  if [ "$(uname -s)" = Darwin ]; then
+    grep -q $'^meta\tbounds_enforced\t1$' "$roots_log" \
+      || fail "the sidecar did not record Darwin RSS bounds enforcement"
+    grep -q $'^meta\ttiming_mechanism\tperl$' "$roots_log" \
+      || fail "the sidecar did not record the perl timing mechanism"
+    grep -q $'^meta\troot_deadline_seconds\t1200$' "$roots_log" \
+      || fail "the sidecar did not record the root deadline"
+    grep -q $'^meta\troot_memory_limit_kib\t8388608$' "$roots_log" \
+      || fail "the sidecar did not record the Darwin RSS memory limit"
+  else
+    grep -q $'^meta\tbounds_enforced\t0$' "$roots_log" \
+      || fail "the sidecar did not record the unenforced bounds state"
+    grep -q $'^meta\ttiming_mechanism\tnone$' "$roots_log" \
+      || fail "the sidecar did not record the timing mechanism"
+    grep -q $'^meta\troot_deadline_seconds\tunbounded$' "$roots_log" \
+      || fail "the sidecar did not record the unbounded deadline state"
+    grep -q $'^meta\troot_memory_limit_kib\tunbounded$' "$roots_log" \
+      || fail "the sidecar did not record the unbounded memory state"
+  fi
   grep -q $'^meta\troots_completed\t3$' "$roots_log" \
     || fail "the sidecar did not count three completed roots"
   [ "$(grep -c '^begin' "$roots_log")" -eq 3 ] \
@@ -2445,6 +2456,142 @@ SH
   pass "seeded dispatcher, adapter, production-owner, and test-local diagnostics preserve parity"
 }
 
+test_macos_defaults_to_single_worker_and_preserves_explicit_jobs() {
+  local tmp fakebin fixture out rc
+  tmp=$(fm_test_tmproot fm-lint-macos-jobs)
+  fakebin=$(fm_fakebin "$tmp")
+  fm_install_stub_uname "$fakebin"
+  fm_lint_stub_shellcheck "$fakebin" "$tmp/stub.log"
+  fixture="$tmp/clean.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+
+  rc=0
+  out=$(env -u FM_LINT_JOBS PATH="$fakebin:$PATH" FM_TEST_UNAME_S=Darwin \
+    "$LINT" --telemetry "$tmp/darwin.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || fail "Darwin default lint failed (rc=$rc)"$'\n'"$out"
+  grep -q $'^jobs\t1$' "$tmp/darwin.tsv" \
+    || fail "Darwin did not default FM_LINT_JOBS to 1"
+  grep -q $'^meta\tjobs\t1$' "$tmp/darwin.roots.tsv" \
+    || fail "Darwin roots sidecar did not record jobs=1"
+
+  rc=0
+  out=$(PATH="$fakebin:$PATH" FM_TEST_UNAME_S=Darwin FM_LINT_JOBS=2 \
+    "$LINT" --telemetry "$tmp/darwin-explicit.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || fail "Darwin explicit FM_LINT_JOBS=2 failed (rc=$rc)"$'\n'"$out"
+  grep -q $'^jobs\t2$' "$tmp/darwin-explicit.tsv" \
+    || fail "explicit FM_LINT_JOBS=2 did not override Darwin default"
+
+  local fixture_b="$tmp/clean-b.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture_b"
+  cat > "$fakebin/shellcheck" <<SH
+#!/usr/bin/env bash
+if [ "\${1:-}" = "--version" ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: %s\n' "$REQUIRED"
+  exit 0
+fi
+target="\${!#}"
+case "\$target" in
+  *clean.sh)
+    : > "$tmp/seen_a"
+    i=0
+    while [ ! -f "$tmp/seen_b" ] && [ "\$i" -lt 30 ]; do
+      sleep 0.1
+      i=\$((i + 1))
+    done
+    [ -f "$tmp/seen_b" ] || exit 1
+    ;;
+  *clean-b.sh)
+    : > "$tmp/seen_b"
+    i=0
+    while [ ! -f "$tmp/seen_a" ] && [ "\$i" -lt 30 ]; do
+      sleep 0.1
+      i=\$((i + 1))
+    done
+    [ -f "$tmp/seen_a" ] || exit 1
+    ;;
+esac
+exit 0
+SH
+  chmod +x "$fakebin/shellcheck"
+  rc=0
+  out=$(env -u FM_LINT_JOBS PATH="$fakebin:$PATH" FM_TEST_UNAME_S=Linux \
+    "$LINT" "$fixture" "$fixture_b" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || fail "Linux default lint did not run two workers concurrently (rc=$rc)"$'\n'"$out"
+
+  pass "Darwin defaults FM_LINT_JOBS to 1 while explicit overrides and Linux stay unchanged"
+}
+
+test_macos_rss_guard_stops_group_and_names_root() {
+  local tmp fakebin real_ps fixture out rc child_pid
+  tmp=$(fm_test_tmproot fm-lint-macos-rss)
+  fakebin=$(fm_fakebin "$tmp")
+  fm_install_stub_uname "$fakebin"
+  real_ps=$(command -v ps)
+  fixture="$tmp/balloon.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture"
+
+  cat > "$fakebin/shellcheck" <<SH
+#!/usr/bin/env bash
+if [ "\${1:-}" = "--version" ]; then
+  printf 'ShellCheck - shell script analysis tool\nversion: %s\n' "$REQUIRED"
+  exit 0
+fi
+if [ "\${FM_TEST_BALLOON_SLEEP:-0}" = "1" ]; then
+  sleep 30 &
+  printf '%s\n' "\$!" > "$tmp/child.pid"
+  wait "\$!"
+fi
+exit 0
+SH
+  chmod +x "$fakebin/shellcheck"
+
+  cat > "$fakebin/ps" <<SH
+#!/usr/bin/env bash
+if [ "\$*" = "-axo pgid=,rss=" ]; then
+  "$real_ps" -axo pgid=,comm= | awk -v rss="\${FM_TEST_INJECTED_RSS_KIB:-1024}" '
+    /sleep|shellcheck/ { print \$1, rss }
+  '
+  exit 0
+fi
+exec "$real_ps" "\$@"
+SH
+  chmod +x "$fakebin/ps"
+
+  rc=0
+  out=$(env -u FM_LINT_REQUIRE_BOUNDS PATH="$fakebin:$PATH" \
+    FM_TEST_UNAME_S=Darwin FM_LINT_ROOT_RSS_KIB=500000 \
+    FM_TEST_INJECTED_RSS_KIB=1024 FM_TEST_BALLOON_SLEEP=0 \
+    "$LINT" --telemetry "$tmp/ok.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || fail "Darwin RSS-bounded clean root failed (rc=$rc)"$'\n'"$out"
+  grep -q $'^meta\tbounds_enforced\t1$' "$tmp/ok.roots.tsv" \
+    || fail "Darwin run did not record enforced bounds"
+  grep -q $'^meta\troot_memory_limit_kib\t500000$' "$tmp/ok.roots.tsv" \
+    || fail "Darwin run did not record FM_LINT_ROOT_RSS_KIB ceiling"
+
+  rc=0
+  out=$(env -u FM_LINT_REQUIRE_BOUNDS PATH="$fakebin:$PATH" \
+    FM_TEST_UNAME_S=Darwin FM_LINT_ROOT_RSS_KIB=500000 \
+    FM_TEST_INJECTED_RSS_KIB=750000 FM_TEST_BALLOON_SLEEP=1 \
+    "$LINT" --telemetry "$tmp/over.tsv" "$fixture" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "Darwin RSS guard did not fail over-ceiling root"$'\n'"$out"
+  assert_contains "$out" "balloon.sh" \
+    "Darwin RSS guard failure did not name the root"
+  assert_contains "$out" "750000 KiB" \
+    "Darwin RSS guard failure did not report the measured resident size"
+  awk -F '\t' '$1 == "end" && $3 ~ /balloon\.sh$/ && $10 == "memory" && $11 == "750000" { found=1 } END { exit !found }' \
+    "$tmp/over.roots.tsv" \
+    || fail "Darwin RSS guard did not record reason=memory and rss_kib=750000"$'\n'"$(cat "$tmp/over.roots.tsv")"
+  if [ -f "$tmp/child.pid" ]; then
+    child_pid=$(cat "$tmp/child.pid")
+    if [ -n "$child_pid" ] && kill -0 "$child_pid" 2>/dev/null; then
+      kill -KILL "$child_pid" 2>/dev/null || true
+      fail "Darwin RSS guard left grandchild pid $child_pid running"
+    fi
+  fi
+
+  pass "Darwin RSS guard stops the root process group and fails by name with measured size"
+}
+
 test_now_ms_accepts_any_decimal_separator
 test_help_reports_the_complete_interface
 test_list_files_reports_the_shell_inventory
@@ -2506,3 +2653,5 @@ test_changed_flag_upgrades_when_a_sourced_helper_is_renamed
 test_changed_flag_upgrades_when_a_lint_definition_is_renamed
 test_empty_changed_partition_is_a_successful_noop
 test_local_exclusion_list_covers_every_no_external_sources_code
+test_macos_defaults_to_single_worker_and_preserves_explicit_jobs
+test_macos_rss_guard_stops_group_and_names_root
