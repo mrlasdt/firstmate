@@ -1189,6 +1189,26 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # the cap. The roots sidecar records each root's peak RSS; roots peaking
 # above about 3 GiB resident are reduction candidates,
 # bin/fm-pending-reply-lib.sh first (its separate dedup fix is PR 5753).
+# Why tests/fm-stat-shadowing.test.sh and
+# tests/fm-launch-prompt-signals-live-e2e.test.sh balloon: both source
+# bin/fm-watch.sh, which fans out across about 32 bin/*lib*.sh files. ShellCheck
+# --external-sources has no parse cache: it re-parses and re-analyzes a sourced
+# file at every `.` site, so cost grows with the number of source paths through
+# that graph, not the number of files (for example bin/fm-pending-reply-lib.sh
+# sources bin/fm-wake-lib.sh from 7 functions, and bin/fm-classify-lib.sh and
+# bin/fm-parent-channel-lib.sh source each other). One library alone is
+# already large: a stub sourcing only bin/fm-wake-lib.sh peaks near 1.4 GB,
+# bin/fm-classify-lib.sh near 1.8 GB, bin/fm-pending-reply-lib.sh near 2.2 GB,
+# and the full bin/fm-watch.sh fan-out multiplies those. The graph already
+# carries deliberate undirected sources that stop re-expansion, so no small
+# structural change cuts it without narrowing source-following, which this
+# script must not do. Measured on a 24 GB Mac with two workers: 600 s wall,
+# worker_rss_sum_kib=8676656. Single worker with the RSS ceiling: 283 s wall,
+# tests/fm-launch-prompt-signals-live-e2e.test.sh peaks 7137360 KiB in 221 s,
+# tests/fm-stat-shadowing.test.sh reaches 8670320 KiB, trips the ceiling, and
+# falls back (memory-fallback) in 62 s. The 8 GiB ceiling is therefore a
+# backstop against swap exhaustion, not a few-GB peak target: one worker
+# bounds the sum, but a single heavy root can still reach 7-8 GiB.
 ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
 # Resident-memory ceiling (8 GiB) for macOS, where ulimit -v is unavailable.
 ROOT_RSS_KIB=${FM_LINT_ROOT_RSS_KIB:-8388608}
