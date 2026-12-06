@@ -39,7 +39,7 @@ fm_install_stub_uname() {
 case "${1:-}" in
   -s) printf '%s\n' "${FM_TEST_UNAME_S:-Linux}" ;;
   -m) printf '%s\n' "${FM_TEST_UNAME_M:-x86_64}" ;;
-  *) printf '%s\n' "${FM_TEST_UNAME_S:-Linux}" ;;
+  *) command -p uname "$@" ;;
 esac
 SH
   chmod +x "$fakebin/uname"
