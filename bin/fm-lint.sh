@@ -51,10 +51,11 @@
 # backlog backend follows the same tasks-axi lifecycle path.
 #
 # Lint defaults to two concurrency-limited workers over two stable logical
-# shards, and each worker runs ONE canonical root per ShellCheck process, so a
-# run holds at most JOBS concurrent ShellCheck processes. Diagnostics replay
-# in stable shard/root order. FM_LINT_JOBS=1 changes concurrency, not diagnostics
-# or exit selection.
+# shards on Linux and one worker on macOS (Darwin) to limit concurrent
+# ShellCheck memory; each worker runs ONE canonical root per ShellCheck process,
+# so a run holds at most JOBS concurrent ShellCheck processes. Diagnostics
+# replay in stable shard/root order. FM_LINT_JOBS overrides the default without
+# changing diagnostics or exit selection.
 # --partition <k>of<n> splits the selected inventory across n CI runners,
 # each with those same concurrency-limited workers. Partitions of the full
 # canonical set are complete, disjoint, and byte-weight balanced; --list-files
@@ -78,9 +79,11 @@
 # actually bound a probe command and that the host accepts the memory limit
 # BEFORE any root starts; when either check fails the run refuses with a
 # named error, so a required-bounds run never lints uncapped. Without
-# FM_LINT_REQUIRE_BOUNDS (a local developer lint, where hosts like macOS
-# cannot apply the address-space limit at all) each root still runs in its
-# own ShellCheck process with identical diagnostics, just unbounded.
+# FM_LINT_REQUIRE_BOUNDS, Linux local developer lint runs each root in its own
+# ShellCheck process unbounded; on macOS (Darwin), where ulimit -v cannot be
+# applied, local runs still enforce a per-root resident-memory ceiling
+# (FM_LINT_ROOT_RSS_KIB, default 8388608 = 8 GiB) by polling the root's process
+# group through bin/fm-timeout-lib.sh and stopping it past the ceiling.
 #
 # If a source-following root exits with a memory failure, it is retried once
 # without --external-sources under the same memory limit and only the time
@@ -181,14 +184,26 @@ fm_lint_signal_name() {  # <signal-number>
 }
 
 # Peak RSS of a finished root process: GNU time writes max_rss_kib=<KiB> while
-# BSD time -l writes "maximum resident set size" in bytes.
-fm_lint_root_rss() {  # <rss-file>
-  local file=$1 kib
+# BSD time -l writes "maximum resident set size" in bytes. When the RSS
+# watchdog kills a root before /usr/bin/time writes its summary, fall back to
+# the measured KiB reported on stderr.
+fm_lint_root_rss() {  # <rss-file> [err-file]
+  local file=$1 err=${2:-} kib
   kib=$(awk '
     /^max_rss_kib=/ { value = substr($0, 13) + 0; found = 1 }
     /maximum resident set size/ { value = int($1 / 1024); found = 1 }
     END { if (found) print value }
   ' "$file" 2>/dev/null)
+  if [ -z "$kib" ] && [ -n "$err" ] && [ -r "$err" ]; then
+    kib=$(awk '
+      /resident memory [0-9]+ KiB exceeded ceiling/ {
+        for (i = 1; i <= NF; i++) {
+          if ($i == "memory" && $(i + 1) ~ /^[0-9]+$/) { value = $(i + 1); found = 1 }
+        }
+      }
+      END { if (found) print value }
+    ' "$err" 2>/dev/null)
+  fi
   printf '%s\n' "${kib:-unavailable}"
 }
 
@@ -265,7 +280,12 @@ fm_lint_exec_root() {  # <path> <stdout-file> <stderr-file> <rss-file> <seconds>
     # check still starts the same terminate-then-kill escalation; the worker
     # names itself as that owner before the launch, so a worker that dies while
     # the watchdog is still starting is detected too.
-    ( FM_EXEC_TIMED_OWNER_PID=$$ exec "${FM_LINT_PERL_BIN:-perl}" -e 'setpgrp(0, 0) or die "setpgrp: $!"; exec @ARGV or die "exec: $!"' \
+    local -a timed_env
+    timed_env=(FM_EXEC_TIMED_OWNER_PID=$$)
+    if [ "${FM_LINT_INTERNAL_MEMORY_MODE:-ulimit}" = rss ] && [ -n "${FM_LINT_INTERNAL_RSS_KIB:-}" ]; then
+      timed_env+=(FM_EXEC_TIMED_MAX_RSS_KIB="$FM_LINT_INTERNAL_RSS_KIB")
+    fi
+    ( exec env "${timed_env[@]}" "${FM_LINT_PERL_BIN:-perl}" -e 'setpgrp(0, 0) or die "setpgrp: $!"; exec @ARGV or die "exec: $!"' \
         "${BASH:-bash}" "$SELF" --internal-timed \
         "$seconds" "$FM_LINT_INTERNAL_GRACE" \
         "${BASH:-bash}" "$SELF" --internal-root "$rss_file" "$FM_LINT_INTERNAL_MEMORY_KIB" \
@@ -322,7 +342,7 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
     && [ "$fallback_secs" -lt 1 ]; then
     printf 'fm-lint: %s hit the memory ceiling with --external-sources (reason=%s rc=%s); no time left in its %ss deadline to retry without it\n' \
       "$path" "$initial_reason" "$initial_rc" "$FM_LINT_INTERNAL_ROOT_SECS" >> "$output_dir/shard.$shard_index.out"
-    rss_kib=$(fm_lint_root_rss "$rss_file")
+    rss_kib=$(fm_lint_root_rss "$rss_file" "$root_err")
     cat "$root_out" "$root_err" >> "$output_dir/shard.$shard_index.out"
   elif [ "$reason" = memory ] \
     && [ "${FM_LINT_INTERNAL_FOLLOW_SOURCES:-1}" -eq 1 ]; then
@@ -337,7 +357,7 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
     invocation_rc=$FM_LINT_LAST_RC
     reason=$(fm_lint_classify_root "$invocation_rc" "$fallback_err")
     rss_kib=$(fm_lint_max_root_rss \
-      "$(fm_lint_root_rss "$rss_file")" "$(fm_lint_root_rss "$fallback_rss")")
+      "$(fm_lint_root_rss "$rss_file" "$root_err")" "$(fm_lint_root_rss "$fallback_rss" "$fallback_err")")
     printf 'fm-lint: %s hit the memory ceiling with --external-sources (reason=%s rc=%s); retried without it' \
       "$path" "$initial_reason" "$initial_rc" >> "$output_dir/shard.$shard_index.out"
     if [ "$reason" = ok ]; then
@@ -351,7 +371,11 @@ fm_lint_run_root() {  # <index> <path> <output-dir> <shard-index>
     fi
     cat "$fallback_out" "$fallback_err" >> "$output_dir/shard.$shard_index.out"
   else
-    rss_kib=$(fm_lint_root_rss "$rss_file")
+    rss_kib=$(fm_lint_root_rss "$rss_file" "$root_err")
+    if [ "$reason" = memory ]; then
+      printf 'fm-lint: %s hit the memory ceiling (reason=%s rc=%s)\n' \
+        "$path" "$reason" "$invocation_rc" >> "$output_dir/shard.$shard_index.out"
+    fi
     cat "$root_out" "$root_err" >> "$output_dir/shard.$shard_index.out"
   fi
   end_ms=$(fm_lint_now_ms)
@@ -443,11 +467,13 @@ if [ "${1:-}" = "--internal-root" ]; then
       exit 2
       ;;
   esac
-  ulimit -v "$internal_memory_kib" 2>/dev/null || {
-    printf 'fm-lint.sh: per-root memory limit %s KiB is not enforceable on this host\n' \
-      "$internal_memory_kib" >&2
-    exit 97
-  }
+  if [ "${FM_LINT_INTERNAL_MEMORY_MODE:-ulimit}" != rss ]; then
+    ulimit -v "$internal_memory_kib" 2>/dev/null || {
+      printf 'fm-lint.sh: per-root memory limit %s KiB is not enforceable on this host\n' \
+        "$internal_memory_kib" >&2
+      exit 97
+    }
+  fi
   if [ -x /usr/bin/time ]; then
     if [ "$(uname)" = Darwin ]; then
       exec /usr/bin/time -l -o "$internal_rss_file" "$@"
@@ -739,7 +765,14 @@ fm_lint_run_backend_purity() {
   }
 }
 
-JOBS=${FM_LINT_JOBS:-2}
+HOST_OS=$(uname -s)
+if [ -n "${FM_LINT_JOBS:-}" ]; then
+  JOBS=$FM_LINT_JOBS
+elif [ "$HOST_OS" = Darwin ]; then
+  JOBS=1
+else
+  JOBS=2
+fi
 TELEMETRY=${FM_LINT_TELEMETRY:-}
 FAST=0
 ANALYSIS_MODE=full
@@ -1137,7 +1170,8 @@ fi
 # watchdog is probed and the host's acceptance of ulimit -v is checked before
 # any root starts; failed checks refuse with a named error. A required-bounds run
 # never lints uncapped. Without it each root still runs alone in its own
-# ShellCheck process, unbounded, for local developer lint.
+# ShellCheck process for local developer lint: unbounded on Linux, and on macOS
+# under the FM_LINT_ROOT_RSS_KIB resident-memory ceiling set below.
 ROOT_SECONDS=${FM_LINT_ROOT_SECONDS:-1200}
 ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # 12 GiB of virtual address space per analysis process. ulimit -v caps
@@ -1148,18 +1182,42 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # tests/fm-pending-reply.test.sh, and
 # tests/fm-launch-prompt-signals-live-e2e.test.sh. CI runs one root per
 # lint job, so worst-case resident demand is ~8 GiB plus runner overhead,
-# inside the 16 GiB runner. Local lint defaults to two workers; two such
-# caps allow ~16 GiB resident plus host overhead, so use FM_LINT_JOBS=1 on
-# smaller local machines. A root that exceeds its cap fails by name.
+# inside the 16 GiB runner. Local lint defaults to two workers on Linux (and
+# one on macOS, where two caps would allow ~16 GiB resident plus host
+# overhead); set FM_LINT_JOBS=1 on smaller Linux machines or FM_LINT_JOBS=2 to
+# override macOS. A root that exceeds its cap fails by name.
 # Never disable, narrow, or redirect source-following to fit a root under
 # the cap. The roots sidecar records each root's peak RSS; roots peaking
 # above about 3 GiB resident are reduction candidates,
 # bin/fm-pending-reply-lib.sh first (its separate dedup fix is PR 5753).
+# Why tests/fm-stat-shadowing.test.sh and
+# tests/fm-launch-prompt-signals-live-e2e.test.sh balloon: both source
+# bin/fm-watch.sh, which fans out across about 32 bin/*lib*.sh files. ShellCheck
+# --external-sources has no parse cache: it re-parses and re-analyzes a sourced
+# file at every `.` site, so cost grows with the number of source paths through
+# that graph, not the number of files (for example bin/fm-pending-reply-lib.sh
+# sources bin/fm-wake-lib.sh from 7 functions, and bin/fm-classify-lib.sh and
+# bin/fm-parent-channel-lib.sh source each other). One library alone is
+# already large: a stub sourcing only bin/fm-wake-lib.sh peaks near 1.4 GB,
+# bin/fm-classify-lib.sh near 1.8 GB, bin/fm-pending-reply-lib.sh near 2.2 GB,
+# and the full bin/fm-watch.sh fan-out multiplies those. The graph already
+# carries deliberate undirected sources that stop re-expansion, so no small
+# structural change cuts it without narrowing source-following, which this
+# script must not do. Measured on a 24 GB Mac with two workers: 600 s wall,
+# worker_rss_sum_kib=8676656. Single worker with the RSS ceiling: 283 s wall,
+# tests/fm-launch-prompt-signals-live-e2e.test.sh peaks 7137360 KiB in 221 s,
+# tests/fm-stat-shadowing.test.sh reaches 8670320 KiB, trips the ceiling, and
+# falls back (memory-fallback) in 62 s. The 8 GiB ceiling is therefore a
+# backstop against swap exhaustion, not a few-GB peak target: one worker
+# bounds the sum, but a single heavy root can still reach 7-8 GiB.
 ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
+# Resident-memory ceiling (8 GiB) for macOS, where ulimit -v is unavailable.
+ROOT_RSS_KIB=${FM_LINT_ROOT_RSS_KIB:-8388608}
 for bound_pair in \
   "FM_LINT_ROOT_SECONDS=$ROOT_SECONDS" \
   "FM_LINT_ROOT_GRACE=$ROOT_GRACE" \
-  "FM_LINT_ROOT_MEMORY_KIB=$ROOT_MEMORY_KIB"; do
+  "FM_LINT_ROOT_MEMORY_KIB=$ROOT_MEMORY_KIB" \
+  "FM_LINT_ROOT_RSS_KIB=$ROOT_RSS_KIB"; do
   case "${bound_pair#*=}" in
     ''|0*|*[!0-9]*)
       printf 'fm-lint.sh: %s must be a positive integer, got %s.\n' \
@@ -1170,11 +1228,13 @@ for bound_pair in \
 done
 
 BOUND_MECH=none
+MEMORY_MODE=none
 if [ "$ROOT_COUNT" -gt 0 ] && [ "${FM_LINT_REQUIRE_BOUNDS:-0}" = 1 ]; then
   bounds_problems=()
   if declare -F fm_exec_timed >/dev/null 2>&1; then
     # perl is mandatory above, so fm_exec_timed always takes its perl watchdog.
     BOUND_MECH=perl
+    MEMORY_MODE='ulimit'
   else
     bounds_problems+=('bin/fm-timeout-lib.sh is missing beside fm-lint.sh, so no watchdog is available')
   fi
@@ -1206,6 +1266,9 @@ if [ "$ROOT_COUNT" -gt 0 ] && [ "${FM_LINT_REQUIRE_BOUNDS:-0}" = 1 ]; then
     printf 'fm-lint.sh: refusing to lint uncapped under FM_LINT_REQUIRE_BOUNDS=1.\n' >&2
     exit 2
   fi
+elif [ "$ROOT_COUNT" -gt 0 ] && [ "$HOST_OS" = Darwin ] && declare -F fm_exec_timed >/dev/null 2>&1; then
+  BOUND_MECH=perl
+  MEMORY_MODE=rss
 fi
 
 PROGRESS=0
@@ -1255,7 +1318,11 @@ if [ "$BOUND_MECH" != none ]; then
   bounds_applied=1
   root_deadline_meta=$ROOT_SECONDS
   root_grace_meta=$ROOT_GRACE
-  root_memory_meta=$ROOT_MEMORY_KIB
+  if [ "$MEMORY_MODE" = rss ]; then
+    root_memory_meta=$ROOT_RSS_KIB
+  else
+    root_memory_meta=$ROOT_MEMORY_KIB
+  fi
 else
   bounds_applied=0
   root_deadline_meta=unbounded
@@ -1385,7 +1452,9 @@ fm_lint_run_worker() {  # <worker-index>
     FM_LINT_INTERNAL_FOLLOW_SOURCES="$FOLLOW_SOURCES"
     FM_LINT_INTERNAL_EXCLUDE="$EXCLUDE_CODES"
     FM_LINT_INTERNAL_BOUNDED="$BOUND_MECH"
+    FM_LINT_INTERNAL_MEMORY_MODE="$MEMORY_MODE"
     FM_LINT_INTERNAL_MEMORY_KIB="$ROOT_MEMORY_KIB"
+    FM_LINT_INTERNAL_RSS_KIB="$ROOT_RSS_KIB"
     FM_LINT_INTERNAL_ROOT_SECS="$ROOT_SECONDS"
     FM_LINT_INTERNAL_GRACE="$ROOT_GRACE"
     FM_LINT_INTERNAL_ROOTS_LOG="$ROOTS_LOG"
