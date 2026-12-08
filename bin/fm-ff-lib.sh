@@ -406,8 +406,10 @@ ff_target() {
     return 0
   fi
 
-  local default base cur instr local_rev base_rev before after out
-  default=$(default_branch "$dir") || {
+  local default base cur instr local_rev base_rev before after out import_branch
+  default=$(default_branch "$dir" || {
+    [ "$base_mode" != origin ] && [ -n "$FF_IMPORT_FROM" ] && default_branch "$FF_IMPORT_FROM"
+  }) || {
     echo "$label: skipped: cannot determine default branch"
     return 0
   }
@@ -427,7 +429,11 @@ ff_target() {
     base="$base_mode"
     if [ -n "$FF_IMPORT_FROM" ] \
       && ! git -C "$dir" rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
-      git -C "$dir" fetch --quiet --no-tags -- "$FF_IMPORT_FROM" "$base" >/dev/null 2>&1 || true
+      git -C "$dir" fetch --quiet --no-tags -- "$FF_IMPORT_FROM" "$base" >/dev/null 2>&1 || {
+        if import_branch=$(default_branch "$FF_IMPORT_FROM" 2>/dev/null); then
+          git -C "$dir" fetch --quiet --no-tags -- "$FF_IMPORT_FROM" "refs/heads/$import_branch" >/dev/null 2>&1 || true
+        fi
+      }
     fi
   fi
 

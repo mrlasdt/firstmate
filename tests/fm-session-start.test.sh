@@ -2845,6 +2845,159 @@ EOF
   pass "--reemit re-verifies lock ownership and keeps repair ownership with whoever holds it"
 }
 
+# Reproduces the 4-8 Dec 2026 secondmate stall and silent failure:
+#   - prep-like: standalone clone behind primary's main
+#   - monbot-like & sandbox-like: linked worktrees detached at a pre-squash
+#     merge commit whose files were touched again on main (clean, diverged)
+#   - broken data/bin/fleet-bearings.sh calling a missing target script
+# Verifies end-to-end that session start converges prep-like to main, reports
+# monbot-like, sandbox-like, and broken data/bin/fleet-bearings.sh on every
+# session start (normal, --reemit, and read-only), and does not false-alarm on
+# valid data/bin scripts or converged mates.
+test_session_start_reproduces_mate_stall_and_reports_g3_every_time() {
+  local rec root home fakebin w c1 d1 c2 out reemit readonly_out holder_pid
+  rec=$(new_world g3-mate-stall)
+  IFS='|' read -r root home fakebin <<EOF
+$rec
+EOF
+  make_fake_toolchain "$fakebin"
+  make_fake_ps_claude "$fakebin"
+  printf '%s\n' manual > "$home/config/backlog-backend"
+  cat > "$fakebin/tmux" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  list-windows*)
+    sed -n 's/^window=[^:]*://p' "${FM_HOME:?}"/state/*.meta 2>/dev/null || true
+    exit 0
+    ;;
+  *display-message*'#{pane_current_command}'*) printf '%s\n' claude; exit 0 ;;
+  *display-message*'#{pane_id}'*) printf '%s\n' '%1'; exit 0 ;;
+  *display-message*'#{cursor_y}'*) printf '%s\n' 0; exit 0 ;;
+  *capture-pane*) printf '❯\n'; exit 0 ;;
+esac
+exit 0
+SH
+  chmod +x "$fakebin/tmux"
+
+  w="$TMP_ROOT/g3-mate-stall"
+  printf 'projects/\nstate/\ndata/\nconfig/\n.no-mistakes/\n.fm-secondmate-home\n' > "$root/.gitignore"
+  printf 'v1\n' > "$root/AGENTS.md"
+  mkdir -p "$root/bin"
+  printf '#!/bin/sh\nexit 0\n' > "$root/bin/ok.sh"
+  chmod +x "$root/bin/ok.sh"
+  git -C "$root" add -A
+  git -C "$root" commit -qm base
+  c1=$(git -C "$root" rev-parse HEAD)
+
+  # Standalone clone behind main (prep-mate shape).
+  git clone -q "$root" "$w/prep-like"
+  printf 'prep-like\n' > "$w/prep-like/.fm-secondmate-home"
+  mkdir -p "$w/prep-like/data" "$w/prep-like/state" "$w/prep-like/config" "$w/prep-like/projects"
+
+  # Upstream-like branch + pre-squash merge commit d1 (9936e1b4 shape).
+  git -C "$root" checkout -q -b upstream-prep "$c1"
+  printf 'upstream\n' > "$root/UPSTREAM.md"
+  git -C "$root" add UPSTREAM.md
+  git -C "$root" commit -qm upstream-tip
+  git -C "$root" checkout -q -b pre-squash "$c1"
+  printf 'v1-merged\n' > "$root/AGENTS.md"
+  git -C "$root" merge -q --no-ff --no-commit upstream-prep >/dev/null 2>&1 || true
+  git -C "$root" add -A
+  git -C "$root" commit -qm "pre-squash merge"
+  d1=$(git -C "$root" rev-parse HEAD)
+  git -C "$root" checkout -q main
+  git -C "$root" worktree add -q --detach "$w/monbot-like" "$d1"
+  git -C "$root" worktree add -q --detach "$w/sandbox-like" "$d1"
+  printf 'monbot-like\n' > "$w/monbot-like/.fm-secondmate-home"
+  printf 'sandbox-like\n' > "$w/sandbox-like/.fm-secondmate-home"
+  mkdir -p "$w/monbot-like/data" "$w/monbot-like/state" "$w/monbot-like/config" "$w/monbot-like/projects"
+  mkdir -p "$w/sandbox-like/data" "$w/sandbox-like/state" "$w/sandbox-like/config" "$w/sandbox-like/projects"
+
+  # Main squash-merges PR and lands a subsequent commit touching AGENTS.md.
+  git -C "$root" merge -q --squash pre-squash >/dev/null 2>&1 || true
+  git -C "$root" commit -qm "squash PR"
+  printf 'v2\n' > "$root/AGENTS.md"
+  git -C "$root" add AGENTS.md
+  git -C "$root" commit -qm "post-squash PR"
+  c2=$(git -C "$root" rev-parse HEAD)
+
+  # Register all three mates + write live metas.
+  {
+    printf -- '- prep-like - prep (home: %s/prep-like; scope: prep; projects: p; added 2026-11-22)\n' "$w"
+    printf -- '- monbot-like - monbot (home: %s/monbot-like; scope: monbot; projects: m; added 2026-10-29)\n' "$w"
+    printf -- '- sandbox-like - sandbox (home: %s/sandbox-like; scope: sandbox; projects: s; added 2026-11-18)\n' "$w"
+  } > "$home/data/secondmates.md"
+  fm_write_secondmate_meta "$home/state/prep-like.meta" "$w/prep-like" "firstmate:fm-prep-like" codex
+  fm_write_secondmate_meta "$home/state/monbot-like.meta" "$w/monbot-like" "firstmate:fm-monbot-like" codex
+  fm_write_secondmate_meta "$home/state/sandbox-like.meta" "$w/sandbox-like" "firstmate:fm-sandbox-like" codex
+
+  # Broken wrapper + valid wrapper in data/bin/.
+  mkdir -p "$home/data/bin"
+  cat > "$home/data/bin/fleet-bearings.sh" <<SH
+#!/bin/sh
+FM_HOME=$home exec $root/projects/agentic-setup/scripts/fleet-bearings.sh "\$@"
+SH
+  cat > "$home/data/bin/ok.sh" <<SH
+#!/bin/sh
+FM_HOME=$home exec $root/bin/ok.sh "\$@"
+SH
+  chmod +x "$home/data/bin/fleet-bearings.sh" "$home/data/bin/ok.sh"
+
+  out=$(FM_SEND_SETTLE=0 FM_FAKE_HARNESS_PID=$$ run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
+  wait_for_network_stage "$home" "$root" \
+    || fail "deferred network stage did not finish"
+
+  [ "$(git -C "$w/prep-like" rev-parse HEAD)" = "$c2" ] \
+    || fail "standalone clone prep-like did not converge to primary HEAD $c2 (at $(git -C "$w/prep-like" rev-parse HEAD))"
+  [ "$(git -C "$w/monbot-like" rev-parse HEAD)" = "$d1" ] \
+    || fail "diverged monbot-like moved unexpectedly"
+  [ "$(git -C "$w/sandbox-like" rev-parse HEAD)" = "$d1" ] \
+    || fail "diverged sandbox-like moved unexpectedly"
+  assert_contains "$out" "SECONDMATE_STALE: secondmate monbot-like" \
+    "session start did not name diverged monbot-like"
+  assert_contains "$out" "SECONDMATE_STALE: secondmate sandbox-like" \
+    "session start did not name diverged sandbox-like"
+  assert_contains "$out" "DATA_BIN: $home/data/bin/fleet-bearings.sh" \
+    "session start did not name broken data/bin wrapper"
+  assert_not_contains "$out" "DATA_BIN: $home/data/bin/ok.sh" \
+    "session start false-alarmed on valid data/bin wrapper"
+
+  # Context re-emit must STILL report the diverged mates and broken wrapper
+  # even though --reemit overwrites the network probe status, and must NOT
+  # report prep-like now that it converged.
+  reemit=$(FM_HOME="$home" FM_ROOT_OVERRIDE="$root" FM_FAKE_HARNESS_PID=$$ PATH="$fakebin:$BASE_PATH" \
+    env -u CLAUDECODE -u PI_CODING_AGENT -u FM_PI_HARNESS -u GROK_AGENT \
+    "$SESSION_START" --reemit)
+  assert_contains "$reemit" "SECONDMATE_STALE: secondmate monbot-like" \
+    "--reemit dropped stale mate monbot-like"
+  assert_contains "$reemit" "SECONDMATE_STALE: secondmate sandbox-like" \
+    "--reemit dropped stale mate sandbox-like"
+  assert_not_contains "$reemit" "SECONDMATE_STALE: secondmate prep-like" \
+    "--reemit reported already-converged prep-like as stale"
+  assert_contains "$reemit" "DATA_BIN: $home/data/bin/fleet-bearings.sh" \
+    "--reemit dropped broken data/bin wrapper"
+  assert_not_contains "$reemit" "DATA_BIN: $home/data/bin/ok.sh" \
+    "--reemit false-alarmed on valid data/bin wrapper"
+
+  # Read-only session (lock held elsewhere) must STILL report G3 without running
+  # the mutating secondmate sweep.
+  sleep 300 &
+  holder_pid=$!
+  printf '%s\n' "$holder_pid" > "$home/state/.lock"
+  readonly_out=$(run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
+  kill "$holder_pid" 2>/dev/null || true
+  wait "$holder_pid" 2>/dev/null || true
+  assert_not_contains "$readonly_out" "SECONDMATE_SYNC" "read-only session ran mutating sync"
+  assert_contains "$readonly_out" "SECONDMATE_STALE: secondmate monbot-like" \
+    "read-only session dropped stale mate monbot-like"
+  assert_contains "$readonly_out" "SECONDMATE_STALE: secondmate sandbox-like" \
+    "read-only session dropped stale mate sandbox-like"
+  assert_contains "$readonly_out" "DATA_BIN: $home/data/bin/fleet-bearings.sh" \
+    "read-only session dropped broken data/bin wrapper"
+
+  pass "session start converges standalone clone mates and reports stale mates and broken data/bin wrappers every time"
+}
+
 # --- fleet-state digest: no in-flight tasks ----------------------------------
 
 test_fleet_digest_empty_fleet() {
@@ -3309,5 +3462,6 @@ test_read_only_pi_compact_refreshes_against_its_own_session_identity
 test_codex_unreachable_reset_sources_do_not_claim_instruction_refresh
 test_agents_baseline_requires_sha256_and_successful_completion
 test_reemit_keeps_repair_ownership_with_the_lock_holder
+test_session_start_reproduces_mate_stall_and_reports_g3_every_time
 
 echo "# fm-session-start.test.sh: all assertions passed"

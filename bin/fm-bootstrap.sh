@@ -20,6 +20,8 @@
 #                 (only with config/record-hygiene present),
 #                 "BACKLOG_RECONCILE: code-root <file> is not this home's <file>; ...",
 #                 "TANGLE: <remediation>",
+#                 "SECONDMATE_STALE: secondmate <id> (<home>): <reason>",
+#                 "DATA_BIN: <path>: <broken symlink|target script missing (<target>)|missing interpreter (<interp>)>",
 #                 "SECONDMATE_SYNC: secondmate <id>: skipped: <reason>",
 #                 "NUDGE_SECONDMATES: secondmate <id>: send failed: <reason>",
 #                 "BOOTSTRAP_INFO: nudged fm-<id> with '<message>'",
@@ -529,10 +531,27 @@ secondmate_sync() {
     done
   }
 
-  local tmp line
+  local tmp line reg_line FF_IMPORT_FROM
+  FF_IMPORT_FROM="$FM_ROOT"
   secondmate_retry_pending_nudges
   tmp=$(mktemp "${TMPDIR:-/tmp}/fm-secondmate-sync.XXXXXX" 2>/dev/null) || return 0
-  sweep_live_secondmate_metas "$STATE" "$primary_head" yes "$DATA/secondmates.md" >"$tmp"
+  {
+    sweep_live_secondmate_metas "$STATE" "$primary_head" yes "$DATA/secondmates.md"
+    if [ -f "$DATA/secondmates.md" ] && [ ! -L "$DATA/secondmates.md" ]; then
+      while IFS= read -r reg_line || [ -n "$reg_line" ]; do
+        case "$reg_line" in
+          "- "*) ;;
+          *) continue ;;
+        esac
+        if ! secondmate_registry_parse_line "$reg_line"; then
+          echo "secondmate registry: skipped: malformed entry: $reg_line"
+          continue
+        fi
+        [ "$SECONDMATE_REGISTRY_REMOTE" -eq 0 ] || continue
+        process_secondmate "$SECONDMATE_REGISTRY_ID" "$SECONDMATE_REGISTRY_HOME" "" "$primary_head" yes
+      done < "$DATA/secondmates.md"
+    fi
+  } >"$tmp"
   while IFS= read -r line; do
     case "$line" in
       secondmate\ *': skipped:'*) echo "SECONDMATE_SYNC: $line" ;;
@@ -1703,6 +1722,185 @@ detect_local_config() {
   fi
   detect_code_root_backlog_fork
   detect_home_summary_publication
+  detect_secondmate_checkout_parity
+  detect_data_bin_wrappers
+}
+
+# G3 checkout-parity guard: report any registered local mate home whose HEAD is
+# not at the primary's default-branch commit (and any durable divergence marker)
+# so stale/diverged checkouts surface synchronously on every session start.
+detect_secondmate_checkout_parity() {
+  local primary_head fm_root_real checked_ids=" " line id home_real mate_head
+  local primary_short mate_short cur def reconcile_marker target_commit marker_id
+  fm_root_real=$(resolve_path "$FM_ROOT")
+  if [ -f "$DATA/secondmates.md" ] && [ ! -L "$DATA/secondmates.md" ]; then
+    primary_head=$(primary_head_commit "$FM_ROOT" 2>/dev/null || true)
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        "- "*) ;;
+        *) continue ;;
+      esac
+      if ! secondmate_registry_parse_line "$line"; then
+        echo "SECONDMATE_STALE: malformed entry in data/secondmates.md: $line"
+        continue
+      fi
+      id=$SECONDMATE_REGISTRY_ID
+      checked_ids="$checked_ids$id "
+      reconcile_marker=$(secondmate_update_reconcile_marker_path "$STATE" "$id" 2>/dev/null || true)
+      if [ "$SECONDMATE_REGISTRY_REMOTE" -eq 1 ]; then
+        if [ -n "$reconcile_marker" ] && [ -f "$reconcile_marker" ]; then
+          target_commit=$(fm_meta_get "$reconcile_marker" target_commit)
+          echo "SECONDMATE_STALE: secondmate $id ($SECONDMATE_REGISTRY_HOME): diverged from ${target_commit:-primary}; reconciliation required (record: $reconcile_marker)"
+        fi
+        continue
+      fi
+      if [ -z "$primary_head" ]; then
+        echo "SECONDMATE_STALE: secondmate $id ($SECONDMATE_REGISTRY_HOME): cannot verify checkout parity (primary default-branch commit cannot be resolved)"
+        continue
+      fi
+      home_real=$(resolve_path "$SECONDMATE_REGISTRY_HOME")
+      [ "$home_real" != "$fm_root_real" ] || continue
+      if [ ! -d "$home_real" ]; then
+        echo "SECONDMATE_STALE: secondmate $id ($SECONDMATE_REGISTRY_HOME): directory does not exist"
+        continue
+      fi
+      if ! git -C "$home_real" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        echo "SECONDMATE_STALE: secondmate $id ($home_real): not a git repository"
+        continue
+      fi
+      mate_head=$(git -C "$home_real" rev-parse --verify HEAD 2>/dev/null || true)
+      [ "$mate_head" != "$primary_head" ] || continue
+      primary_short=$(git -C "$FM_ROOT" rev-parse --short "$primary_head" 2>/dev/null || printf '%s' "$primary_head")
+      mate_short=$(git -C "$home_real" rev-parse --short HEAD 2>/dev/null || printf '%s' "${mate_head:-unknown}")
+      if [ -n "$reconcile_marker" ] && [ -f "$reconcile_marker" ]; then
+        echo "SECONDMATE_STALE: secondmate $id ($home_real): at $mate_short, primary is $primary_short (diverged; reconciliation required, record: $reconcile_marker)"
+      elif [ -n "$(dirty_status "$home_real" yes)" ]; then
+        echo "SECONDMATE_STALE: secondmate $id ($home_real): at $mate_short, primary is $primary_short (dirty working tree)"
+      else
+        cur=$(git -C "$home_real" symbolic-ref --short HEAD 2>/dev/null || echo "")
+        def=$(default_branch "$home_real" 2>/dev/null || default_branch "$FM_ROOT" 2>/dev/null || echo "")
+        if [ -n "$cur" ] && [ -n "$def" ] && [ "$cur" != "$def" ]; then
+          echo "SECONDMATE_STALE: secondmate $id ($home_real): at $mate_short on branch $cur, expected $def ($primary_short)"
+        elif ! git -C "$home_real" rev-parse --verify --quiet "$primary_head^{commit}" >/dev/null 2>&1; then
+          echo "SECONDMATE_STALE: secondmate $id ($home_real): behind primary $primary_short (at $mate_short; primary commit missing from mate object store)"
+        elif [ -z "$mate_head" ] || ! git -C "$home_real" merge-base --is-ancestor "$mate_head" "$primary_head" 2>/dev/null; then
+          echo "SECONDMATE_STALE: secondmate $id ($home_real): diverged at $mate_short vs primary $primary_short"
+        else
+          echo "SECONDMATE_STALE: secondmate $id ($home_real): behind primary $primary_short (at $mate_short)"
+        fi
+      fi
+    done < "$DATA/secondmates.md"
+  fi
+  if [ -d "$STATE/.secondmate-update-reconcile" ]; then
+    for reconcile_marker in "$STATE/.secondmate-update-reconcile"/*.pending; do
+      [ -f "$reconcile_marker" ] || continue
+      marker_id=$(basename "$reconcile_marker" .pending)
+      case "$checked_ids" in
+        *" $marker_id "*) continue ;;
+      esac
+      echo "SECONDMATE_STALE: secondmate $marker_id: reconciliation required (record: $reconcile_marker)"
+    done
+  fi
+}
+
+# G3 wrapper-parity guard: report any executable under data/bin/ that is a
+# broken symlink or invokes/execs an absolute target script that does not exist.
+detect_data_bin_wrappers() {
+  local entry link_target first_line interp kind target
+  [ -d "$DATA/bin" ] || return 0
+  for entry in "$DATA/bin"/*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    [ ! -d "$entry" ] || continue
+    if [ -L "$entry" ] && [ ! -e "$entry" ]; then
+      link_target=$(readlink "$entry" 2>/dev/null || true)
+      echo "DATA_BIN: $entry: broken symlink${link_target:+ ($link_target)}"
+      continue
+    fi
+    [ -f "$entry" ] && [ -x "$entry" ] || continue
+    first_line=$(head -n 1 "$entry" 2>/dev/null || true)
+    case "$first_line" in "#!"*) ;; *) continue ;; esac
+    interp=${first_line#\#!}
+    interp=${interp#"${interp%%[![:space:]]*}"}
+    interp=${interp%%[[:space:]]*}
+    if [ -n "$interp" ] && [ "${interp#/}" != "$interp" ] && [ ! -x "$interp" ]; then
+      echo "DATA_BIN: $entry: missing interpreter ($interp)"
+    fi
+    while IFS=$'\t' read -r kind target; do
+      [ -n "$target" ] || continue
+      if [ "$kind" = script ]; then
+        [ -e "$target" ] || echo "DATA_BIN: $entry: target script missing ($target)"
+      else
+        [ -x "$target" ] || echo "DATA_BIN: $entry: target script missing ($target)"
+      fi
+    done < <(awk '
+      function unquote(s) {
+        if (s ~ /^"[^"]*"$/) return substr(s, 2, length(s) - 2)
+        if (s ~ /^\x27[^\x27]*\x27$/) return substr(s, 2, length(s) - 2)
+        return s
+      }
+      function expand_var(s,   k, pat1, pat2, idx) {
+        for (k in vars) {
+          if (s == "$" k || s == "${" k "}") s = vars[k]
+          pat1 = "${" k "}/"
+          while ((idx = index(s, pat1)) > 0) {
+            s = substr(s, 1, idx - 1) vars[k] "/" substr(s, idx + length(pat1))
+          }
+          pat2 = "$" k "/"
+          while ((idx = index(s, pat2)) > 0) {
+            s = substr(s, 1, idx - 1) vars[k] "/" substr(s, idx + length(pat2))
+          }
+        }
+        return s
+      }
+      function first_tok(s,   t) {
+        if (s ~ /^"[^"]+"/) { t = substr(s, 2); sub(/".*$/, "", t); return t }
+        if (s ~ /^\x27[^\x27]+\x27/) { t = substr(s, 2); sub(/\x27.*$/, "", t); return t }
+        t = s; sub(/[[:space:];|&].*$/, "", t); return t
+      }
+      function rest_after_tok(s,   r) {
+        if (s ~ /^"[^"]+"/) { r = s; sub(/^"[^"]+"[[:space:]]*/, "", r); return r }
+        if (s ~ /^\x27[^\x27]+\x27/) { r = s; sub(/^\x27[^\x27]+\x27[[:space:]]*/, "", r); return r }
+        r = s; sub(/^[^[:space:];|&]+[[:space:]]*/, "", r); return r
+      }
+      /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+      {
+        line = $0
+        sub(/^[[:space:]]+/, "", line)
+        if (line ~ /^[A-Za-z_][A-Za-z0-9_]*=([^[:space:];|&()`"'\'']+|"[^"]*"|\x27[^\x27]*\x27)([[:space:]]*#.*)?$/) {
+          sub(/[[:space:]]*#.*$/, "", line)
+          eq = index(line, "=")
+          k = substr(line, 1, eq - 1)
+          v = unquote(substr(line, eq + 1))
+          if (v ~ /^\// && v !~ /\$/) vars[k] = v
+          next
+        }
+        while (line ~ /^[A-Za-z_][A-Za-z0-9_]*=([^[:space:]"\x27()`]+|"[^"]*"|\x27[^\x27]*\x27)[[:space:]]+/) {
+          sub(/^[A-Za-z_][A-Za-z0-9_]*=([^[:space:]"\x27()`]+|"[^"]*"|\x27[^\x27]*\x27)[[:space:]]+/, "", line)
+        }
+        if (line ~ /^exec[[:space:]]+/) {
+          sub(/^exec[[:space:]]+/, "", line)
+          if (line ~ /^env[[:space:]]+/) {
+            sub(/^env[[:space:]]+/, "", line)
+            while (line ~ /^[A-Za-z_][A-Za-z0-9_]*=([^[:space:]"\x27()`]+|"[^"]*"|\x27[^\x27]*\x27)[[:space:]]+/) {
+              sub(/^[A-Za-z_][A-Za-z0-9_]*=([^[:space:]"\x27()`]+|"[^"]*"|\x27[^\x27]*\x27)[[:space:]]+/, "", line)
+            }
+          }
+        }
+        tok = expand_var(first_tok(line))
+        base = tok; sub(/^.*\//, "", base)
+        if (base ~ /^(sh|bash|zsh|dash|ksh|python|python3|node|ruby|perl)$/) {
+          rest = rest_after_tok(line)
+          while (rest ~ /^-[A-Za-z0-9]+([[:space:]]|$)/) {
+            if (rest ~ /^-[ce][[:space:]]/) { rest = ""; break }
+            rest = rest_after_tok(rest)
+          }
+          arg = expand_var(first_tok(rest))
+          if (arg ~ /^\// && arg !~ /\$/ && !seen["script:" arg]++) print "script\t" arg
+        }
+        if (tok ~ /^\// && tok !~ /\$/ && !seen["exec:" tok]++) print "exec\t" tok
+      }
+    ' "$entry")
+  done
 }
 
 # Shadow-backlog check. When this home's data directory is not the code root's,
