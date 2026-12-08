@@ -2741,6 +2741,7 @@ Bootstrap also reports a `TANGLE:` line when `FM_ROOT` is on a named non-default
 In a read-only session that did not get the fleet lock, the same line is advisory and omits the checkout command.
 
 With the opt-in [Treehouse pool report](#treehouse-pool-report-configtreehouse-pool-report), bootstrap also prints `TREEHOUSE_POOL_REPORT:` findings.
+Bootstrap also reports `SECONDMATE_STALE:` whenever a registered local secondmate home is still not at the primary's default-branch commit after that session start's secondmate sync ran (or has a pending reconciliation marker), so a mate the sync fast-forwards is never reported, and `DATA_BIN:` whenever an executable under `data/bin/` points to a missing target script or interpreter.
 
 **Project refresh at startup**
 
@@ -2759,7 +2760,7 @@ It never removes a live lock, leaves any other failure shape untouched, and prin
 
 **Secondmate sync at startup**
 
-The same deferred network stage performs guarded tracked-file sync and propagates declared inherited local material into each validated live home under that sequencing contract.
+The same deferred network stage performs guarded tracked-file sync and propagates declared inherited local material into each validated live home under that sequencing contract; registered local homes without a live `kind=secondmate` record in `data/secondmates.md` get the same local tracked-file convergence, importing the primary's default-branch commit from the primary checkout when the home lacks it.
 Local routes use direct guarded filesystem operations, while remote routes delegate sync and allowlisted transfer through their configured SSH host without probing any unconfigured fleet.
 
 - It emits `SECONDMATE_SYNC:` only when a home was skipped for an actionable sync reason, inheritance failed, or a divergent shared captain-preference copy was quarantined.
