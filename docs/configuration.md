@@ -2760,7 +2760,7 @@ It never removes a live lock, leaves any other failure shape untouched, and prin
 
 **Secondmate sync at startup**
 
-The same deferred network stage performs guarded tracked-file sync and propagates declared inherited local material into each validated live home under that sequencing contract.
+The same deferred network stage performs guarded tracked-file sync and propagates declared inherited local material into each validated live home under that sequencing contract; registered local homes without a live `kind=secondmate` record in `data/secondmates.md` get the same local tracked-file convergence, importing the primary's default-branch commit from the primary checkout when the home lacks it.
 Local routes use direct guarded filesystem operations, while remote routes delegate sync and allowlisted transfer through their configured SSH host without probing any unconfigured fleet.
 
 - It emits `SECONDMATE_SYNC:` only when a home was skipped for an actionable sync reason, inheritance failed, or a divergent shared captain-preference copy was quarantined.

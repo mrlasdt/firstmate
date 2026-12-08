@@ -71,6 +71,7 @@ When any diagnostic needs captain attention, report the plain consequence and re
   For an orphan status log, say whether it was archived to `data/<id>/status.log` by a mutating session start or only reported by a detect-only session start or heartbeat scan; `state/<id>.status` still existing means it was not archived.
   Leave any further cleanup for an explicit instruction.
 - `SECONDMATE_STALE: secondmate <id> (<home>): <reason>` - a registered local secondmate home is not at the primary's default-branch commit, or a pending reconciliation marker remains in `state/.secondmate-update-reconcile/`.
+  The line is evaluated after that session start's secondmate sync, so it names only a home the sync did not or could not converge, or a home that is missing, not a git repository, or listed by a malformed registry entry.
   Inspect the printed commit gap, dirtiness, branch, or reconciliation record before relying on that mate to run current primary code or shared-backlog tooling.
 - `DATA_BIN: <path>: <broken symlink|target script missing (<target>)|missing interpreter (<interp>)>` - an executable under `data/bin/` points to a missing target script or interpreter.
   Repair or delete the stale wrapper so session workflows do not invoke a dead command.
