@@ -2855,7 +2855,7 @@ EOF
 # session start (normal, --reemit, and read-only), and does not false-alarm on
 # valid data/bin scripts or converged mates.
 test_session_start_reproduces_mate_stall_and_reports_g3_every_time() {
-  local rec root home fakebin w c1 d1 c2 out reemit readonly_out holder_pid
+  local rec root home fakebin w c1 d1 c2 out report reemit readonly_out holder_pid
   rec=$(new_world g3-mate-stall)
   IFS='|' read -r root home fakebin <<EOF
 $rec
@@ -2953,10 +2953,17 @@ SH
     || fail "diverged monbot-like moved unexpectedly"
   [ "$(git -C "$w/sandbox-like" rev-parse HEAD)" = "$d1" ] \
     || fail "diverged sandbox-like moved unexpectedly"
-  assert_contains "$out" "SECONDMATE_STALE: secondmate monbot-like" \
-    "session start did not name diverged monbot-like"
-  assert_contains "$out" "SECONDMATE_STALE: secondmate sandbox-like" \
-    "session start did not name diverged sandbox-like"
+  # The local pass runs before the sync, so it must not name any mate; the
+  # network pass reports only what its own sync left unconverged.
+  assert_not_contains "$out" "SECONDMATE_STALE" \
+    "the pre-sync local pass reported a mate the sync had not yet had a chance to converge"
+  report=$(network_stage_report "$home" "$root")
+  assert_not_contains "$report" "SECONDMATE_STALE: secondmate prep-like" \
+    "session start reported fast-forwardable prep-like that its own sync converged"
+  assert_contains "$(printf '%s\n' "$report" | grep "^SECONDMATE_STALE: secondmate monbot-like ")" "(diverged; reconciliation required" \
+    "session start did not name diverged monbot-like with its reason"
+  assert_contains "$(printf '%s\n' "$report" | grep "^SECONDMATE_STALE: secondmate sandbox-like ")" "(diverged; reconciliation required" \
+    "session start did not name diverged sandbox-like with its reason"
   assert_contains "$out" "DATA_BIN: $home/data/bin/fleet-bearings.sh" \
     "session start did not name broken data/bin wrapper"
   assert_not_contains "$out" "DATA_BIN: $home/data/bin/ok.sh" \

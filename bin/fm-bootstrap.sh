@@ -401,8 +401,9 @@ secondmate_sync() {
   # Placement-specific secondmate sync: EVERY home, local or remote, follows the
   # primary checkout's current default-branch commit. The local path is purely
   # LOCAL - no fetch, no origin dependency: a linked-worktree home already holds
-  # the primary's commit (fm-ff-lib.sh), while a standalone clone without it is
-  # skipped until /updatefirstmate refreshes it from origin. A remote home is on
+  # the primary's commit (fm-ff-lib.sh), while a standalone clone without it
+  # imports that one commit from the primary checkout (FF_IMPORT_FROM=$FM_ROOT,
+  # objects only) before fast-forwarding. A remote home is on
   # another machine, so its host is handed that same commit and imports it there
   # (bin/fm-remote-secondmate-control.sh); this side still fetches nothing.
   # Startup sends reread nudges only for RUNNING secondmates whose instruction
@@ -1722,13 +1723,14 @@ detect_local_config() {
   fi
   detect_code_root_backlog_fork
   detect_home_summary_publication
-  detect_secondmate_checkout_parity
   detect_data_bin_wrappers
 }
 
 # G3 checkout-parity guard: report any registered local mate home whose HEAD is
-# not at the primary's default-branch commit (and any durable divergence marker)
-# so stale/diverged checkouts surface synchronously on every session start.
+# not at the primary's default-branch commit (and any durable divergence marker).
+# It runs AFTER secondmate_sync in the pass that ran the sync (and in detect-only
+# passes, where no sync follows), so it names only a mate this session start's
+# sync did not or could not converge.
 detect_secondmate_checkout_parity() {
   local primary_head fm_root_real checked_ids=" " line id home_real mate_head
   local primary_short mate_short cur def reconcile_marker target_commit marker_id
@@ -2053,6 +2055,14 @@ if [ "${FM_BOOTSTRAP_DETECT_ONLY:-0}" != 1 ]; then
     cat "$fleet_sync_out"
     rm -f "$fleet_sync_out"
   fi
+fi
+# G3 parity is evaluated against post-sync state: in the network pass after
+# secondmate_sync, or in a detect-only local pass (read-only or --reemit) where
+# no sync follows. A mutating local pass defers it to the network pass, so a mate
+# the sync fast-forwards in this same session start is never reported.
+if { network_phase && [ "${FM_BOOTSTRAP_DETECT_ONLY:-0}" != 1 ]; } \
+  || { local_phase && [ "${FM_BOOTSTRAP_DETECT_ONLY:-0}" = 1 ]; }; then
+  detect_secondmate_checkout_parity
 fi
 local_phase && secondmate_handoff_detect
 exit 0

@@ -381,9 +381,11 @@ live_secondmate_meta_records() {
 #                  FF_IMPORT_FROM to a local repository path that holds it. Then
 #                  that one commit is imported from there first (objects only,
 #                  no ref of the target moves), the same read-only import the
-#                  remote home sync uses. /updatefirstmate sets it to the primary
-#                  checkout when config/self-update-source is in use, because no
-#                  origin fetch then refreshes a standalone clone.
+#                  remote home sync uses. The startup secondmate sync and
+#                  fm-spawn.sh always set it to the primary checkout, and
+#                  /updatefirstmate does too when config/self-update-source is
+#                  in use, because no origin fetch then refreshes a standalone
+#                  clone.
 # Guards are identical in both modes: never force/merge/stash; skip a dirty or
 # wrong-branch target and leave its work untouched. An optional secondmate id
 # enables the content-equivalent divergence proof and durable marker described
