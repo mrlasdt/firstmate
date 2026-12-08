@@ -381,9 +381,11 @@ live_secondmate_meta_records() {
 #                  FF_IMPORT_FROM to a local repository path that holds it. Then
 #                  that one commit is imported from there first (objects only,
 #                  no ref of the target moves), the same read-only import the
-#                  remote home sync uses. /updatefirstmate sets it to the primary
-#                  checkout when config/self-update-source is in use, because no
-#                  origin fetch then refreshes a standalone clone.
+#                  remote home sync uses. The startup secondmate sync and
+#                  fm-spawn.sh always set it to the primary checkout, and
+#                  /updatefirstmate does too when config/self-update-source is
+#                  in use, because no origin fetch then refreshes a standalone
+#                  clone.
 # Guards are identical in both modes: never force/merge/stash; skip a dirty or
 # wrong-branch target and leave its work untouched. An optional secondmate id
 # enables the content-equivalent divergence proof and durable marker described
@@ -406,8 +408,10 @@ ff_target() {
     return 0
   fi
 
-  local default base cur instr local_rev base_rev before after out
-  default=$(default_branch "$dir") || {
+  local default base cur instr local_rev base_rev before after out import_branch
+  default=$(default_branch "$dir" || {
+    [ "$base_mode" != origin ] && [ -n "$FF_IMPORT_FROM" ] && default_branch "$FF_IMPORT_FROM"
+  }) || {
     echo "$label: skipped: cannot determine default branch"
     return 0
   }
@@ -427,7 +431,11 @@ ff_target() {
     base="$base_mode"
     if [ -n "$FF_IMPORT_FROM" ] \
       && ! git -C "$dir" rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
-      git -C "$dir" fetch --quiet --no-tags -- "$FF_IMPORT_FROM" "$base" >/dev/null 2>&1 || true
+      git -C "$dir" fetch --quiet --no-tags -- "$FF_IMPORT_FROM" "$base" >/dev/null 2>&1 || {
+        if import_branch=$(default_branch "$FF_IMPORT_FROM" 2>/dev/null); then
+          git -C "$dir" fetch --quiet --no-tags -- "$FF_IMPORT_FROM" "refs/heads/$import_branch" >/dev/null 2>&1 || true
+        fi
+      }
     fi
   fi
 

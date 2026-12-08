@@ -1429,6 +1429,87 @@ test_remote_launch_does_not_retarget_host_copy() {
   pass "R9 a remote launch leaves the home on the parent's commit while an ordinary spawn follows its own checkout"
 }
 
+# --- local standalone clones & registered local mates -----------------------
+# Reproduces the prep-mate stall: a standalone clone (its own .git object store)
+# and a registered local mate without a live meta must both receive the
+# primary's default-branch commit locally (no network), and detached clones
+# without origin/HEAD or local main must still converge.
+test_bootstrap_syncs_standalone_clone_and_registry_local_mates() {
+  local w c1 c2 fakebin out log
+  w=$(new_world standalone-sync)
+  c1=$(head_of "$w/main")
+
+  # Placement 1: standalone clone like prep-mate, live meta + registry entry.
+  git clone -q "$w/main" "$w/prep-like"
+  printf 'prep-like\n' > "$w/prep-like/.fm-secondmate-home"
+  mkdir -p "$w/prep-like/data" "$w/prep-like/state" "$w/prep-like/config" "$w/prep-like/projects"
+  {
+    printf 'window=firstmate:fm-prep-like\n'
+    printf 'kind=secondmate\n'
+    printf 'harness=codex\n'
+    printf 'home=%s/prep-like\n' "$w"
+  } > "$w/home/state/prep-like.meta"
+
+  # Placement 2: detached standalone clone with NO origin remote and NO local
+  # branch ref, registered in data/secondmates.md only (no live meta).
+  git init -q "$w/detached-clone"
+  git -C "$w/detached-clone" fetch -q --no-tags "$w/main" "$c1"
+  git -C "$w/detached-clone" checkout -q --detach "$c1"
+  printf 'detached-clone\n' > "$w/detached-clone/.fm-secondmate-home"
+  mkdir -p "$w/detached-clone/data" "$w/detached-clone/state" "$w/detached-clone/config" "$w/detached-clone/projects"
+
+  {
+    printf -- '- prep-like - prep domain (home: %s/prep-like; scope: prep; projects: p; added 2026-11-22)\n' "$w"
+    printf -- '- detached-clone - detached domain (home: %s/detached-clone; scope: other; projects: p; added 2026-12-01)\n' "$w"
+  } > "$w/home/data/secondmates.md"
+
+  bump_primary "$w" instr
+  c2=$(head_of "$w/main")
+  [ "$(head_of "$w/prep-like")" = "$c1" ] || fail "precondition: prep-like should start at c1"
+  [ "$(head_of "$w/detached-clone")" = "$c1" ] || fail "precondition: detached-clone should start at c1"
+
+  fakebin=$(make_fake_toolchain "$w")
+  log="$w/tmux.log"
+  out=$(PATH="$fakebin:$BASE_PATH" FM_HOME="$w/home" FM_ROOT_OVERRIDE="$w/main" \
+    FM_SEND_SETTLE=0 FM_FAKE_TMUX_LOG="$log" \
+    "$ROOT/bin/fm-bootstrap.sh" 2>/dev/null)
+
+  [ "$(head_of "$w/prep-like")" = "$c2" ] \
+    || fail "standalone clone prep-like did not advance to primary HEAD $c2 (at $(head_of "$w/prep-like"); out: $out)"
+  [ "$(head_of "$w/detached-clone")" = "$c2" ] \
+    || fail "detached standalone clone without origin/meta did not advance to primary HEAD $c2 (at $(head_of "$w/detached-clone"); out: $out)"
+  assert_contains "$out" "BOOTSTRAP_INFO: nudged fm-prep-like with" \
+    "converged live standalone clone with instruction diff was not nudged"
+  pass "T15 bootstrap converges local standalone clones and registry-only local mates"
+}
+
+test_spawn_syncs_standalone_clone_before_launch() {
+  local w c1 c2 fakebin err
+  w=$(new_world spawn-standalone)
+  c1=$(head_of "$w/main")
+  git clone -q "$w/main" "$w/sm-clone"
+  printf 'sm-clone\n' > "$w/sm-clone/.fm-secondmate-home"
+  mkdir -p "$w/sm-clone/data"
+  printf 'charter\n' > "$w/sm-clone/data/charter.md"
+  bump_primary "$w" instr
+  c2=$(head_of "$w/main")
+
+  fakebin="$w/fakebin"
+  err="$w/spawn.err"
+  mkdir -p "$fakebin"
+  fm_fake_exit0 "$fakebin" tmux
+  PATH="$fakebin:$BASE_PATH" TMUX='' \
+    FM_ROOT_OVERRIDE="$w/main" FM_HOME="$w/home" \
+    FM_STATE_OVERRIDE="$w/home/state" FM_DATA_OVERRIDE="$w/home/data" \
+    FM_PROJECTS_OVERRIDE="$w/home/projects" FM_CONFIG_OVERRIDE="$w/home/config" \
+    FM_SPAWN_NO_GUARD=1 \
+    "$ROOT/bin/fm-spawn.sh" sm-clone "$w/sm-clone" codex --secondmate >/dev/null 2>"$err" || true
+
+  [ "$(head_of "$w/sm-clone")" = "$c2" ] \
+    || fail "spawn did not advance standalone clone to primary HEAD $c2 (err: $(cat "$err"))"
+  pass "T16 spawn fast-forwards a standalone-clone secondmate to the primary's local HEAD"
+}
+
 test_ff_updated
 test_ff_current
 test_ff_dirty
@@ -1462,5 +1543,7 @@ test_bootstrap_syncs_remote_home_to_primary_commit
 test_bootstrap_reports_outdated_host_actionably
 test_bootstrap_nudges_remote_home_only_when_owed
 test_remote_launch_does_not_retarget_host_copy
+test_bootstrap_syncs_standalone_clone_and_registry_local_mates
+test_spawn_syncs_standalone_clone_before_launch
 
 echo "# all fm-secondmate-sync tests passed"
