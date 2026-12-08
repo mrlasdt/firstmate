@@ -1,0 +1,15 @@
+## before first session start
+heads: primary=57083645 prep=f56537e1 dirty=f56537e1 wt=f56537e1
+## run1 output
+DATA_BIN: <LAB>/data/bin/broken.sh: target script missing (<LAB>/primary/nope/missing.sh)
+SECONDMATE_SYNC: secondmate dirty-like: skipped: dirty working tree
+SECONDMATE_STALE: secondmate dirty-like (/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.pm7kUx-mates/dirty-like): at f56537e1, primary is 57083645 (dirty working tree)
+exit=0
+## after run1
+heads: primary=57083645 prep=57083645 dirty=f56537e1 wt=57083645
+## run2 output (every session start)
+DATA_BIN: <LAB>/data/bin/broken.sh: target script missing (<LAB>/primary/nope/missing.sh)
+SECONDMATE_SYNC: secondmate dirty-like: skipped: dirty working tree
+SECONDMATE_STALE: secondmate dirty-like (/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.pm7kUx-mates/dirty-like): at f56537e1, primary is 57083645 (dirty working tree)
+exit=0
+heads: primary=57083645 prep=57083645 dirty=f56537e1 wt=57083645

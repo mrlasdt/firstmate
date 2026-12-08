@@ -1,0 +1,8 @@
+## BASE (746ec6ff) bin, same fixture
+## before first session start
+heads: primary=57083645 prep=f56537e1 dirty=f56537e1 wt=f56537e1
+## run1 output
+exit=0
+## after run1
+heads: primary=57083645 prep=f56537e1 dirty=f56537e1 wt=f56537e1
+## run2 output (every session start)
