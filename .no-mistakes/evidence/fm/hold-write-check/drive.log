@@ -1,0 +1,21 @@
+== no config: hand-typed code allowed (default behaviour)
+d-noconf
+rc=0
+== with config: clean reason
+d-clean
+rc=0
+== with config: hand-typed code in reason
+REFUSED: hand-typed decision code in hold text for d-bad
+rc=7
+no task written
+== multi-line reason hiding code on line 2
+REFUSED: hand-typed decision code in hold text for d-ml
+rc=7
+no task written
+== code in brief question line 2, multi-line
+REFUSED: hand-typed decision code in hold text for d-q
+rc=7
+no task written
+== re-hold of clean task with bad reason
+REFUSED: hand-typed decision code in hold text for d-clean
+rc=7
