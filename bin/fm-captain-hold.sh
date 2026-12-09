@@ -61,6 +61,20 @@
 # --until`, so a "revisit later" answer is stored as a date instead of a live
 # card.
 #
+# When `config/hold-write-check` is present (holding one line: the absolute path
+# of an executable), `hold` runs `<checker> <task-id>` before writing anything,
+# for every hold and re-hold, with `FM_HOME` set to the home writing the hold
+# and stdin carrying the hold reason on line 1 (and, when `--brief-file` is
+# given, the write-up's `question` field on line 2). Every line break inside
+# the reason or the question is first turned into a single space, so line 1 is
+# always the whole reason and line 2 the whole question. A local-route secondmate
+# writing into the shared task store is governed by its primary home's
+# `config/hold-write-check` while `FM_HOME` still names the secondmate home; a
+# remote-route or legacy secondmate uses its own home's config. Exit 0 proceeds
+# unchanged; any nonzero exit, missing or non-executable path, malformed config,
+# or timeout (`FM_HOLD_WRITE_CHECK_TIMEOUT_SECS`, default 10s) refuses the hold,
+# prints the checker's stderr, writes nothing, and exits nonzero.
+#
 # `--brief-file` attaches the decision's full write-up (question, why it
 # matters, background, each option with its consequence, the recommendation and
 # its reason) as a JSON file whose fields bin/fm-decision-brief-lib.sh owns. It
@@ -1210,10 +1224,82 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how> <origi
   printf '%s %s %s\n' "$id" "$how" "$origin_state"
 }
 
+resolve_hold_write_check_config() {
+  local abs_data
+  abs_data=$(fm_backlog_data_absolute "$DATA") || fail "data directory cannot be resolved: $DATA"
+  fm_shared_backlog_resolve "$abs_data" || fail "$FM_BACKLOG_TRANSITION_ERROR"
+  if [ -n "$FM_SHARED_BACKLOG_OWNER" ]; then
+    printf '%s/config/hold-write-check\n' "${FM_SHARED_BACKLOG_DATA%/data}"
+  else
+    printf '%s/hold-write-check\n' "$CONFIG"
+  fi
+}
+
+run_hold_write_check() {  # <task-id> <reason> <has-brief> [brief-question]
+  local id=$1 reason=$2 has_brief=$3 brief_question=${4:-}
+  local config_file checker_path='' extra_line='' timeout_secs
+  local stdin_tmp stderr_tmp rc=0 had_stderr=0
+  config_file=$(resolve_hold_write_check_config)
+  if [ ! -e "$config_file" ] && [ ! -L "$config_file" ]; then
+    return 0
+  fi
+  [ -f "$config_file" ] && [ -r "$config_file" ] \
+    || fail "hold-write-check config is not a readable file: $config_file"
+  {
+    IFS= read -r checker_path || true
+    if IFS= read -r extra_line || [ -n "$extra_line" ]; then
+      fail "hold-write-check config must contain one line: $config_file"
+    fi
+  } < "$config_file"
+  [ -n "$checker_path" ] \
+    || fail "hold-write-check config is empty: $config_file"
+  case "$checker_path" in
+    /*) ;;
+    *) fail "hold-write-check must be an absolute path: $checker_path" ;;
+  esac
+  [ -e "$checker_path" ] \
+    || fail "hold-write-check executable is missing: $checker_path"
+  [ ! -d "$checker_path" ] && [ -x "$checker_path" ] \
+    || fail "hold-write-check is not executable: $checker_path"
+  timeout_secs=${FM_HOLD_WRITE_CHECK_TIMEOUT_SECS:-10}
+  case "$timeout_secs" in
+    ''|*[!0-9]*|0) fail "FM_HOLD_WRITE_CHECK_TIMEOUT_SECS must be a positive integer: $timeout_secs" ;;
+  esac
+  stdin_tmp=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-hold-write-check-in.XXXXXX") \
+    || fail "cannot stage hold-write-check input"
+  stderr_tmp=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-hold-write-check-err.XXXXXX") \
+    || { rm -f -- "$stdin_tmp"; fail "cannot stage hold-write-check output"; }
+  reason=$(printf '%s' "$reason" | tr '\r\n' '  ')
+  if [ "$has_brief" = 1 ]; then
+    brief_question=$(printf '%s' "$brief_question" | tr '\r\n' '  ')
+    printf '%s\n%s\n' "$reason" "$brief_question" > "$stdin_tmp"
+  else
+    printf '%s\n' "$reason" > "$stdin_tmp"
+  fi
+  fm_run_timed "$timeout_secs" env "FM_HOME=$FM_HOME" "$checker_path" "$id" \
+    < "$stdin_tmp" >/dev/null 2>"$stderr_tmp" || rc=$?
+  rm -f -- "$stdin_tmp"
+  if [ "$rc" -ne 0 ]; then
+    if [ -s "$stderr_tmp" ]; then
+      had_stderr=1
+      cat "$stderr_tmp" >&2
+    fi
+    rm -f -- "$stderr_tmp"
+    if fm_timed_out "$rc"; then
+      fail "hold-write-check timed out after ${timeout_secs}s: $checker_path"
+    fi
+    if [ "$had_stderr" = 0 ]; then
+      fail "hold-write-check refused hold for $id (exit $rc)"
+    fi
+    exit "$rc"
+  fi
+  rm -f -- "$stderr_tmp"
+}
+
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
   local existing_hold_kind='' existing_held='' preserve_hold_set=0 stored_reason original_body='' hold_status=0
-  local brief_file='' reason_changed=0
+  local brief_file='' reason_changed=0 brief_normalized='' brief_question='' has_brief=0
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
   shift
   while [ "$#" -gt 0 ]; do
@@ -1246,8 +1332,14 @@ command_hold() {
     [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) : ;;
     *) fail "FM_CAPTAIN_HOLD_NOW must be a UTC YYYY-MM-DDTHH:MM:SSZ timestamp" ;;
   esac
-  [ -z "$brief_file" ] || [ -n "$(fm_decision_brief_normalize "$brief_file")" ] \
-    || fail "--brief-file is not a valid decision write-up: $brief_file"
+  if [ -n "$brief_file" ]; then
+    brief_normalized=$(fm_decision_brief_normalize "$brief_file") \
+      || fail "--brief-file is not a valid decision write-up: $brief_file"
+    brief_question=$(printf '%s\n' "$brief_normalized" | jq -r '.question') \
+      || fail "could not read question from --brief-file: $brief_file"
+    has_brief=1
+  fi
+  run_hold_write_check "$id" "$reason" "$has_brief" "$brief_question"
   acquire_task_control_lock "$id"
   require_tasks_axi
   if task_show "$id"; then

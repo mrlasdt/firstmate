@@ -1044,6 +1044,18 @@ The flag takes effect on the next contribution poll and is not inherited by seco
 The observer's existing `bin/fm-contributions.sh arm` command enables polling when it is not already armed.
 The [captain-hold policy](../.agents/skills/captain-hold-lifecycle/SKILL.md#policy) owns when a forge event may settle a question.
 
+## Hold write check (config/hold-write-check)
+
+The optional local, gitignored `config/hold-write-check` file configures a pre-write gate for captain holds.
+When present, it must contain one line naming the absolute path of an executable.
+With the file absent, `bin/fm-captain-hold.sh hold` keeps its default behavior with no pre-write check.
+When present, `bin/fm-captain-hold.sh hold <task-id>` runs `<checker> <task-id>` under a bounded timeout (`FM_HOLD_WRITE_CHECK_TIMEOUT_SECS`, default 10 seconds) before writing anything, for every hold and re-hold.
+The checker runs with `FM_HOME` set to the home writing the hold, and receives the hold reason on stdin line 1 and, when `--brief-file` is given, the write-up's `question` field on stdin line 2.
+Every line break inside the reason or the question is first turned into a single space, so line 1 is always the whole reason and line 2 the whole question, and nothing else is sent.
+An exit status of 0 proceeds unchanged; any nonzero exit, missing or non-executable path, malformed config, or timeout refuses the hold, prints the checker's stderr, writes nothing, and exits nonzero.
+A local-route secondmate writing into the shared task store is governed by its primary home's `config/hold-write-check` (resolved through `bin/fm-shared-backlog-lib.sh`), while `FM_HOME` still names the secondmate's own home; a remote-route or legacy secondmate uses its own home's config.
+[`bin/fm-captain-hold.sh --help`](../bin/fm-captain-hold.sh) owns the exact execution mechanics.
+
 ## Pool slot reclaim (config/reclaim-pool-slots)
 
 Returning a Treehouse pool slot resets its tracked git state but leaves every git-ignored build artifact behind (`node_modules`, `.next`, `dist`, Electron builds, and the like), so a pool only ever grows across finished tasks.
