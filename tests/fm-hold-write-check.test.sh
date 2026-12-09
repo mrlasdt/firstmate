@@ -112,6 +112,31 @@ SH
   pass "allowing checker receives contract args, FM_HOME, and stdin on hold and re-hold"
 }
 
+test_multiline_reason_and_question_are_flattened_to_two_lines() {
+  local home checker log brief seen
+  home=$(make_home flatten)
+  checker="$home/checker.sh"
+  log="$home/checker.log"
+  brief="$home/brief.json"
+  cat > "$checker" <<SH
+#!/usr/bin/env bash
+cat > "$log"
+exit 0
+SH
+  chmod +x "$checker"
+  printf '%s\n' "$checker" > "$home/config/hold-write-check"
+  write_sample_brief "$brief" $'First question line\nDecision F999 typed by hand\r\nlast'
+  run_captain "$home" hold hwc-flat --title "Flatten hold" \
+    --reason $'ok\nDecision S117 typed by hand' --brief-file "$brief" >/dev/null \
+    || fail "hold with multi-line reason and question failed"
+  seen=$(cat "$log")
+  assert_equals "ok Decision S117 typed by hand
+First question line Decision F999 typed by hand  last" "$seen" \
+    "checker did not receive the whole reason on line 1 and the whole question on line 2"
+  assert_equals "2" "$(wc -l < "$log" | tr -d ' ')" "checker stdin was not exactly two lines"
+  pass "multi-line reason and question are flattened onto two stdin lines"
+}
+
 test_refuse_writes_nothing_and_prints_stderr() {
   local home checker brief err rc=0 orig_show orig_brief
   home=$(make_home refuse)
@@ -267,6 +292,7 @@ SH
 
 test_absent_config_preserves_default_behavior
 test_allow_passes_contract_inputs_and_runs_on_rehold
+test_multiline_reason_and_question_are_flattened_to_two_lines
 test_refuse_writes_nothing_and_prints_stderr
 test_missing_or_non_executable_checker_refuses
 test_timeout_refuses_and_writes_nothing

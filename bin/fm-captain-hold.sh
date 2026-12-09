@@ -65,7 +65,9 @@
 # of an executable), `hold` runs `<checker> <task-id>` before writing anything,
 # for every hold and re-hold, with `FM_HOME` set to the home writing the hold
 # and stdin carrying the hold reason on line 1 (and, when `--brief-file` is
-# given, the write-up's `question` field on line 2). A local-route secondmate
+# given, the write-up's `question` field on line 2). Every line break inside
+# the reason or the question is first turned into a single space, so line 1 is
+# always the whole reason and line 2 the whole question. A local-route secondmate
 # writing into the shared task store is governed by its primary home's
 # `config/hold-write-check` while `FM_HOME` still names the secondmate home; a
 # remote-route or legacy secondmate uses its own home's config. Exit 0 proceeds
@@ -1267,7 +1269,9 @@ run_hold_write_check() {  # <task-id> <reason> <has-brief> [brief-question]
     || fail "cannot stage hold-write-check input"
   stderr_tmp=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-hold-write-check-err.XXXXXX") \
     || { rm -f -- "$stdin_tmp"; fail "cannot stage hold-write-check output"; }
+  reason=$(printf '%s' "$reason" | tr '\r\n' '  ')
   if [ "$has_brief" = 1 ]; then
+    brief_question=$(printf '%s' "$brief_question" | tr '\r\n' '  ')
     printf '%s\n%s\n' "$reason" "$brief_question" > "$stdin_tmp"
   else
     printf '%s\n' "$reason" > "$stdin_tmp"
