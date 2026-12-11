@@ -1774,7 +1774,7 @@ status_snapshot_latest_event() {  # <status-file> <captured-endpoint> <captured-
 }
 
 status_presentation_cursor_offset() {  # <status-file>
-  local f=$1 state task manifest data row_task offset ident backstop extra cur_ident size legacy
+  local f=$1 state task manifest data row_task offset ident backstop spans extra cur_ident size legacy
   [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || return 1
   state=${f%/*}
   task=${f##*/}; task=${task%.status}
@@ -1783,7 +1783,7 @@ status_presentation_cursor_offset() {  # <status-file>
     [ -f "$manifest" ] && [ -r "$manifest" ] && [ ! -L "$manifest" ] || return 1
     data=$(LC_ALL=C command cat "$manifest" 2>/dev/null) || return 1
     offset=
-    while IFS=$(printf '\t') read -r row_task ident legacy backstop extra; do
+    while IFS=$(printf '\t') read -r row_task ident legacy backstop spans extra; do
       [ -n "$row_task" ] || continue
       [ -z "$extra" ] || return 1
       case "$legacy:$backstop" in *[!0-9:]*) return 1 ;; esac
@@ -1818,7 +1818,7 @@ EOF
 }
 
 status_outcome_backstop_cursor_offset() {  # <status-file>
-  local f=$1 state task manifest data row_task ident presented row_backstop backstop extra current size
+  local f=$1 state task manifest data row_task ident presented row_backstop spans backstop extra current size
   [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || return 1
   state=${f%/*}
   task=${f##*/}; task=${task%.status}
@@ -1827,7 +1827,7 @@ status_outcome_backstop_cursor_offset() {  # <status-file>
   [ -f "$manifest" ] && [ -r "$manifest" ] && [ ! -L "$manifest" ] || return 1
   data=$(LC_ALL=C command cat "$manifest" 2>/dev/null) || return 1
   backstop=0
-  while IFS=$(printf '\t') read -r row_task ident presented row_backstop extra; do
+  while IFS=$(printf '\t') read -r row_task ident presented row_backstop spans extra; do
     [ -n "$row_task" ] || continue
     [ -z "$extra" ] || return 1
     case "$presented:$row_backstop" in *[!0-9:]*) return 1 ;; esac
@@ -1846,6 +1846,59 @@ status_outcome_backstop_cursor_offset() {  # <status-file>
 $data
 EOF
   printf '0'
+}
+
+# The presentation manifest's fifth column records the status lines a drain has
+# printed, as comma-separated <after>-<end> byte spans: every line ending inside
+# a span was shown. This prints them for the current file identity, and nothing
+# when there are none or the log is now shorter than they reach.
+status_shown_spans() {  # <status-file>
+  local f=$1 state task manifest data row_task ident presented backstop spans extra size
+  [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || return 1
+  state=${f%/*}
+  task=${f##*/}; task=${task%.status}
+  manifest="$state/.status-presentation-cursor"
+  [ -e "$manifest" ] || [ -L "$manifest" ] || return 0
+  [ -f "$manifest" ] && [ -r "$manifest" ] && [ ! -L "$manifest" ] || return 1
+  data=$(LC_ALL=C command cat "$manifest" 2>/dev/null) || return 1
+  while IFS=$(printf '\t') read -r row_task ident presented backstop spans extra; do
+    [ "$row_task" = "$task" ] || continue
+    [ -z "$extra" ] || return 1
+    case "$spans" in *[!0-9,-]*) return 1 ;; esac
+    [ -n "$spans" ] || return 0
+    _fm_status_read_ident_size "$f" || return 1
+    size=${_FM_STAT_SIZE//[[:space:]]/}
+    case "$size" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$ident" = "$_FM_STAT_IDENTITY" ] && [ "${spans##*-}" -le "$size" ] || return 0
+    printf '%s' "$spans"
+    return 0
+  done <<EOF
+$data
+EOF
+}
+
+# Sort and coalesce one <after>-<end> span per input line into the column form.
+_status_merge_spans() {
+  LC_ALL=C sort -t- -k1,1n -k2,2n | LC_ALL=C awk -F- '
+    NF != 2 { next }
+    have && $1 + 0 <= end + 0 { if ($2 + 0 > end + 0) end = $2; next }
+    have { printf "%s-%s,", after, end }
+    { after = $1; end = $2; have = 1 }
+    END { if (have) printf "%s-%s", after, end }
+  '
+}
+
+_status_spans_cover() {  # <spans> <line-end>
+  local IFS=, span
+  for span in $1; do
+    [ "$2" -gt "${span%-*}" ] && [ "$2" -le "${span#*-}" ] && return 0
+  done
+  return 1
+}
+
+_fm_byte_length() {  # <string>; sets REPLY
+  local LC_ALL=C
+  REPLY=${#1}
 }
 
 status_signal_seen_marker_path() {  # <state> <task-id>
@@ -2035,7 +2088,7 @@ status_presentation_marker_commit() {
 # path selection and retention; publication also checks for unsafe collisions.
 # No status consumer reads that archive.
 status_retire_presentation_task() {  # <state> <task-id> [<archive-file>]
-  local state=$1 task=$2 lock manifest tmp data row_task ident offset backstop extra rc=0 found=0 archive_published=0
+  local state=$1 task=$2 lock manifest tmp data row_task ident offset backstop spans extra rc=0 found=0 archive_published=0
   local signal_marker heartbeat_marker daemon_marker home_appends home_appends_lock archive=${3:-} archive_tmp=
   lock="$state/.status-presentation-lock"
   manifest="$state/.status-presentation-cursor"
@@ -2066,7 +2119,7 @@ status_retire_presentation_task() {  # <state> <task-id> [<archive-file>]
     fi
     if [ -f "$manifest" ] && [ -r "$manifest" ] && [ ! -L "$manifest" ] \
       && data=$(LC_ALL=C command cat "$manifest" 2>/dev/null); then
-      while IFS=$(printf '\t') read -r row_task ident offset backstop extra; do
+      while IFS=$(printf '\t') read -r row_task ident offset backstop spans extra; do
         [ -n "$row_task" ] || continue
         if [ -n "$extra" ] || [ -z "$ident" ]; then rc=1; break; fi
         case "$offset:$backstop" in *[!0-9:]*) rc=1; break ;; esac
@@ -2107,13 +2160,13 @@ EOF
     elif ! : > "$tmp"; then
       rc=1
     else
-      while IFS=$(printf '\t') read -r row_task ident offset backstop extra; do
+      while IFS=$(printf '\t') read -r row_task ident offset backstop spans extra; do
         [ -n "$row_task" ] || continue
         if [ -n "$extra" ] || [ -z "$ident" ]; then rc=1; break; fi
         case "$offset:$backstop" in *[!0-9:]*) rc=1; break ;; esac
         [ -n "$offset" ] || { rc=1; break; }
         if [ "$row_task" != "$task" ]; then
-          printf '%s\t%s\t%s\t%s\n' "$row_task" "$ident" "$offset" "${backstop:-0}" >> "$tmp" \
+          printf '%s\t%s\t%s\t%s\t%s\n' "$row_task" "$ident" "$offset" "${backstop:-0}" "$spans" >> "$tmp" \
             || { rc=1; break; }
         fi
       done <<EOF
@@ -2176,6 +2229,7 @@ EOF
 
 status_commit_presentation_snapshot() {  # <state> <snapshot>
   local state=$1 snapshot=$2 task endpoint ident f cur_ident size tmp backstop acknowledged_task acknowledged_endpoint
+  local spans shown
   tmp="$state/.status-presentation-cursor.tmp.$$"
   : > "$tmp" || return 1
   while IFS=$(printf '\t') read -r task endpoint ident; do
@@ -2190,14 +2244,30 @@ status_commit_presentation_snapshot() {  # <state> <snapshot>
     [ "$cur_ident" = "$ident" ] && [ "$endpoint" -le "$size" ] \
       || { rm -f "$tmp"; return 1; }
     backstop=$(status_outcome_backstop_cursor_offset "$f") || { rm -f "$tmp"; return 1; }
+    shown=
+    case $'\n'"${STATUS_SHOWN_SPANS:-}" in
+      *$'\n'"$task"$'\t'*)
+        shown=$(printf '%s' "$STATUS_SHOWN_SPANS" \
+          | awk -F '\t' -v task="$task" '$1 == task { print $2 "-" $3 }') \
+          || { rm -f "$tmp"; return 1; }
+        ;;
+    esac
     while IFS=$(printf '\t') read -r acknowledged_task acknowledged_endpoint; do
-      if [ "$acknowledged_task" = "$task" ]; then backstop=$acknowledged_endpoint; fi
+      if [ "$acknowledged_task" = "$task" ]; then
+        backstop=$acknowledged_endpoint
+        shown="$shown"$'\n'"$((acknowledged_endpoint - 1))-$acknowledged_endpoint"
+      fi
     done <<EOF
 ${STATUS_OUTCOME_BACKSTOP_ACKNOWLEDGED:-}
 EOF
     case "$backstop" in ''|*[!0-9]*) rm -f "$tmp"; return 1 ;; esac
     [ "$backstop" -le "$size" ] || { rm -f "$tmp"; return 1; }
-    printf '%s\t%s\t%s\t%s\n' "$task" "$ident" "$endpoint" "$backstop" >> "$tmp" \
+    spans=$(status_shown_spans "$f") || { rm -f "$tmp"; return 1; }
+    if [ -n "$shown" ]; then
+      spans=$(printf '%s\n%s\n' "$(printf '%s' "$spans" | tr ',' '\n')" "$shown" | _status_merge_spans) \
+        || { rm -f "$tmp"; return 1; }
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$task" "$ident" "$endpoint" "$backstop" "$spans" >> "$tmp" \
       || { rm -f "$tmp"; return 1; }
   done <<EOF
 $snapshot
@@ -2316,9 +2386,10 @@ status_open_decisions_cursor_offset() {  # <status-file>
 # presentation offset. Does not write the cursor. A missing manifest row or
 # changed status identity reads the current file from offset 0; malformed or
 # unreadable cursor state fails the scan. Symlinks and unreadable status files
-# print nothing.
-status_new_lines_since_cursor() {  # <status-file> [<captured-end-offset>]
-  local f=$1 captured_end=${2:-} cf offset size actual_size chunk_file line rc=0
+# print nothing. With <with-ends>, each line is preceded by the byte offset it
+# ends at and a tab.
+status_new_lines_since_cursor() {  # <status-file> [<captured-end-offset>] [<with-ends>]
+  local f=$1 captured_end=${2:-} with_ends=${3:-} cf offset size actual_size chunk_file line position end rc=0
   [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || return 0
   cf=$(_fm_open_decisions_cursor_path "$f")
   chunk_file="$cf.unread.$$"
@@ -2337,9 +2408,17 @@ status_new_lines_since_cursor() {  # <status-file> [<captured-end-offset>]
   [ "$offset" -lt "$size" ] || return 0
   _fm_status_read_span "$f" "$offset" "$((size - offset))" > "$chunk_file" 2>/dev/null \
     || { rm -f "$chunk_file"; return 1; }
+  position=$offset
   while IFS= read -r line || [ -n "$line" ]; do
+    end=
+    if [ -n "$with_ends" ]; then
+      _fm_byte_length "$line"
+      position=$((position + REPLY + 1))
+      [ "$position" -le "$size" ] || position=$size
+      end="$position"$'\t'
+    fi
     case "$line" in
-      *[![:space:]]*) printf '%s\n' "$line" || { rc=1; break; } ;;
+      *[![:space:]]*) printf '%s%s\n' "$end" "$line" || { rc=1; break; } ;;
     esac
   done < "$chunk_file"
   rm -f "$chunk_file"
@@ -2531,18 +2610,20 @@ EOF
   return 0
 }
 
-scan_unread_surface_snapshot() {  # <state> <task-and-endpoint-snapshot>
-  local state=$1 snapshot=$2 task endpoint ident f lines line quiet
+scan_unread_surface_snapshot() {  # <state> <task-and-endpoint-snapshot>; rows: task, line end, line
+  local state=$1 snapshot=$2 task endpoint ident f lines line end quiet
   while IFS=$(printf '\t') read -r task endpoint ident; do
     [ -n "$task" ] || continue
     f="$state/$task.status"
-    lines=$(status_new_lines_since_cursor "$f" "$endpoint") || return 1
+    lines=$(status_new_lines_since_cursor "$f" "$endpoint" with-ends) || return 1
     [ -n "$lines" ] || continue
     quiet=0; fm_status_file_is_quiet "$f" && quiet=1
     while IFS= read -r line; do
       [ -n "$line" ] || continue
+      end=${line%%$'\t'*}
+      line=${line#*$'\t'}
       status_line_is_unread_surface "$line" "$quiet" || continue
-      printf '%s\t%s\n' "$task" "$line"
+      printf '%s\t%s\t%s\n' "$task" "$end" "$line"
     done <<EOF
 $lines
 EOF
@@ -2809,6 +2890,9 @@ EOF
 # be classified.
 # The simpler wrapper prints only the event field, and the predicate discards the
 # record; all three inherit the library-header contract above.
+# A caller that sets FM_SPAN_SHOWN (status_shown_spans) asks only for the first
+# actionable line no drain has printed: shown lines are never events, the scan
+# stops at the first event, and FM_SPAN_FIRST_OFFSET is the byte it starts at.
 #
 # A keyed `needs-decision` or `blocked` opening is included only when the
 # captured span's fold still names that exact opening as live.
@@ -2867,6 +2951,7 @@ _fm_status_open_decision_origins() {  # <status-file> [<kind>]
 status_span_first_actionable_record() {  # <status-file> <start-offset> [record-var] [needs-decision-var] [ignored-blocked-key]
   local f=$1 start=${2:-0} output_var=${3-} needs_var=${4-} ignored_blocked_key=${5-} size ident cur_ident scratch chunk_file result
   local line verb key origins='' folded=0 rc=1 failed=0 line_number=0 live_line='' events='' _line _key _fm_span_needs_decision=0
+  local position
   [ -e "$f" ] || { [ -L "$f" ] && return 2; return 1; }
   [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || return 2
   ident=$(_fm_open_decisions_file_ident "$f") || return 2
@@ -2893,10 +2978,20 @@ status_span_first_actionable_record() {  # <status-file> <start-offset> [record-
     rm -f "$chunk_file"; return 2;
   }
   [ "$cur_ident" = "$ident" ] || { rm -f "$chunk_file"; return 2; }
+  position=$start
   # shellcheck disable=SC2094 # The loop and the origin fold below only read the span scratch.
   while IFS= read -r line || [ -n "$line" ]; do
+    if [ -n "${FM_SPAN_SHOWN:-}" ]; then
+      [ "$rc" -ne 0 ] || break
+      # shellcheck disable=SC2034 # Output global consumed by the daemon.
+      FM_SPAN_FIRST_OFFSET=$position
+      _fm_byte_length "$line"
+      position=$((position + REPLY + 1))
+      [ "$position" -le "$size" ] || position=$size
+    fi
     line_number=$((line_number + 1))
     case "$line" in *[![:space:]]*) ;; *) continue ;; esac
+    [ -n "${FM_SPAN_SHOWN:-}" ] && _status_spans_cover "$FM_SPAN_SHOWN" "$position" && continue
     if status_is_captain_held "$line"; then
       # A transfer closes the status-log decision and remains non-actionable to
       # stale classification. The side-band marker lets signal routing surface

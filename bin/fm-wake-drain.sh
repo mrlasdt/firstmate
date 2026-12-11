@@ -6,8 +6,9 @@
 # newer branch outcome, OPEN DECISIONS, captain-call record divergence, and on
 # a supervision-host home the supervision session's new and unprocessed
 # outcomes (BRANCH OUTCOMES), then assert liveness.
-# --no-status presents the wake rows only and records no status log as read; it
-# is for a caller that shows its output to nobody (the away/quiet daemon).
+# --no-status presents the wake rows only and records no status log or branch
+# outcome as read; it is for a caller that shows its output to nobody (the
+# away/quiet daemon).
 #
 # Keep sequence-bound row consumption independent from generation-bound episode
 # retirement; docs/watcher-continuity.md owns the recovery contract.
@@ -294,6 +295,7 @@ BRANCH_OUTCOME_INDEX_STATE=ok
 BRANCH_OUTCOME_INDEX_ENDPOINT=
 BRANCH_OUTCOME_INDEX_IDENT=
 STATUS_OUTCOME_BACKSTOP_ACKNOWLEDGED=
+STATUS_SHOWN_SPANS=
 outcome_index_ready_ok() { # <ready-path>
   local seq
   [ -f "$1" ] && [ -r "$1" ] && [ ! -L "$1" ] || return 1
@@ -440,16 +442,12 @@ EOF
 # when the fold later advances the cursor. Prints nothing when nothing is
 # unread, which is the common case.
 print_unread_status_section() {
-  local snapshot=${1:-} unread task line shown=0
+  local snapshot=$1 unread task end line shown=0
 
-  if [ -n "$snapshot" ]; then
-    unread=$(scan_unread_surface_snapshot "$STATE" "$snapshot") || return 1
-  else
-    unread=$(scan_unread_surface_lines "$STATE") || return 1
-  fi
+  unread=$(scan_unread_surface_snapshot "$STATE" "$snapshot") || return 1
   [ -n "$unread" ] || return 0
 
-  while IFS=$(printf '\t') read -r task line; do
+  while IFS=$(printf '\t') read -r task end line; do
     [ -n "$task" ] || continue
     [ -n "$line" ] || continue
     line="$task $line"
@@ -457,6 +455,7 @@ print_unread_status_section() {
       printf 'UNREAD STATUS (new since last drain, not re-printed after this presentation):\n' || return 1
     fi
     printf '%s\n' "$line" || return 1
+    STATUS_SHOWN_SPANS="$STATUS_SHOWN_SPANS$task"$'\t'"$((end - 1))"$'\t'"$end"$'\n'
     shown=$((shown + 1))
   done <<EOF
 $unread
@@ -638,7 +637,7 @@ print_branch_outcomes_section() {
   local text='' used=0 shown=0 held=0 bytes item_bytes=600 captain_bytes=4000 routine_bytes=2000
   local routine_lines='' routine_count=0 routine_shown=0
   local -a captain_tasks=() captain_lines=() captain_line_bytes=()
-  [ "$ACTOR" = main ] || return 0
+  [ "$ACTOR" = main ] && [ "$SHOW_STATUS" = true ] || return 0
   config=${FM_CONFIG_OVERRIDE:-$FM_HOME/config}
   fm_supervision_host_outcomes_drained "$config" || return 0
   [ -s "$STATE/branch-outcomes.jsonl" ] || return 0

@@ -69,10 +69,10 @@
 #     state dir's task status logs for a captain-relevant line the per-wake
 #     classifier might have missed (e.g. a status verb outside CAPTAIN_RE) and
 #     escalates it.
-#   - Positions are shared, not private: at startup the daemon moves each log's
-#     classified position forward to what a drain has already presented, so
-#     lines handled while it was off are not escalated again, and its own drain
-#     passes --no-status because it shows those sections to nobody.
+#   - At startup the daemon moves each log's classified position forward to the
+#     first actionable line no drain has printed, so lines handled while it was
+#     off are not escalated again; its own drain passes --no-status because it
+#     shows those sections to nobody.
 #
 # The robustness shell from the prior always-inject version is preserved:
 # single-instance lock (portable helper, no flock dependency), crash-loop
@@ -704,20 +704,29 @@ mark_status_seen() {  # <state> <task> <captured-end-offset> <captured-identity>
     "$1/$2.status" "$3" "$4"
 }
 
-# Move each log's classified position forward to what the presentation cursor
-# says a drain has already shown the session. This daemon's markers stand still
-# while it is off, so without this its first catch-all scan re-escalates
-# everything handled in between. Call it before this daemon handles any wake.
-adopt_presented_positions() {  # <state>
-  local state=$1 f task offset ident exclude
+# Move each log's classified position forward to the first actionable line no
+# drain has printed to a session. This daemon's markers stand still while it is
+# off, so without this its first catch-all scan re-escalates everything handled
+# in between. Call it before this daemon handles any wake.
+adopt_shown_positions() {  # <state>
+  local state=$1 f task shown seen record rc offset ident exclude
   exclude=$(status_scan_parent_channel_exclude "$state")
   for f in "$state"/*.status; do
     [ -e "$f" ] || continue
     [ "$f" != "$exclude" ] || continue
     task=$(basename "$f"); task=${task%.status}
-    offset=$(status_presentation_cursor_offset "$f") || continue
-    [ "$offset" -gt "$(status_seen_offset "$state" "$task")" ] || continue
-    ident=$(_fm_open_decisions_file_ident "$f") || continue
+    shown=$(status_shown_spans "$f") || continue
+    [ -n "$shown" ] || continue
+    seen=$(status_seen_offset "$state" "$task")
+    FM_SPAN_SHOWN=$shown status_span_first_actionable_record "$f" "$seen" record
+    rc=$?
+    case "$rc" in
+      0) offset=$FM_SPAN_FIRST_OFFSET ;;
+      1) offset=${record%%$'\t'*} ;;
+      *) continue ;;
+    esac
+    [ "$offset" -gt "$seen" ] || continue
+    ident=${record#*$'\t'}; ident=${ident%%$'\t'*}
     mark_status_seen "$state" "$task" "$offset" "$ident" || true
   done
 }
@@ -2237,7 +2246,7 @@ fm_super_main() {
   afk_active "$STATE" && afk_status="on"
   log "daemon starting (pid $$); target=$TARGET; target_source=$target_source; backend=$BACKEND; backend_source=$backend_source; afk=$afk_status; inject_skip='${FM_INJECT_SKIP:-$INJECT_SKIP_DEFAULT}'; stale_escalate=${FM_STALE_ESCALATE_SECS:-$STALE_ESCALATE_SECS_DEFAULT}s; batch=${FM_ESCALATE_BATCH_SECS:-$ESCALATE_BATCH_SECS_DEFAULT}s"
   migrate_watcher_pause_markers "$STATE"
-  adopt_presented_positions "$STATE"
+  adopt_shown_positions "$STATE"
 
   # --- shutdown: flush buffered escalations, reap child, release lock -------
   local WATCHER_PID="" CUR_TMP=""

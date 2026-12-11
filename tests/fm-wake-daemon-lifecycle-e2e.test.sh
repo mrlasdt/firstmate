@@ -282,7 +282,35 @@ test_daemon_drain_does_not_mark_status_read() {
   pass "lifecycle: a line the daemon drained but never classified still escalates"
 }
 
+# A session-start drain moves the presentation cursor past a whole unread span
+# while printing only some of its lines; only printed lines count as handled.
+test_daemon_start_goes_by_what_a_drain_printed() {
+  local dir state fakebin passed shown
+  dir=$(make_supercase wd-printed)
+  state="$dir/state"
+  fakebin="$dir/fakebin"
+  passed="$state/task-p5.status"
+  shown="$state/task-b6.status"
+
+  printf 'failed: deploy broke, needs a human\nnote: logs attached\n' > "$passed"
+  printf 'done: backstopped crew result\n' > "$shown"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" \
+    || fail "session-start drain failed"
+  grep -F 'note: logs attached' "$dir/drain.out" >/dev/null \
+    || fail "the drain did not print the note: $(cat "$dir/drain.out")"
+  ! grep -F 'deploy broke' "$dir/drain.out" >/dev/null \
+    || fail "fixture: the drain printed the failed line: $(cat "$dir/drain.out")"
+  grep -F 'backstopped crew result' "$dir/drain.out" >/dev/null \
+    || fail "the drain backstop did not print the done line: $(cat "$dir/drain.out")"
+
+  daemon_first_digest "$state" "$fakebin" 'deploy broke' "$dir/first.digest"
+  ! grep -F 'backstopped crew result' "$dir/first.digest" >/dev/null \
+    || fail "a line the backstop printed was escalated again: $(cat "$dir/first.digest")"
+  pass "lifecycle: a daemon start skips only the status lines a drain printed"
+}
+
 test_routine_then_terminal_after_restart
 test_stale_pane_transient_persistent_resume
+test_daemon_start_goes_by_what_a_drain_printed
 test_daemon_start_skips_what_the_main_session_read
 test_daemon_drain_does_not_mark_status_read

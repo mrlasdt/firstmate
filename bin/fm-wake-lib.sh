@@ -3566,6 +3566,9 @@ EOF
     done <<EOF
 $FM_WAKE_UNREAD_LINES
 EOF
+    if [ -n "$endpoint" ]; then
+      STATUS_SHOWN_SPANS="${STATUS_SHOWN_SPANS:-}${status_key%.status}"$'\t'"$offset"$'\t'"$endpoint"$'\n'
+    fi
   done <<EOF
 $manifest
 EOF
