@@ -69,6 +69,10 @@
 #     state dir's task status logs for a captain-relevant line the per-wake
 #     classifier might have missed (e.g. a status verb outside CAPTAIN_RE) and
 #     escalates it.
+#   - Positions are shared, not private: at startup the daemon moves each log's
+#     classified position forward to what a drain has already presented, so
+#     lines handled while it was off are not escalated again, and its own drain
+#     passes --no-status because it shows those sections to nobody.
 #
 # The robustness shell from the prior always-inject version is preserved:
 # single-instance lock (portable helper, no flock dependency), crash-loop
@@ -698,6 +702,24 @@ status_seen_offset() {  # <state> <task>
 mark_status_seen() {  # <state> <task> <captured-end-offset> <captured-identity>
   status_presentation_marker_commit "$(_seen_status_path "$1" "$2")" \
     "$1/$2.status" "$3" "$4"
+}
+
+# Move each log's classified position forward to what the presentation cursor
+# says a drain has already shown the session. This daemon's markers stand still
+# while it is off, so without this its first catch-all scan re-escalates
+# everything handled in between. Call it before this daemon handles any wake.
+adopt_presented_positions() {  # <state>
+  local state=$1 f task offset ident exclude
+  exclude=$(status_scan_parent_channel_exclude "$state")
+  for f in "$state"/*.status; do
+    [ -e "$f" ] || continue
+    [ "$f" != "$exclude" ] || continue
+    task=$(basename "$f"); task=${task%.status}
+    offset=$(status_presentation_cursor_offset "$f") || continue
+    [ "$offset" -gt "$(status_seen_offset "$state" "$task")" ] || continue
+    ident=$(_fm_open_decisions_file_ident "$f") || continue
+    mark_status_seen "$state" "$task" "$offset" "$ident" || true
+  done
 }
 
 # Advance the offset for every task a per-wake classification escalated, so the
@@ -2034,7 +2056,7 @@ handle_durable_wakes() {  # <watcher-reason> <state>
   local handled=0 failed=0 ack_through ack_generation
   out=$(mktemp "$state/.subsuper-wake-drain.XXXXXX") || return 1
   err=$(mktemp "$state/.subsuper-wake-drain.XXXXXX") || { rm -f "$out"; return 1; }
-  if ! "$FM_DAEMON_DIR/fm-wake-drain.sh" > "$out" 2> "$err"; then
+  if ! "$FM_DAEMON_DIR/fm-wake-drain.sh" --no-status > "$out" 2> "$err"; then
     cat "$err" >&2
     rm -f "$out" "$err"
     return 1
@@ -2215,6 +2237,7 @@ fm_super_main() {
   afk_active "$STATE" && afk_status="on"
   log "daemon starting (pid $$); target=$TARGET; target_source=$target_source; backend=$BACKEND; backend_source=$backend_source; afk=$afk_status; inject_skip='${FM_INJECT_SKIP:-$INJECT_SKIP_DEFAULT}'; stale_escalate=${FM_STALE_ESCALATE_SECS:-$STALE_ESCALATE_SECS_DEFAULT}s; batch=${FM_ESCALATE_BATCH_SECS:-$ESCALATE_BATCH_SECS_DEFAULT}s"
   migrate_watcher_pause_markers "$STATE"
+  adopt_presented_positions "$STATE"
 
   # --- shutdown: flush buffered escalations, reap child, release lock -------
   local WATCHER_PID="" CUR_TMP=""

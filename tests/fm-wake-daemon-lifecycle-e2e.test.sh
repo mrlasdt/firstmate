@@ -167,5 +167,122 @@ test_stale_pane_transient_persistent_resume() {
   pass "lifecycle: stale pane transient self-handles, persistent escalates once and clears, resumed clears quietly"
 }
 
+# --- Phase 3: a daemon start carries only what the main session has not read --
+# Main-session turns with no daemon: the real watcher wakes, the real drain
+# presents and the wake is acknowledged, until the appended status has signaled.
+# Other due wakes (a recovery resurface) can come first.
+main_session_reads() {  # <state> <fakebin> <dir>
+  local state=$1 fakebin=$2 dir=$3 turn=0
+  while [ "$turn" -lt 4 ]; do
+    run_watcher_once "$state" "$fakebin" "$dir/watch.out" || fail "watcher did not wake the main session"
+    rm -f "$state/.afk"
+    FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" \
+      || fail "main session drain failed"
+    ack_handled_wakes "$state" "$dir/drain.err" || fail "main session acknowledgement failed"
+    ! grep -q '^signal:' "$dir/watch.out" || return 0
+    turn=$((turn + 1))
+  done
+  fail "the appended status never signaled the main session: $(cat "$dir/watch.out")"
+}
+
+daemon_read_every_log() {  # <state>
+  local f task
+  for f in "$1"/*.status; do
+    task=$(basename "$f" .status)
+    [ "$(status_seen_offset "$1" "$task")" -eq "$(wc -c < "$f")" ] || return 1
+  done
+}
+
+# Run the real daemon until its first pass has read every log and buffered
+# <needle>, keep that buffer (everything its first digest would carry) in <out>,
+# then stop it.
+daemon_first_digest() {  # <state> <fakebin> <needle> <out>
+  local state=$1 fakebin=$2 needle=$3 out=$4 pid i=0
+  printf 'quiet\n' > "$state/.afk"
+  rm -f "$state/.subsuper-escalations" "$state/.subsuper-last-scan" "$state/.subsuper-last-housekeep"
+  PATH="$fakebin:$PATH" FM_STATE_OVERRIDE="$state" FM_SUPERVISOR_BACKEND=tmux \
+    FM_SUPERVISOR_TARGET=firstmate:supervisor FM_ESCALATE_BATCH_SECS=999999 FM_MAX_DEFER_SECS=0 \
+    FM_HOUSEKEEPING_TICK=1 FM_POLL=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 \
+    "$DAEMON" > "$out.daemon" 2>&1 &
+  pid=$!
+  while [ "$i" -lt 300 ] \
+    && ! { daemon_read_every_log "$state" && grep -F "$needle" "$state/.subsuper-escalations" >/dev/null 2>&1; }; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  cp "$state/.subsuper-escalations" "$out" 2>/dev/null || : > "$out"
+  kill -TERM "$pid" 2>/dev/null || true
+  wait_for_exit "$pid" 100 || fail "daemon did not stop: $(cat "$out.daemon")"
+  rm -f "$state/.afk" "$state/.subsuper-escalations"
+  grep -F "$needle" "$out" >/dev/null \
+    || fail "the first digest never carried the unread line '$needle': $(cat "$out" "$out.daemon")"
+}
+
+test_daemon_start_skips_what_the_main_session_read() {
+  local dir state fakebin mate crew
+  dir=$(make_supercase wd-handled)
+  state="$dir/state"
+  fakebin="$dir/fakebin"
+  mate="$state/mate.status"
+  crew="$state/task-c3.status"
+  mkdir -p "$dir/config"
+  printf 'mate\n' > "$dir/config/quiet-secondmates"
+  printf 'kind=secondmate\n' > "$state/mate.meta"
+  export FM_CONFIG_OVERRIDE="$dir/config"
+
+  # No daemon has ever run here: the main session read these itself.
+  printf 'done [corr=0123456789abcdef]: old mate result\nnote: old mate note\n' > "$mate"
+  printf 'done: old crew result\n' > "$crew"
+  main_session_reads "$state" "$fakebin" "$dir"
+
+  # A routine mate line lands while no session runs, so nobody has read it.
+  printf 'done [corr=0123456789abcdef]: unread mate result one\n' >> "$mate"
+  daemon_first_digest "$state" "$fakebin" 'unread mate result one' "$dir/first.digest"
+  ! grep -F 'old ' "$dir/first.digest" >/dev/null \
+    || fail "the first daemon start re-escalated lines already read: $(cat "$dir/first.digest")"
+
+  # The daemon stops, the main session reads more on its own, and the next
+  # start must not hand those back either.
+  printf 'done: later crew result\n' >> "$crew"
+  main_session_reads "$state" "$fakebin" "$dir"
+  printf 'done [corr=0123456789abcdef]: unread mate result two\n' >> "$mate"
+  daemon_first_digest "$state" "$fakebin" 'unread mate result two' "$dir/second.digest"
+  ! grep -E 'old |later crew result|unread mate result one' "$dir/second.digest" >/dev/null \
+    || fail "a daemon restart re-escalated lines already handled: $(cat "$dir/second.digest")"
+  unset FM_CONFIG_OVERRIDE
+  pass "lifecycle: a daemon start carries only the status lines nobody has handled"
+}
+
+# The daemon's own drain shows its status sections to nobody, so it must not
+# count as the main session having read them.
+test_daemon_drain_does_not_mark_status_read() {
+  local dir state fakebin mate other
+  dir=$(make_supercase wd-unread)
+  state="$dir/state"
+  fakebin="$dir/fakebin"
+  mate="$state/mate.status"
+  other="$state/task-o4.status"
+  mkdir -p "$dir/config"
+  printf 'mate\n' > "$dir/config/quiet-secondmates"
+  printf 'kind=secondmate\n' > "$state/mate.meta"
+  export FM_CONFIG_OVERRIDE="$dir/config"
+  printf 'note: bootstrap\n' > "$mate"
+  main_session_reads "$state" "$fakebin" "$dir"
+
+  # The daemon drains a wake for another task while a mate line it has not yet
+  # classified is waiting, and stops before its catch-all scan reaches it.
+  printf 'working: building\n' > "$other"
+  run_watcher_once "$state" "$fakebin" "$dir/watch.out" || fail "watcher did not wake for the other task"
+  printf 'done [corr=0123456789abcdef]: waiting mate result\n' >> "$mate"
+  FM_STATE_OVERRIDE="$state" handle_durable_wakes "$(cat "$dir/watch.out")" "$state" >/dev/null 2>&1 \
+    || fail "the daemon could not handle the other task's wake"
+  rm -f "$state/.afk"
+  daemon_first_digest "$state" "$fakebin" 'waiting mate result' "$dir/next.digest"
+  unset FM_CONFIG_OVERRIDE
+  pass "lifecycle: a line the daemon drained but never classified still escalates"
+}
+
 test_routine_then_terminal_after_restart
 test_stale_pane_transient_persistent_resume
+test_daemon_start_skips_what_the_main_session_read
+test_daemon_drain_does_not_mark_status_read
