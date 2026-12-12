@@ -2425,6 +2425,41 @@ status_new_lines_since_cursor() {  # <status-file> [<captured-end-offset>] [<wit
   return "$rc"
 }
 
+# Print "<key>\t<end>" for each decision opening that is still live in the span
+# between the persisted presentation offset and <captured-end-offset>, where
+# <end> is the byte the opening line ends at. An opening before that offset was
+# printed by an earlier drain, which recorded it then.
+status_open_decision_ends() {  # <status-file> <captured-end-offset>
+  local f=$1 captured_end=$2 cf offset chunk_file line position number=0 origins origin key
+  [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || return 0
+  case "$captured_end" in ''|*[!0-9]*) return 1 ;; esac
+  offset=$(status_presentation_cursor_offset "$f") || return 1
+  case "$offset" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$offset" -lt "$captured_end" ] || return 0
+  cf=$(_fm_open_decisions_cursor_path "$f")
+  chunk_file="$cf.origins.$$"
+  _fm_status_read_span "$f" "$offset" "$((captured_end - offset))" > "$chunk_file" 2>/dev/null \
+    || { rm -f "$chunk_file"; return 1; }
+  origins=$(_fm_status_open_decision_origins "$chunk_file" "$(_fm_status_kind "$f")") \
+    || { rm -f "$chunk_file"; return 1; }
+  if [ -n "$origins" ]; then
+    position=$offset
+    while IFS= read -r line || [ -n "$line" ]; do
+      number=$((number + 1))
+      _fm_byte_length "$line"
+      position=$((position + REPLY + 1))
+      [ "$position" -le "$captured_end" ] || position=$captured_end
+      while IFS=$(printf '\t') read -r key origin; do
+        [ "$origin" = "$number" ] && printf '%s\t%s\n' "$key" "$position"
+      done <<EOF
+$origins
+EOF
+    done < "$chunk_file"
+  fi
+  rm -f "$chunk_file"
+  return 0
+}
+
 # Quiet secondmates (config/quiet-secondmates, docs/configuration.md).
 #
 # A home may list persistent secondmate ids, one per line ("#" starts a comment),

@@ -309,8 +309,36 @@ test_daemon_start_goes_by_what_a_drain_printed() {
   pass "lifecycle: a daemon start skips only the status lines a drain printed"
 }
 
+# The OPEN DECISIONS section prints a decision line to the session, so a daemon
+# start counts it as shown; a decision no drain printed is still escalated.
+test_daemon_start_goes_by_what_open_decisions_printed() {
+  local dir state fakebin shown unseen
+  dir=$(make_supercase wd-decisions)
+  state="$dir/state"
+  fakebin="$dir/fakebin"
+  shown="$state/task-d7.status"
+  unseen="$state/task-n8.status"
+
+  printf 'needs-decision [key=pick-db]: choose a database\nnote: schema attached\n' > "$shown"
+  printf 'note: first mate note\n' > "$unseen"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" \
+    || fail "session-start drain failed"
+  grep -F 'choose a database' "$dir/drain.out" >/dev/null \
+    || fail "the drain did not print the open decision: $(cat "$dir/drain.out")"
+
+  printf 'failed: later build broke\n' >> "$shown"
+  printf 'needs-decision [key=never-printed]: unseen call\n' >> "$unseen"
+  daemon_first_digest "$state" "$fakebin" 'unseen call' "$dir/first.digest"
+  grep -F 'later build broke' "$dir/first.digest" >/dev/null \
+    || fail "a line no drain printed was not escalated: $(cat "$dir/first.digest")"
+  ! grep -F 'choose a database' "$dir/first.digest" >/dev/null \
+    || fail "a decision the drain printed was escalated again: $(cat "$dir/first.digest")"
+  pass "lifecycle: a daemon start skips decisions a drain printed and escalates the ones it did not"
+}
+
 test_routine_then_terminal_after_restart
 test_stale_pane_transient_persistent_resume
 test_daemon_start_goes_by_what_a_drain_printed
 test_daemon_start_skips_what_the_main_session_read
 test_daemon_drain_does_not_mark_status_read
+test_daemon_start_goes_by_what_open_decisions_printed

@@ -481,7 +481,7 @@ EOF
 # common case.
 print_open_decisions_section() {
   local snapshot=${1:-} open task key verb note line item_bytes=220 global_bytes=4000
-  local output='' used=0 shown=0 omitted=0 bytes
+  local output='' used=0 shown=0 omitted=0 bytes shown_keys='' endpoint ident end
 
   if [ -n "$snapshot" ]; then
     open=$(scan_open_decisions_snapshot "$STATE" "$snapshot") || return 1
@@ -515,11 +515,28 @@ print_open_decisions_section() {
 "
     used=$((used + bytes))
     shown=$((shown + 1))
+    shown_keys="$shown_keys$task"$'\t'"$key"$'\n'
   done <<EOF
 $open
 EOF
 
   [ "$shown" -gt 0 ] || [ "$omitted" -gt 0 ] || return 0
+  if [ -n "$snapshot" ] && [ -n "$shown_keys" ]; then
+    while IFS=$(printf '\t') read -r task endpoint ident; do
+      [ -n "$task" ] || continue
+      case $'\n'"$shown_keys" in *$'\n'"$task"$'\t'*) ;; *) continue ;; esac
+      open=$(status_open_decision_ends "$STATE/$task.status" "$endpoint") || return 1
+      while IFS=$(printf '\t') read -r key end; do
+        [ -n "$key" ] || continue
+        case $'\n'"$shown_keys" in *$'\n'"$task"$'\t'"$key"$'\n'*) ;; *) continue ;; esac
+        STATUS_SHOWN_SPANS="$STATUS_SHOWN_SPANS$task"$'\t'"$((end - 1))"$'\t'"$end"$'\n'
+      done <<EOF
+$open
+EOF
+    done <<EOF
+$snapshot
+EOF
+  fi
   printf 'OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):\n' || return 1
   printf '%s' "$output" || return 1
   if [ "$omitted" -gt 0 ]; then
