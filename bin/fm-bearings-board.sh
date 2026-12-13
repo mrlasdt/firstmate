@@ -57,8 +57,9 @@
 # DECISION WRITE-UPS. A decision card MAY carry `brief`, the full write-up of the
 # call (question, why it matters, background, each option's consequence, the
 # recommendation and its reason), in the shape bin/fm-decision-brief-lib.sh owns;
-# the template renders it as readable sections plus an expandable "brief me"
-# view, and a card without one renders as before. The write-up is stored with the
+# the template shows a card's code, title and option labels, and keeps the
+# write-up (or, without one, about/decide and option hints) behind "brief me".
+# The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
 # decision card from that stored record by task id, replacing any copy the
 # composer attached. Whichever write-up a card ends up with, its recommendation
