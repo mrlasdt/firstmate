@@ -1,0 +1,246 @@
+== primary and each second mate write to their own list ==
+
+[primary]$ bin/fm-tasks-axi.sh add main-release Cut the main release --repo firstmate --kind ship
+ok: added main-release (ship, repo firstmate) -> Queued
+task:
+  id: main-release
+  title: Cut the main release
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-13
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start main-release` to move it to in flight
+  - Run `tasks-axi block main-release --by <other>` to record a dependency
+(exit 0)
+
+[primary]$ bin/fm-tasks-axi.sh add mon-alerts Tune monitoring alerts --repo firstmate --kind ship
+ok: added mon-alerts (ship, repo firstmate) -> Queued
+task:
+  id: mon-alerts
+  title: Tune monitoring alerts
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-13
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start mon-alerts` to move it to in flight
+  - Run `tasks-axi block mon-alerts --by <other>` to record a dependency
+(exit 0)
+
+[primary]$ bin/fm-tasks-axi.sh add mon-dash Build monitoring dashboard --repo firstmate --kind ship
+ok: added mon-dash (ship, repo firstmate) -> Queued
+task:
+  id: mon-dash
+  title: Build monitoring dashboard
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-13
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start mon-dash` to move it to in flight
+  - Run `tasks-axi block mon-dash --by <other>` to record a dependency
+(exit 0)
+
+[monbot]$ bin/fm-tasks-axi.sh add mon-own Monbot's own follow-up --repo firstmate --kind ship
+ok: added mon-own (ship, repo firstmate) -> Queued
+task:
+  id: mon-own
+  title: Monbot's own follow-up
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: ship
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-13
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start mon-own` to move it to in flight
+  - Run `tasks-axi block mon-own --by <other>` to record a dependency
+(exit 0)
+
+[sandbox]$ bin/fm-tasks-axi.sh add sbx-own Sandbox's own experiment --repo firstmate --kind scout
+ok: added sbx-own (scout, repo firstmate) -> Queued
+task:
+  id: sbx-own
+  title: Sandbox's own experiment
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: scout
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-13
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start sbx-own` to move it to in flight
+  - Run `tasks-axi block sbx-own --by <other>` to record a dependency
+(exit 0)
+
+[monbot]$ bin/fm-tasks-axi.sh start mon-own
+ok: start mon-own -> In flight
+help[1]:
+  - Run `tasks-axi done mon-own --pr <url>` when it ships
+(exit 0)
+
+[monbot]$ bin/fm-tasks-axi.sh list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  mon-own,in_flight,ship,firstmate,Monbot's own follow-up
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit 0)
+
+[sandbox]$ bin/fm-tasks-axi.sh list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  sbx-own,queued,scout,firstmate,Sandbox's own experiment
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit 0)
+
+[primary]$ bin/fm-tasks-axi.sh list
+count: 3
+tasks[3]{id,state,kind,repo,title}:
+  main-release,queued,ship,firstmate,Cut the main release
+  mon-alerts,queued,ship,firstmate,Tune monitoring alerts
+  mon-dash,queued,ship,firstmate,Build monitoring dashboard
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit 0)
+
+== a second mate cannot see or finish a main task ==
+
+[monbot]$ bin/fm-tasks-axi.sh show main-release
+error: "Task \"main-release\" not found in this backlog"
+code: NOT_FOUND
+help[1]: Run `tasks-axi list` to see existing tasks
+(exit 1)
+
+[monbot]$ bin/fm-tasks-axi.sh done main-release
+error: "Task \"main-release\" not found in this backlog"
+code: NOT_FOUND
+help[1]: Run `tasks-axi list` to see existing tasks
+(exit 1)
+primary backlog unchanged: yes
+
+== leftover owners file from the shared list is ignored ==
+
+[monbot]$ bin/fm-tasks-axi.sh list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  mon-own,in_flight,ship,firstmate,Monbot's own follow-up
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit 0)
+
+[primary]$ bin/fm-tasks-axi.sh list
+count: 3
+tasks[3]{id,state,kind,repo,title}:
+  main-release,queued,ship,firstmate,Cut the main release
+  mon-alerts,queued,ship,firstmate,Tune monitoring alerts
+  mon-dash,queued,ship,firstmate,Build monitoring dashboard
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit 0)
+
+== handoff physically moves queued tasks into the mate's own list ==
+
+[primary]$ bin/fm-backlog-handoff.sh monbot mon-alerts mon-dash
+handed off 2 item(s) to monbot: mon-alerts mon-dash
+  into /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/monbot/data/backlog.md
+error: handed off work to secondmate monbot, but no live receiver endpoint is recorded; the destination backlog is durable and the receiver was not woken
+(exit 1)
+
+--- primary data/backlog.md ---
+# Backlog
+
+## In flight
+## Queued
+- [ ] main-release - Cut the main release (repo: firstmate) (kind: ship) (since 2026-12-13)
+## Done
+--- monbot data/backlog.md ---
+# Backlog
+
+## In flight
+- [ ] mon-own - Monbot's own follow-up (repo: firstmate) (kind: ship) (since 2026-12-13)
+## Queued
+- [ ] mon-alerts - Tune monitoring alerts (repo: firstmate) (kind: ship) (since 2026-12-13)
+- [ ] mon-dash - Build monitoring dashboard (repo: firstmate) (kind: ship) (since 2026-12-13)
+## Done
+--- sandbox data/backlog.md ---
+# Backlog
+
+## In flight
+## Queued
+- [ ] sbx-own - Sandbox's own experiment (repo: firstmate) (kind: scout) (since 2026-12-13)
+## Done
+--- owner/lock files anywhere in the three homes ---
+/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/monbot/data:
+backlog.md
+charter.md
+projects.md
+
+/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/primary/data:
+backlog.md
+monbot
+sandbox
+secondmates.md
+
+/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/sandbox/data:
+backlog.md
+charter.md
+projects.md

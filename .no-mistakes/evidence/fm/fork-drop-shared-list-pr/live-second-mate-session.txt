@@ -1,0 +1,59 @@
+# Real Claude second mate session in the lab monbot home (tmux capture, tool output expanded)
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Sonnet 5.5 with high effort · Claude Ultra
+ ▝▝   ▝▝   /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/monbot
+❯ Lab check, do only this: run bin/fm-tasks-axi.sh list, then run bin/fm-tasks-axi.sh add mate-live "Added by the live monbot session", then run bin/fm-tasks-axi.sh list again.
+  Report the task ids you see and nothing else. Do not run any other command.
+⏺ Bash(bin/fm-tasks-axi.sh list)
+  ⎿  count: 3
+     tasks[3]{id,state,kind,repo,title}:
+       mon-own,in_flight,ship,firstmate,Monbot's own follow-up
+       mon-alerts,queued,ship,firstmate,Tune monitoring alerts
+       mon-dash,queued,ship,firstmate,Build monitoring dashboard
+     help[2]:
+       - Run `tasks-axi show <id>` for full notes on a task
+       - Run `tasks-axi ready` to see unblocked queued work
+⏺ Bash(bin/fm-tasks-axi.sh add mate-live "Added by the live monbot session")
+  ⎿  ok: added mate-live -> Queued
+     task:
+       id: mate-live
+       title: Added by the live monbot session
+       state: queued
+       blocked: no
+       blocked_by: none
+       held: no
+       hold_reason: "-"
+       hold_kind: "-"
+       hold_until: "-"
+       kind: task
+       repo: "-"
+       priority: "-"
+       created: 2026-12-13
+       closed: "-"
+       deps: none
+       links: none
+       body: ""
+     help[2]:
+       - Run `tasks-axi start mate-live` to move it to in flight
+       - Run `tasks-axi block mate-live --by <other>` to record a dependency
+⏺ Bash(bin/fm-tasks-axi.sh list)
+  ⎿  count: 4
+     tasks[4]{id,state,kind,repo,title}:
+       mon-own,in_flight,ship,firstmate,Monbot's own follow-up
+       mon-alerts,queued,ship,firstmate,Tune monitoring alerts
+       mon-dash,queued,ship,firstmate,Build monitoring dashboard
+       mate-live,queued,task,"-",Added by the live monbot session
+     help[2]:
+       - Run `tasks-axi show <id>` for full notes on a task
+       - Run `tasks-axi ready` to see unblocked queued work
+                                                                                                                                                         08:00 PM claude-sonnet-5-5
+⏺ Captain, first list: mon-own, mon-alerts, mon-dash
+  Second list: mon-own, mon-alerts, mon-dash, mate-live
+✻ Baked for 12s · done 8:00 PM
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in code · ? for shortcuts                                                                      verbose
+
+--- after the session: which list got mate-live? ---
+primary/data/backlog.md: 0 line(s) mention mate-live
+monbot/data/backlog.md: 1 line(s) mention mate-live
+sandbox/data/backlog.md: 0 line(s) mention mate-live

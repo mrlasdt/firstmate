@@ -1,0 +1,101 @@
+== a second mate dispatches and tears down its own task: the row moves in its own list ==
+
+[second mate]$ bin/fm-tasks-axi.sh add scout-a Scout the demo project --repo demo --kind scout
+ok: added scout-a (scout, repo demo) -> Queued
+task:
+  id: scout-a
+  title: Scout the demo project
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: scout
+  repo: demo
+  priority: "-"
+  created: 2026-12-13
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start scout-a` to move it to in flight
+  - Run `tasks-axi block scout-a --by <other>` to record a dependency
+(exit 0)
+
+[second mate]$ bin/fm-brief.sh scout-a demo --scout
+scaffolded: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/matelab/data/scout-a/brief.md (scout; replace {TASK} and {FIRSTMATE_SPEC})
+(exit 0)
+
+[second mate]$ bin/fm-spawn.sh scout-a /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/matelab/projects/demo --scout --harness sleep 600
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/matelab
+spawned scout-a harness=sleep kind=scout window=spawn:fm-scout-a worktree=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/fakehome/.treehouse/fm-secondmate/0b267777b2d636e6adb508b283e3e5d32c7eb101/.treehouse/demo-082ee6/1/demo
+(exit 0)
+--- second mate data/backlog.md ---
+# Backlog
+
+## In flight
+- [ ] scout-a - Scout the demo project (repo: demo) (kind: scout) (since 2026-12-13)
+## Queued
+## Done
+--- primary data/backlog.md mentions scout-a: 0 line(s) ---
+
+[second mate]$ bin/fm-captain-hold.sh complete scout-a --none
+complete: scout-a captain-call inventory reviewed
+(exit 0)
+
+[second mate]$ bin/fm-teardown.sh scout-a
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/matelab
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+REFUSED: cannot resolve the primary home for marked secondmate monbot; refusing cleanup without its durable parent binding.
+(exit 1)
+--- second mate data/backlog.md ---
+# Backlog
+
+## In flight
+- [ ] scout-a - Scout the demo project (repo: demo) (kind: scout) (since 2026-12-13)
+## Queued
+## Done
+--- primary data/backlog.md mentions scout-a: 0 line(s) ---
+
+(primary registry now names this home as monbot - the earlier refusal was a lab setup mistake)
+[second mate]$ bin/fm-teardown.sh scout-a
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/matelab
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+REFUSED: cannot resolve the primary home for marked secondmate monbot; refusing cleanup without its durable parent binding.
+(exit 1)
+--- second mate data/backlog.md ---
+# Backlog
+
+## In flight
+- [ ] scout-a - Scout the demo project (repo: demo) (kind: scout) (since 2026-12-13)
+## Queued
+## Done
+--- primary data/backlog.md mentions scout-a: 0 line(s) ---
+
+(lab primary now records this home as monbot, as a real second mate spawn would)
+[second mate]$ bin/fm-teardown.sh scout-a
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/matelab
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+teardown: reaping leaked worktree process(es) for scout-a: 71890 75516
+teardown: force-killing leaked worktree process(es) for scout-a: 71890
+🌳 Worktree returned to pool.
+teardown scout-a complete (window spawn:fm-scout-a, worktree /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/fakehome/.treehouse/fm-secondmate/0b267777b2d636e6adb508b283e3e5d32c7eb101/.treehouse/demo-082ee6/1/demo)
+Backlog: scout-a is closed in /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/matelab/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+(exit 0)
+--- second mate data/backlog.md ---
+# Backlog
+
+## In flight
+## Queued
+## Done
+- [x] scout-a - Scout the demo project data/scout-a/report.md (repo: demo) (kind: scout) (reported 2026-12-13)
+--- primary data/backlog.md mentions scout-a: 0 line(s) ---

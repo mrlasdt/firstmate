@@ -1,0 +1,55 @@
+$ bin/fm-fleet-snapshot.sh --json   (run as the primary; .backlog and .secondmate_current condensed with jq)
+{
+  "primary_own_list": [
+    {
+      "id": "main-release",
+      "state": "queued"
+    }
+  ],
+  "second_mates": [
+    {
+      "id": "monbot",
+      "home": "monbot",
+      "read_from": "monbot",
+      "queued": [
+        "mon-dash",
+        "mon-alerts"
+      ],
+      "captain_questions": [
+        "Tune monitoring alerts: Which pager should alerts use?"
+      ]
+    },
+    {
+      "id": "sandbox",
+      "home": "sandbox",
+      "read_from": "sandbox",
+      "queued": [
+        "sbx-own"
+      ],
+      "captain_questions": [
+        "Sandbox's own experiment: Keep the experiment running?"
+      ]
+    }
+  ]
+}
+
+$ bin/fm-fleet-view.sh
+# Fleet View
+
+Schema: fm-fleet-snapshot.v1
+Home: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/primary
+
+## Under Way
+No live task metadata found.
+
+## Queued
+| ID | Title | Repo | Kind | Blocked By | Artifact |
+| --- | --- | --- | --- | --- | --- |
+| main-release | Cut the main release | firstmate | ship | - | - |
+
+## Done
+No done backlog records found.
+
+## Secondmates
+For kind=secondmate, bearings selects validated structured state from that registered home; parent events and bounded terminal evidence are fallback-only supplements and never current-state authority.
+(exit 0)

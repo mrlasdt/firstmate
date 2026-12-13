@@ -1,0 +1,40 @@
+== primary's hold-write-check governs a second mate writing to its own list ==
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-alerts --reason REJECT this wording
+primary checker ran for mon-alerts with FM_HOME=monbot
+primary rule: reason rejected
+(exit 1)
+monbot list unchanged: yes
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-alerts --reason Which pager should alerts use?
+mon-alerts
+(exit 0)
+
+[sandbox]$ bin/fm-captain-hold.sh hold sbx-own --reason Keep the experiment running?
+sbx-own
+(exit 0)
+--- monbot data/backlog.md ---
+# Backlog
+
+## In flight
+- [ ] mon-own - Monbot's own follow-up (repo: firstmate) (kind: ship) (since 2026-12-13)
+## Queued
+- [ ] mon-alerts - Tune monitoring alerts (repo: firstmate) (kind: ship) (since 2026-12-13) (hold: fm-hold-v1:V2hpY2ggcGFnZXIgc2hvdWxkIGFsZXJ0cyB1c2U/) (hold-kind: captain)
+  Captain hold set: 2026-12-13T12:58:55Z
+- [ ] mon-dash - Build monitoring dashboard (repo: firstmate) (kind: ship) (since 2026-12-13)
+## Done
+primary list mentions no mate task: 0 matching lines
+
+== adversarial: parent record points at a primary home that no longer exists ==
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-dash --reason Should be refused
+fm-captain-hold: secondmate parent home is not an existing directory: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/moved-away
+(exit 1)
+monbot list unchanged: yes
+
+== adversarial: garbled parent record ==
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-dash --reason Should be refused
+fm-captain-hold: secondmate parent record is unreadable: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Kl6yaR/monbot/.fm-secondmate-parent
+(exit 1)
+monbot list unchanged: yes

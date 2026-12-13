@@ -1,0 +1,47 @@
+$ bin/fm-bearings-snapshot.sh   (run as the primary)
+schema: fm-bearings.v1
+home: fm-lab.Kl6yaR/primary
+generated: "2026-12-13T12:59:32Z"
+prs: "not_requested (run: /bearings include PRs)"
+contributions: 
+  scope: owned contributions per home
+  known: 0
+  checked: 0
+  counts: 
+    captain: 0
+    fleet: 0
+    maintainer: 0
+    nobody: 0
+  complete: true
+  proven_clear: true
+  unmeasured_homes: 0
+  unreadable_records: 0
+  unmeasured: 0
+  stale_verdicts: 0
+  missing_verdicts: 0
+  captain_omitted: 0
+  captain: []
+in_flight: []
+secondmates[2]{id,state,doing,provenance,freshness,age_seconds,contradiction,reason}:
+  monbot,captain_decision,Tune monitoring alerts,structured-home,fresh,34,false,"structured home state invalid: in-flight backlog item has no child metadata: mon-own"
+  sandbox,captain_decision,Sandbox's own experiment,structured-home,fresh,30,false,"-"
+secondmate_reconcile[2]{id,spawn_gen,host,kind,ids}:
+  monbot,null,null,orphan_in_flight,"[\"mon-own\"]"
+  sandbox,null,null,null,"[]"
+decisions_open[2]{id,key,verb,summary,question,owner}:
+  monbot/mon-alerts,mon-alerts,captain-hold,"Tune monitoring alerts: Which pager should alerts use?","Tune monitoring alerts: Which pager should alerts use?",monbot
+  sandbox/sbx-own,sbx-own,captain-hold,"Sandbox's own experiment: Keep the experiment running?","Sandbox's own experiment: Keep the experiment running?",sandbox
+landed: []
+gates[2]{id,title,blocked_by,reason,owner,filed}:
+  main-release,Cut the main release,"-","-",(main),2026-12-13
+  mon-dash,Build monitoring dashboard,"-","-",monbot,2026-12-13
+reports: []
+recorded_prs: []
+omitted[7]{surface,reveal}:
+  backlog item bodies,"--fields bodies"
+  task paths,"--fields paths"
+  watch/steer actions,"--fields actions"
+  healthy endpoint detail,"--fields endpoints"
+  full gate title and reason text,"--fields gate-text"
+  full scout-report inventory,"--all-reports"
+  live PR discovery + checks,"--include-prs"
