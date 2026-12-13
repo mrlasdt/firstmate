@@ -1227,6 +1227,8 @@ resolve_hold_write_check_config() {
   if fm_parent_channel_home_id "$FM_HOME" >/dev/null 2>&1 && { [ -e "$record" ] || [ -L "$record" ]; }; then
     fm_secondmate_parent_record_parse "$record" || fail "secondmate parent record is unreadable: $record"
     if [ "$FM_SECONDMATE_PARENT_ROUTE" = local ]; then
+      [ -d "$FM_SECONDMATE_PARENT_HOME" ] \
+        || fail "secondmate parent home is not an existing directory: $FM_SECONDMATE_PARENT_HOME"
       printf '%s/config/hold-write-check\n' "$FM_SECONDMATE_PARENT_HOME"
       return 0
     fi
