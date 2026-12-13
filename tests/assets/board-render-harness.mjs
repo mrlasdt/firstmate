@@ -6,9 +6,12 @@
 // Prints one JSON document:
 //   { stats:[{n,label}], captains_call:[text], underway:[{title,sub,badges}],
 //     charted:[{title,sub,badges,pickable}], empty, more, error,
-//     cards:[{title, sections:[{k,v}], options:[{label,hint,rec}],
-//             briefMe:null|{label, before:{hidden,expanded,label,inlineHidden}, after:{...same},
-//                           full:[{k,v}], fullOptions:[text]}]} }
+//     cards:[{title, badges, shown:[text], options:[{label,hint,rec,row,rowClickable}],
+//             briefMe:null|{before:{hidden,expanded,label}, after:{...same},
+//                           sections:[{k,v:[bullet]}], options:[{label,consequence:[bullet]}]},
+//             answer:{prompt,data}|null}] }
+// "shown" is the card's text before anything is expanded. "answer" is what the
+// card queues when its first radio is checked and its form submitted.
 import { readFileSync } from "node:fs";
 
 const html = readFileSync(process.argv[2], "utf8");
@@ -96,6 +99,10 @@ globalThis.TextEncoder = TextEncoder;
 const script = html.slice(html.indexOf("<script>") + "<script>".length, html.lastIndexOf("</script>"));
 new Function(script)();
 
+const all = (n, match) => n.children.flatMap((c) => [...(match(c) ? [c] : []), ...all(c, match)]);
+const visibleText = (n) =>
+  n.hidden ? [] : n.children.length ? n.children.flatMap(visibleText) : n.textContent ? [n.textContent] : [];
+
 const badgesOf = (row) =>
   row.children
     .filter((c) => c.className.includes("fm-badge"))
@@ -137,46 +144,66 @@ const errorText = [...byId.entries()]
 const empty = ch.children.filter((c) => c.className.includes("bb-empty")).map((c) => c.textContent);
 const more = ch.children.filter((c) => c.className.includes("bb-morechip")).map((c) => c.textContent);
 
-// Captain's Call cards: the title, the decision write-up sections, each option
-// with its one-line hint/consequence, and the "brief me" control exercised by a
-// real click so the expandable full view is asserted as rendered, not as source.
+// Captain's Call cards: what shows by default, the "brief me" view opened by a
+// real click, and the answer queued by checking a radio and submitting.
 const classOf = (n) => n.className.split(/\s+/);
 const firstWith = (n, cls) => n.querySelectorAll("." + cls)[0];
-const secsOf = (box) =>
-  box.children.filter((c) => classOf(c).includes("bb-brief__sec")).map((sec) => ({
-    k: firstWith(sec, "bb-brief__k")?.textContent ?? "",
-    v: firstWith(sec, "bb-brief__v")?.textContent ?? "",
-  }));
+const textsOf = (n) => all(n, (c) => classOf(c).includes("bb-brief__li")).map((li) => li.textContent);
+globalThis.FormData = class {
+  constructor(form) {
+    this.values = new Map();
+    for (const input of all(form, (c) => c.tagName === "input")) {
+      if (input.type !== "radio" || input.checked) this.values.set(input.name, input.value);
+    }
+  }
+  get(name) { return this.values.get(name) ?? null; }
+};
+const queued = [];
+window.lavish = { queuePrompt: (prompt, opts) => queued.push({ prompt, data: opts.data }) };
 const callNode = byId.get("bb-call") || new Node("div");
 const cards = callNode.children
   .filter((c) => classOf(c).includes("bb-decision"))
   .map((card) => {
-    const brief = firstWith(card, "bb-brief");
+    const shown = visibleText(card);
     const me = firstWith(card, "bb-brief__me");
     const full = firstWith(card, "bb-brief__full");
     let briefMe = null;
     if (me && full) {
-      const inline = brief.children.filter((c) => classOf(c).includes("bb-brief__sec"));
-      const state = () => ({ hidden: full.hidden, expanded: me.attributes["aria-expanded"], label: me.textContent,
-                             inlineHidden: inline.map((s) => s.hidden) });
+      const state = () => ({ hidden: full.hidden, expanded: me.attributes["aria-expanded"], label: me.textContent });
       const before = state();
       me.click();
       const after = state();
       briefMe = {
         before, after,
-        full: secsOf(full),
-        fullOptions: full.querySelectorAll("bb-brief__opt").map((o) => o.textContent),
+        sections: full.children.map((sec) => ({
+          k: firstWith(sec, "bb-brief__k")?.textContent ?? "",
+          v: firstWith(sec, "bb-brief__opt") ? [] : textsOf(sec),
+        })),
+        options: full.querySelectorAll("bb-brief__opt").map((o) => ({
+          label: firstWith(o, "bb-brief__optname")?.textContent ?? "",
+          consequence: textsOf(o),
+        })),
       };
+    }
+    const options = card.querySelectorAll("bb-opt").map((o) => ({
+      label: firstWith(o, "bb-opt__label")?.textContent ?? "",
+      hint: firstWith(o, "bb-opt__hint")?.textContent ?? "",
+      rec: !!firstWith(o, "bb-opt__rec"),
+      row: o.tagName,
+      rowClickable: [o, ...all(o, (c) => c.tagName !== "input")].some((n) => !!n.handlers?.click),
+    }));
+    let answer = null;
+    const form = all(card, (c) => c.tagName === "form")[0];
+    const radio = form && all(form, (c) => c.type === "radio")[0];
+    if (radio) {
+      radio.checked = true;
+      form.handlers.submit({ preventDefault() {} });
+      answer = queued.pop() ?? null;
     }
     return {
       title: firstWith(card, "bb-decision__title")?.textContent ?? "",
-      sections: brief ? secsOf(brief) : [],
-      options: card.querySelectorAll("bb-opt").map((o) => ({
-        label: firstWith(o, "bb-opt__label")?.textContent ?? "",
-        hint: firstWith(o, "bb-opt__hint")?.textContent ?? "",
-        rec: !!firstWith(o, "bb-opt__rec"),
-      })),
-      briefMe,
+      badges: all(card, (c) => classOf(c).includes("fm-badge")).map((b) => b.textContent),
+      shown, options, briefMe, answer,
     };
   });
 

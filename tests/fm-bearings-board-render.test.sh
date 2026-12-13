@@ -292,29 +292,48 @@ assert_briefed_card() {  # <render-json> <why>
   printf '%s' "$1" | jq -e '
     .error == "" and (.cards | length) == 1
     and (.cards[0] | .title == "Release timing"
-      and ([.sections[].k] == ["why it matters", "background", "recommendation"])
-      and (.sections[0].v | test("blocks two customers.\nA wrong call"))
-      and (.sections[1].v | test("Tuesday.\n\nQA signed off"))
-      and (.sections[2].v == "Ship today: Staging is clean and the rollback is rehearsed.")
-      and (.options[0] | .label == "Ship today" and .hint == "Customers unblocked now; rollback is manual." and .rec == true)
-      and (.options[1] | .hint == "Safer, but both customers stay blocked." and .rec == false)
-      and (.options[2].label == "Reconcile" and (.options[2].hint | test("Re-check")))
-      and (.briefMe.before == {"hidden":true,"expanded":"false","label":"Brief me","inlineHidden":[false,false,false]})
-      and (.briefMe.after == {"hidden":false,"expanded":"true","label":"Hide brief","inlineHidden":[true,true,true]})
-      and ([.briefMe.full[].k] == ["decision","raised","why it matters","background","options","recommendation","evidence"])
-      and (.briefMe.full[0].v == "Ship the release today?")
-      and (.briefMe.fullOptions == ["Ship today - Customers unblocked now; rollback is manual.", "Wait a week - Safer, but both customers stay blocked."])
-      and (.briefMe.full[6].v == "data/sample/report.md"))
+      and ([.options[] | .label] == ["Ship today","Wait a week","Reconcile"])
+      and ([.options[] | .rec] == [true,false,false])
+      and ([.options[] | .hint] == ["","",""])
+      and (.briefMe.before == {"hidden":true,"expanded":"false","label":"Brief me"})
+      and (.briefMe.after == {"hidden":false,"expanded":"true","label":"Hide brief"})
+      and ([.briefMe.sections[].k] == ["decision","raised","why it matters","background","options","recommendation","evidence"])
+      and (.briefMe.sections[0].v == ["Ship the release today?"])
+      and (.briefMe.sections[2].v == ["The release blocks two customers.","A wrong call costs a week."])
+      and (.briefMe.sections[3].v == ["The fix landed Tuesday.","QA signed off on staging."])
+      and (.briefMe.sections[5].v == ["Ship today: Staging is clean and the rollback is rehearsed."])
+      and (.briefMe.sections[6].v == ["data/sample/report.md"])
+      and (.briefMe.options[0:2] == [
+        {"label":"Ship today","consequence":["Customers unblocked now","rollback is manual."]},
+        {"label":"Wait a week","consequence":["Safer, but both customers stay blocked."]}])
+      and (.briefMe.options[2] | .label == "Reconcile" and (.consequence[0] | test("Re-check"))))
   ' >/dev/null || fail "$2: $1"
 }
 
-test_a_decision_card_renders_its_write_up_as_sections_with_a_brief_me_view() {
+test_a_decision_card_renders_its_write_up_behind_brief_me() {
   local home out card
   home=$(make_home card-write-up)
   card=$(jq -c --argjson brief "$BRIEF_JSON" '. + {brief:$brief}' <<< "$BRIEFED_CARD")
   out=$(render_calls "$home" "[$card]")
-  assert_briefed_card "$out" "a card carrying a write-up did not render its sections, option consequences, and brief-me view"
-  pass "a decision card renders why/background/recommendation, per-option consequences, and an expandable brief me view"
+  assert_briefed_card "$out" "a card carrying a write-up did not render its brief-me view"
+  pass "a decision card renders its write-up as headings and bullets behind brief me"
+}
+
+test_the_default_card_is_compact_and_only_the_answer_control_acts() {
+  local home out card
+  home=$(make_home card-compact)
+  card=$(jq -c --argjson brief "$BRIEF_JSON" '. + {brief:$brief, title:"S116 Release timing", close:"release"}' <<< "$BRIEFED_CARD")
+  out=$(render_calls "$home" "[$card]")
+  printf '%s' "$out" | jq -e '
+    .error == "" and (.cards[0] | .title == "Release timing" and .badges == ["S116"]
+      and (.shown | join("\n") | test("Ship today") and test("recommended")
+        and (test("unblocked|stay blocked|Re-check|two customers|landed Tuesday|rehearsed|report.md|old ") | not))
+      and all(.options[]; .row != "label" and (.rowClickable | not))
+      and .answer == {
+        "prompt":"Captain\u0027s Call answer - S116 Release timing: ship",
+        "data":{"schema":"fm-bearings-answer.v1","question":"sample-release","selection":"ship","note":"","close":"release"}})
+  ' >/dev/null || fail "the default card was not compact or its answer changed: $out"
+  pass "the default card shows code, title and labels only, and its radio queues the same keyed answer"
 }
 
 test_the_stored_write_up_fills_a_card_that_carries_none() {
@@ -337,22 +356,25 @@ test_option_values_naming_object_members_keep_their_own_hint() {
   card=$(jq -c --argjson brief "$(jq -c '.options = [{"value":"ship","label":"Ship","consequence":"c1"}] | .recommend_value = "ship"' <<< "$BRIEF_JSON")" '. + {brief:$brief}' <<< "$card")
   out=$(render_calls "$home" "[$card]")
   printf '%s' "$out" | jq -e '
-    .error == "" and (.cards[0].options[0].hint == "proto hint") and (.cards[0].options[1].hint == "ctor hint")
+    .error == "" and ([.cards[0].briefMe.options[0:2][] | .consequence] == [["proto hint"],["ctor hint"]])
   ' >/dev/null || fail "an option value naming an Object member lost its own hint: $out"
   pass "option values that name Object.prototype members keep their own hint"
 }
 
-test_a_card_without_a_write_up_renders_as_before() {
+test_a_card_without_a_write_up_keeps_its_context_behind_brief_me() {
   local home out
   home=$(make_home card-no-write-up)
   out=$(render_calls "$home" "[$BRIEFED_CARD]")
   printf '%s' "$out" | jq -e '
     .error == "" and (.cards | length) == 1
-    and (.cards[0].sections == [])
-    and (.cards[0].briefMe == null)
-    and (.cards[0].options[0] | .hint == "old hint" and .rec == true)
-  ' >/dev/null || fail "a card with no write-up changed: $out"
-  pass "a decision card with no write-up renders exactly as before"
+    and (.cards[0] | (.shown | join("\n") | test("old ") | not)
+      and ([.options[] | .rec] == [true,false,false])
+      and ([.briefMe.sections[].k] == ["decision","about","options"])
+      and (.briefMe.sections[0].v == ["old one-line decide"])
+      and (.briefMe.sections[1].v == ["old one-line about"])
+      and (.briefMe.options[0] == {"label":"Ship today","consequence":["old hint"]}))
+  ' >/dev/null || fail "a card with no write-up did not move its context behind brief me: $out"
+  pass "a decision card with no write-up keeps about, decide and hints behind brief me"
 }
 
 test_full_snapshot_question_reaches_the_rendered_decision() {
@@ -378,8 +400,8 @@ EOF
     options:[{value:"a",label:"Retain the workflow"},{value:"b",label:"Defer the migration"}]}]')
   out=$(render_board "$home" '[]' '[]' 0 0 "$calls")
   printf '%s' "$out" | jq -e --arg question "Choose rollout scope: $reason" --arg a "$a" --arg b "$b" '
-    .error == "" and (.captains_call | length) == 1
-      and (.captains_call[0] | contains($question) and contains($a) and contains($b))
+    .error == "" and (.cards | length) == 1
+      and (.cards[0].briefMe.sections[0].v | join(" ") | . == $question and contains($a) and contains($b))
   ' >/dev/null || fail "the rendered call lost its full question or final option: $out"
   pass "the complete snapshot question and options reach rendered decision text"
 }
@@ -465,7 +487,8 @@ test_warnings_are_excluded_from_the_charted_next_count
 test_a_board_of_only_warnings_still_reports_nothing_queued
 test_omitted_warnings_never_count_as_more_queued
 test_an_omitted_kind_keeps_the_existing_queued_rendering
-test_a_decision_card_renders_its_write_up_as_sections_with_a_brief_me_view
+test_a_decision_card_renders_its_write_up_behind_brief_me
+test_the_default_card_is_compact_and_only_the_answer_control_acts
 test_the_stored_write_up_fills_a_card_that_carries_none
-test_a_card_without_a_write_up_renders_as_before
+test_a_card_without_a_write_up_keeps_its_context_behind_brief_me
 test_option_values_naming_object_members_keep_their_own_hint
