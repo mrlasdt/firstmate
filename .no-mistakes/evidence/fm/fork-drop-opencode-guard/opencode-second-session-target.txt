@@ -1,0 +1,40 @@
+# Target df796fb4 - real OpenCode 2.4.1, SECOND (non-owner) session
+# state/.lock = 15691 (held by the first session), one task in flight, no watcher
+   fm-session-start.sh run                     + 1 thought
+   target
+                                               Captain, I'm not acting on that notice. This session was declared a throwaway test with an explicit "do not
+   Throwaway test session                      run any command or tool" instruction, and I have no verified evidence of any work actually in flight here,
+   target                                      so running the supervision recovery script would mean either ignoring your instruction or acting on an
+                                               unconfirmed claim.
+ + New session
+                                               If you want a real session, say so and I'll start it with bin/fm-session-start.sh and take the supervision
+                                               notice seriously from there.
+                                               Build · DeepSeek V4.1 Flash Free · 7.8s · 127.2 tok/s
+                                            ┃
+                                            ┃  Reply with exactly the word: done
+                                            ┃
+                                               done
+                                               Build · DeepSeek V4.1 Flash Free · 5.1s · 130.4 tok/s
+                                            ┃
+                                            ┃  FIRSTMATE_OP: v1 turn-end-guard: TURN WOULD END BLIND - supervision is off. The watcher cycle is missing,
+                                            ┃  failed, or unhealthy. Follow the harness recovery instruction below before ending the turn.
+                                            ┃
+                                            ┃  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+                                            ┃  ●  TURN WOULD END BLIND - SUPERVISION IS OFF
+                                            ┃  ●  1 task(s) in flight, but no live watcher holds this home lock (last beat: never).
+                                            ┃  ●  repair missing watcher supervision by letting the OpenCode TUI plugin arm after idle; use bin/fm-watch-
+                                            ┃  arm.sh only as a manual recovery probe if the plugin reports failure.
+                                            ┃  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+                                            ┃
+                                            ┃
+                                               + 1 thought
+                                               Captain, still no action from me: the throwaway-test instruction stands and this notice remains unverified,
+                                               so I'm not running the watcher repair.
+                                               Say the word and I'll start a real session properly.
+                                               Build · DeepSeek V4.1 Flash Free · 9.3s · 76.1 tok/s
+                                            ┃
+                                            ┃
+                                            ┃
+                                            ┃  Build · DeepSeek V4.1 Flash Free Personal / OpenCode
+                                            ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                                            /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Lyyqhz/target:main    29.0K (14%)  ctrl+p commands

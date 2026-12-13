@@ -1,0 +1,7 @@
+# Target df796fb4 - real Claude Code 2.1.346 (Claude Code) second session; lock held by the real OpenCode owner (pid 89784), one task in flight, no watcher
+{"hook_name":"Stop","exit_code":0,"outcome":"success","stdout":"","stderr":""}
+{"hook_name":"Stop","exit_code":0,"outcome":"success","stdout":"","stderr":""}
+{"hook_name":"Stop","exit_code":0,"outcome":"success","stdout":"{\"systemMessage\":\"FIRSTMATE SUPERVISION IS OWNED BY ANOTHER LIVE SESSION: this read-only session cannot and should not arm or repair the watcher (lock owner pid 89784). Allowing this turn to end safely; the owning session must restore supervision.\"}\n","stderr":""}
+{"hook_name":"Stop","exit_code":0,"outcome":"success","stdout":"","stderr":""}
+{"hook_name":"Stop","exit_code":0,"outcome":"success","stdout":"","stderr":""}
+{"subtype":"success","num_turns":1,"result":"ok"}

@@ -1,0 +1,24 @@
+# Target df796fb4 - FIRST session (lock owner) at the same moment
+ ! fm-session-start.sh run                  ┃
+   target                                   ┃  $ bin/fm-lock.sh
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄  ┃
+ ⠼ Throwaway test session                   ┃  lock acquired: harness pid 15691
+   target                                   ┃
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ + New session                              ┃
+                                            ┃  FIRSTMATE_OP: v1 session-start: Run `bin/fm-session-start.sh` now, exactly once, before executing any
+                                            ┃  other instructions.
+                                            ┃
+                                               I'll run the session-start digest now.
+                                            ┃
+                                            ┃  ⠸ bin/fm-session-start.sh
+                                            ┃
+                                               Press ctrl+b to move running work to the background
+                                            ┃
+                                            ┃  △ Permission required
+                                            ┃
+                                            ┃  $ bin/fm-session-start.sh
+                                            ┃
+                                            ┃
+                                            ┃   Allow once   Always allow   Reject                               ctrl+f fullscreen  ⇆ select  enter confirm
+                                            ┃

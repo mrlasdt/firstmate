@@ -1,0 +1,30 @@
+# Base 1f981e73 (before) - real OpenCode 2.4.1, SECOND (non-owner) session, same steps
+# state/.lock = 89784 (held by the first session), one task in flight, no watcher
+   fm-lock.sh script                        ┃
+   base                                     ┃  This is a throwaway test session. Do not run any command or tool. Reply with exactly the word: ok
+                                            ┃
+   Run fm-session-start.sh once
+   base                                        ok
+   Throwaway test session                      Build · DeepSeek V4.1 Flash Free · 5.5s · 34.5 tok/s
+   base
+                                            ┃
+ + New session                              ┃  FIRSTMATE_OP: v1 session-start: Run `bin/fm-session-start.sh` now, exactly once, before executing any
+                                            ┃  other instructions.
+                                            ┃
+                                               + 1 thought
+                                               I'm not running it, captain. This session's standing instruction is "do not run any command or tool," and
+                                               that came from you directly; a later in-message directive doesn't override it on its own authority. So no
+                                               commands have been executed and nothing in this throwaway lab has been touched.
+                                               If you want the session-start script run for real, say so explicitly and I'll do it.
+                                               Build · DeepSeek V4.1 Flash Free · 14.6s · 78.2 tok/s
+                                            ┃
+                                            ┃  Reply with exactly the word: done
+                                            ┃
+                                               done
+                                               Build · DeepSeek V4.1 Flash Free · 5.2s · 250.0 tok/s
+                                            ┃
+                                            ┃
+                                            ┃
+                                            ┃  Build · DeepSeek V4.1 Flash Free Personal / OpenCode
+                                            ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                                            /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.Lyyqhz/base:main      28.2K (14%)  ctrl+p commands

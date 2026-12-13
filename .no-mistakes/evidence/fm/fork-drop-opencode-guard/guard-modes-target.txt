@@ -1,0 +1,5 @@
+# target checkout, unowned home with one task and no watcher
+mode '<none>' exit=2 first-lines: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ●  TURN WOULD END BLIND - SUPERVISION IS OFF 
+mode '--cursor' exit=2 first-lines: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ●  TURN WOULD END BLIND - SUPERVISION IS OFF 
+mode '--agy' exit=0 first-lines: {"decision":"continue","reason":"●━━━━━━━━━━━━━━━━━━━━━━━━━━ 
+mode '--opencode' exit=2 first-lines: usage: fm-turnend-guard.sh [--claude|--cursor|--agy]
