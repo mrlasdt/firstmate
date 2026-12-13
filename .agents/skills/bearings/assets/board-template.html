@@ -607,7 +607,7 @@ __FM_BEARINGS_BOARD_DATA__
   data.captains_call.forEach(function (item) {
     var brief = item.type !== "merge" && item.brief && typeof item.brief === "object" ? item.brief : {};
     /* a leading decision code ("S116 ...") becomes the card's badge */
-    var coded = item.type === "merge" ? null : /^([A-Z]{1,3}\d{2,}[a-z]?)(?![A-Za-z0-9])[\s:.)-]*(\S.*)$/.exec(item.title);
+    var coded = item.type === "merge" ? null : /^([A-Z]\d+)(?=[\s:])[\s:]*(?![\s:\-\u2013\u2014])(.+)$/.exec(item.title);
     var card = el("div", "fm-card fm-card--poster bb-decision");
     var pad = el("div", "bb-decision__pad");
 

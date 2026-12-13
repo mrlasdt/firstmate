@@ -336,6 +336,20 @@ test_the_default_card_is_compact_and_only_the_answer_control_acts() {
   pass "the default card shows code, title and labels only, and its radio queues the same keyed answer"
 }
 
+test_only_a_standalone_leading_code_becomes_the_card_badge() {
+  local home out titles cards
+  home=$(make_home card-title-code)
+  titles='["S116: Release","S116-S118: Release","S116 - S118: Release","S116.2 rollout","H100-based cluster","SHA256 rotation"]'
+  cards=$(jq -c --argjson card "$BRIEFED_CARD" \
+    '[to_entries[] | $card + {key:"sample-code-\(.key)", title:.value}]' <<< "$titles")
+  out=$(render_calls "$home" "$cards")
+  printf '%s' "$out" | jq -e --argjson titles "$titles" '
+    .error == "" and ([.cards[] | [.badges, .title]]
+      == [[["S116"],"Release"]] + [$titles[1:][] | [["decision"], .]])
+  ' >/dev/null || fail "a range or longer token was read as a decision code: $out"
+  pass "only a standalone leading decision code moves from the title into the badge"
+}
+
 test_the_stored_write_up_fills_a_card_that_carries_none() {
   local home out
   home=$(make_home card-stored-write-up)
@@ -489,6 +503,7 @@ test_omitted_warnings_never_count_as_more_queued
 test_an_omitted_kind_keeps_the_existing_queued_rendering
 test_a_decision_card_renders_its_write_up_behind_brief_me
 test_the_default_card_is_compact_and_only_the_answer_control_acts
+test_only_a_standalone_leading_code_becomes_the_card_badge
 test_the_stored_write_up_fills_a_card_that_carries_none
 test_a_card_without_a_write_up_keeps_its_context_behind_brief_me
 test_option_values_naming_object_members_keep_their_own_hint
