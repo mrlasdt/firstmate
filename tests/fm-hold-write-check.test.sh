@@ -265,8 +265,8 @@ SH
   [ "$rc" -ne 0 ] || fail "local-route secondmate was not refused by primary config"
   assert_contains "$err" "primary checker refused mate hold" \
     "local-route secondmate did not print primary checker stderr"
-  if tasks_in "$parent" show mate-refused >/dev/null 2>&1; then
-    fail "refused local-route secondmate hold wrote to primary backlog"
+  if tasks_in "$local_mate" show mate-refused >/dev/null 2>&1; then
+    fail "refused local-route secondmate hold wrote to the secondmate backlog"
   fi
   assert_contains "$(cat "$log")" "ARG=mate-refused FM_HOME=$local_mate" \
     "checker did not receive local-route secondmate FM_HOME on refusal"
