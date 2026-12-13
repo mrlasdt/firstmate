@@ -1019,6 +1019,7 @@ The checker runs with `FM_HOME` set to the home writing the hold, and receives t
 Every line break inside the reason or the question is first turned into a single space, so line 1 is always the whole reason and line 2 the whole question, and nothing else is sent.
 An exit status of 0 proceeds unchanged; any nonzero exit, missing or non-executable path, malformed config, or timeout refuses the hold, prints the checker's stderr, writes nothing, and exits nonzero.
 A local-route secondmate is governed by its primary home's `config/hold-write-check` (the primary is named by its `.fm-secondmate-parent` record), while `FM_HOME` still names the secondmate's own home; a remote-route secondmate, or one with no parent record, uses its own home's config.
+An unreadable parent record, or a local-route record naming a parent home that is not an existing directory, also refuses the hold.
 [`bin/fm-captain-hold.sh --help`](../bin/fm-captain-hold.sh) owns the exact execution mechanics.
 
 ## Pool slot reclaim (config/reclaim-pool-slots)
