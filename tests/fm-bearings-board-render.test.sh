@@ -339,15 +339,43 @@ test_the_default_card_is_compact_and_only_the_answer_control_acts() {
 test_only_a_standalone_leading_code_becomes_the_card_badge() {
   local home out titles cards
   home=$(make_home card-title-code)
-  titles='["S116: Release","S116-S118: Release","S116 - S118: Release","S116.2 rollout","H100-based cluster","SHA256 rotation"]'
+  titles='["S116: Release","S116 - Release timing","S116: - Release","S116-S118: Release","S116.2 rollout","H100-based cluster","SHA256 rotation"]'
   cards=$(jq -c --argjson card "$BRIEFED_CARD" \
     '[to_entries[] | $card + {key:"sample-code-\(.key)", title:.value}]' <<< "$titles")
   out=$(render_calls "$home" "$cards")
   printf '%s' "$out" | jq -e --argjson titles "$titles" '
     .error == "" and ([.cards[] | [.badges, .title]]
-      == [[["S116"],"Release"]] + [$titles[1:][] | [["decision"], .]])
-  ' >/dev/null || fail "a range or longer token was read as a decision code: $out"
+      == [[["S116"],"Release"], [["S116"],"Release timing"], [["S116"],"Release"]]
+        + [$titles[3:][] | [["decision"], .]])
+  ' >/dev/null || fail "a leading decision code was missed, or an attached token was read as one: $out"
   pass "only a standalone leading decision code moves from the title into the badge"
+}
+
+test_brief_bullets_keep_list_items_and_abbreviations_whole() {
+  local home out card background
+  home=$(make_home card-bullets)
+  background='Two steps remain:
+1. Build the image. Then tag it.
+2. Deploy it.
+- Roll back. Only if needed.
+Ship approx. Tuesday at 9 a.m. UTC. QA signed off.
+Use a flag, e.g. Canary, i.e. Staged, etc. Then wait until 5 p.m. Friday.
+The build is version 3. Nothing else changed.'
+  card=$(jq -c --argjson brief "$BRIEF_JSON" --arg background "$background" \
+    '. + {brief:($brief + {background:$background})}' <<< "$BRIEFED_CARD")
+  out=$(render_calls "$home" "[$card]")
+  printf '%s' "$out" | jq -e '
+    .error == "" and ([.cards[0].briefMe.sections[] | select(.k == "background") | .v[]] == [
+      "Two steps remain:",
+      "1. Build the image. Then tag it.",
+      "2. Deploy it.",
+      "Roll back. Only if needed.",
+      "Ship approx. Tuesday at 9 a.m. UTC.",
+      "QA signed off.",
+      "Use a flag, e.g. Canary, i.e. Staged, etc. Then wait until 5 p.m. Friday.",
+      "The build is version 3. Nothing else changed."])
+  ' >/dev/null || fail "a list item, number or abbreviation was split apart: $out"
+  pass "brief bullets keep list items and abbreviations whole"
 }
 
 test_the_stored_write_up_fills_a_card_that_carries_none() {
@@ -504,6 +532,7 @@ test_an_omitted_kind_keeps_the_existing_queued_rendering
 test_a_decision_card_renders_its_write_up_behind_brief_me
 test_the_default_card_is_compact_and_only_the_answer_control_acts
 test_only_a_standalone_leading_code_becomes_the_card_badge
+test_brief_bullets_keep_list_items_and_abbreviations_whole
 test_the_stored_write_up_fills_a_card_that_carries_none
 test_a_card_without_a_write_up_keeps_its_context_behind_brief_me
 test_option_values_naming_object_members_keep_their_own_hint

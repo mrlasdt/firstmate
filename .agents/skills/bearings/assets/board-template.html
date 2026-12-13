@@ -518,10 +518,14 @@ __FM_BEARINGS_BOARD_DATA__
      there is none - sits behind "brief me" as headings and bullets. Every field
      is optional here because the builder validated the shape. */
   function briefText(v) { return typeof v === "string" ? v : ""; }
-  /* one bullet per line, sentence or semicolon clause, so nothing reads as a wall */
+  /* one bullet per list item, sentence or semicolon clause, so nothing reads as a wall */
   function bullets(text) {
     return briefText(text)
-      .split(/\n+|;\s+|(?<=[.!?])(?<!\b(?:e\.g|i\.e|vs)\.)\s+(?=["'(]?[A-Z])|(?<=[.!?:])\s+(?=[a-h]\)\s)/)
+      .split(/\n+/)
+      .flatMap(function (line) {
+        if (/^\s*(?:-|\d+[.)])\s/.test(line)) return [line.replace(/^\s*-\s+/, "")];
+        return line.split(/;\s+|(?<=[.!?])(?<!\b(?:[ap]\.m|[Aa]pprox|[Ee]\.g|[Ii]\.e|etc|vs)\.)(?<!(?<![^\s($~])\d+(?:[.,:]\d+)*%?\.)\s+(?=["'(]?[A-Z])|(?<=[.!?:])\s+(?=[a-h]\)\s)/);
+      })
       .map(function (part) { return part.trim(); })
       .filter(Boolean);
   }
@@ -607,7 +611,7 @@ __FM_BEARINGS_BOARD_DATA__
   data.captains_call.forEach(function (item) {
     var brief = item.type !== "merge" && item.brief && typeof item.brief === "object" ? item.brief : {};
     /* a leading decision code ("S116 ...") becomes the card's badge */
-    var coded = item.type === "merge" ? null : /^([A-Z]\d+)(?=[\s:])[\s:]*(?![\s:\-\u2013\u2014])(.+)$/.exec(item.title);
+    var coded = item.type === "merge" ? null : /^([A-Z]\d+)(?=[\s:])[\s:]*(?:[-–—]\s+)?([^\s:].*)$/.exec(item.title);
     var card = el("div", "fm-card fm-card--poster bb-decision");
     var pad = el("div", "bb-decision__pad");
 
