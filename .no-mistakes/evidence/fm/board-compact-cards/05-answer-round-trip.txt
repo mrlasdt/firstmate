@@ -1,0 +1,25 @@
+$ fm-procevent-lavish.sh answers <captured result>
+rel-timing	wait	S116 - Release timing -> wait
+$ fm-captain-hold.sh answers --source lavish-board
+skipped: rel-timing (already closed)
+answers: closed=0 skipped=1
+exit=1
+$ fm-bearings-board.sh build (same payload)
+dropped-landed-card: rel-timing (no longer an open captain call)
+board: /tmp/fmboard.RgXi7U/home/.lavish/bearings-board.html
+session:
+session: live
+bound: lavish-05a60397d09bec45
+already-armed: lavish-05a60397d09bec45
+--- backlog record after the listener delivered the answer
+10:- [x] rel-timing - Release timing (repo: sample) (kind: captain) (done 2026-12-13) (hold: fm-hold-v1:cmVsZWFzZSB0aW1pbmcgY2FsbA==) (hold-kind: captain)
+11-  Resolution recorded by fm-captain-hold.
+12-  Decision digest: 64472079339ab4a078fc9ccd4a0adeececad00516c2206861ab75dd2158e6df8
+13-  Resolution mode: answered
+14-
+15-  Captain decision:
+16-  Captain answered this call through the captured result lavish-05a60397d09bec45 sequence 1.
+17:  Task: rel-timing
+18-  Answer: wait
+19-  Answer as shown to the captain: S116 - Release timing -> wait
+20-
