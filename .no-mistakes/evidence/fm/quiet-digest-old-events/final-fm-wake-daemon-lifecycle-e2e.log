@@ -1,0 +1,7 @@
+ok - lifecycle: routine self-handles, terminal survives a watcher restart, buffers once, no dup, injects once
+ok - lifecycle: stale pane transient self-handles, persistent escalates once and clears, resumed clears quietly
+ok - lifecycle: a daemon start skips only the status lines a drain printed
+ok - lifecycle: a daemon start carries only the status lines nobody has handled
+ok - lifecycle: a line the daemon drained but never classified still escalates
+ok - lifecycle: a daemon start skips decisions a drain printed and escalates the ones it did not
+ok - lifecycle: the daemon skips printed lines after an unprinted one and the drain drops spans it read past

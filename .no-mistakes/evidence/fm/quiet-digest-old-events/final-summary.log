@@ -1,0 +1,7 @@
+fm-wake-daemon-lifecycle-e2e exit=0
+fm-supervision-host-drain exit=0
+fm-wake-drain-open-decisions-cursor exit=0
+fm-wake-drain-unread-status exit=0
+fm-wake-drain-outcome-backstop exit=0
+fm-daemon exit=0
+fm-pi-branch-extension exit=1
