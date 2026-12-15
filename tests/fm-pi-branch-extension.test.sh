@@ -5242,7 +5242,7 @@ test_branch_dispatch_routes_secondmate_signal_by_new_span() {
     node --input-type=module > "$TMP_ROOT/node-output" 2>&1 <<'EOF'
 import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const { branchOfferForWake, scopeForUnreadWake } = await import(pathToFileURL(process.env.LIB).href);
 const state = `${process.env.FM_HOME}/state`;
@@ -5301,6 +5301,26 @@ expectRoute("captain-held declaration", "working: history\n", "captain-held [key
 stage("mate", hold, "done: sample-c PR merged\n");
 if (!branchOfferForWake(state, `signal: ${state}/mate.status`, false, true).eligible) {
   throw new Error("the attended-host offer kept a routine second-mate close on main behind an unrelated hold");
+}
+
+// Rows from older code have four columns and a printed-spans column may carry
+// ranges; a sixth column is malformed, so the whole log becomes the span.
+const cursorPath = `${state}/.status-presentation-cursor`;
+const rewriteCursor = (edit) => writeFileSync(cursorPath, readFileSync(cursorPath, "utf8").split("\n").map((row) => (row ? edit(row.split("\t")).join("\t") : row)).join("\n"));
+for (const [label, edit, toBranch] of [
+  ["four-column row from older code", (cols) => cols.slice(0, 4), true],
+  ["row with printed span ranges", (cols) => [...cols.slice(0, 4), "0-5,9-12"], true],
+  ["row with a sixth column", (cols) => [...cols.slice(0, 4), "", "extra"], false],
+  ["row with a non-span fifth column", (cols) => [...cols.slice(0, 4), "x"], false],
+]) {
+  rmSync(cursorPath, { force: true });
+  stage("mate", hold, "done: sample-f PR merged\n");
+  rewriteCursor(edit);
+  const [pi, host] = verdicts();
+  if (pi !== toBranch || host !== toBranch) {
+    throw new Error(`${label}: expected ${toBranch ? "branch" : "main"}, got pi=${pi} host=${host}`);
+  }
+  rmSync(cursorPath, { force: true });
 }
 
 // Without a readable cursor the whole log is the span, so routing falls back

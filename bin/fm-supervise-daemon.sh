@@ -69,6 +69,10 @@
 #     state dir's task status logs for a captain-relevant line the per-wake
 #     classifier might have missed (e.g. a status verb outside CAPTAIN_RE) and
 #     escalates it.
+#   - At startup the daemon moves each log's classified position forward to the
+#     first actionable line no drain has printed, so lines handled while it was
+#     off are not escalated again; its own drain passes --no-status because it
+#     shows those sections to nobody.
 #
 # The robustness shell from the prior always-inject version is preserved:
 # single-instance lock (portable helper, no flock dependency), crash-loop
@@ -395,7 +399,7 @@ classify_signal() {  # <reason-after-colon> <state>
     [ -e "$f" ] || [ -L "$f" ] || continue
     task=$(basename "$f"); task="${task%.status}"
     reconcile_overdue_pause "$state" "$task" || true
-    record=$(status_span_first_actionable_record "$f" \
+    record=$(status_span_unshown_record "$f" \
       "$(status_seen_offset "$state" "$task")" '' '' \
       "$(overdue_delivered_key "$state" "$task")")
     rc=$?
@@ -450,7 +454,7 @@ classify_stale() {  # <window> <state> [<span-record> <span-status>]
   task=$(window_to_task "$win" "$state")
   if [ -z "$rc" ]; then
     reconcile_overdue_pause "$state" "$task" || true
-    record=$(status_span_first_actionable_record "$state/$task.status" \
+    record=$(status_span_unshown_record "$state/$task.status" \
       "$(status_seen_offset "$state" "$task")" '' '' \
       "$(overdue_delivered_key "$state" "$task")")
     rc=$?
@@ -683,6 +687,15 @@ _seen_status_path() {  # <state> <task>
   status_daemon_seen_marker_path "$1" "$2"
 }
 
+# status_span_first_actionable_record, except that a line some drain already
+# printed to a session is never an event. An unreadable spans column means no
+# line is known to be shown, so a duplicate is preferred over a lost event.
+status_span_unshown_record() {  # <status-file> <start-offset> ...
+  local shown
+  shown=$(status_shown_spans "$1" 2>/dev/null) || shown=
+  FM_SPAN_SHOWN=$shown status_span_first_actionable_record "$@"
+}
+
 # The byte offset in <task>'s status log through which this daemon has
 # successfully classified content, or 0 when it has no usable position.
 # A position rather than an event line prevents both a later routine append from
@@ -698,6 +711,33 @@ status_seen_offset() {  # <state> <task>
 mark_status_seen() {  # <state> <task> <captured-end-offset> <captured-identity>
   status_presentation_marker_commit "$(_seen_status_path "$1" "$2")" \
     "$1/$2.status" "$3" "$4"
+}
+
+# Move each log's classified position forward to the first actionable line no
+# drain has printed to a session. This daemon's markers stand still while it is
+# off, so without this its first catch-all scan re-escalates everything handled
+# in between. Call it before this daemon handles any wake.
+adopt_shown_positions() {  # <state>
+  local state=$1 f task shown seen record rc offset ident exclude
+  exclude=$(status_scan_parent_channel_exclude "$state")
+  for f in "$state"/*.status; do
+    [ -e "$f" ] || continue
+    [ "$f" != "$exclude" ] || continue
+    task=$(basename "$f"); task=${task%.status}
+    shown=$(status_shown_spans "$f") || continue
+    [ -n "$shown" ] || continue
+    seen=$(status_seen_offset "$state" "$task")
+    FM_SPAN_SHOWN=$shown status_span_first_actionable_record "$f" "$seen" record
+    rc=$?
+    case "$rc" in
+      0) offset=$FM_SPAN_FIRST_OFFSET ;;
+      1) offset=${record%%$'\t'*} ;;
+      *) continue ;;
+    esac
+    [ "$offset" -gt "$seen" ] || continue
+    ident=${record#*$'\t'}; ident=${ident%%$'\t'*}
+    mark_status_seen "$state" "$task" "$offset" "$ident" || true
+  done
 }
 
 # Advance the offset for every task a per-wake classification escalated, so the
@@ -1576,7 +1616,7 @@ housekeeping() {  # <state>
         # A failed enqueue leaves the decision open for the next scan to raise.
         if escalate_add "$state" "stale: $win (paused ${status_age}s, wait overdue - decide or release)"; then
           printf 'delivered\n' >> "$overdue_marker"
-          record=$(status_span_first_actionable_record "$state/$task.status" \
+          record=$(status_span_unshown_record "$state/$task.status" \
             "$(status_seen_offset "$state" "$task")" '' '' "paused-overdue-$task")
           if [ "$?" -eq 1 ]; then
             seen_identity=$(_fm_open_decisions_file_ident "$state/$task.status") || seen_identity=
@@ -1650,7 +1690,7 @@ housekeeping() {  # <state>
       [ -e "$f" ] || [ -L "$f" ] || continue
       [ "$f" = "$exclude" ] && continue
       task=$(basename "$f"); task="${task%.status}"
-      record=$(status_span_first_actionable_record "$f" \
+      record=$(status_span_unshown_record "$f" \
         "$(status_seen_offset "$state" "$task")" '' '' \
         "$(overdue_delivered_key "$state" "$task")")
       rc=$?
@@ -1888,7 +1928,7 @@ handle_wake() {  # <reason> <state>
               task=$(window_to_task "$arg" "$state")
               if [ -n "$task" ]; then
                 reconcile_overdue_pause "$state" "$task" || true
-                span_record=$(status_span_first_actionable_record "$state/$task.status" \
+                span_record=$(status_span_unshown_record "$state/$task.status" \
                   "$(status_seen_offset "$state" "$task")" '' '' \
                   "$(overdue_delivered_key "$state" "$task")")
                 span_rc=$?
@@ -2034,7 +2074,7 @@ handle_durable_wakes() {  # <watcher-reason> <state>
   local handled=0 failed=0 ack_through ack_generation
   out=$(mktemp "$state/.subsuper-wake-drain.XXXXXX") || return 1
   err=$(mktemp "$state/.subsuper-wake-drain.XXXXXX") || { rm -f "$out"; return 1; }
-  if ! "$FM_DAEMON_DIR/fm-wake-drain.sh" > "$out" 2> "$err"; then
+  if ! "$FM_DAEMON_DIR/fm-wake-drain.sh" --no-status > "$out" 2> "$err"; then
     cat "$err" >&2
     rm -f "$out" "$err"
     return 1
@@ -2215,6 +2255,7 @@ fm_super_main() {
   afk_active "$STATE" && afk_status="on"
   log "daemon starting (pid $$); target=$TARGET; target_source=$target_source; backend=$BACKEND; backend_source=$backend_source; afk=$afk_status; inject_skip='${FM_INJECT_SKIP:-$INJECT_SKIP_DEFAULT}'; stale_escalate=${FM_STALE_ESCALATE_SECS:-$STALE_ESCALATE_SECS_DEFAULT}s; batch=${FM_ESCALATE_BATCH_SECS:-$ESCALATE_BATCH_SECS_DEFAULT}s"
   migrate_watcher_pause_markers "$STATE"
+  adopt_shown_positions "$STATE"
 
   # --- shutdown: flush buffered escalations, reap child, release lock -------
   local WATCHER_PID="" CUR_TMP=""
