@@ -5313,12 +5313,14 @@ for (const [label, edit, toBranch] of [
   ["row with a sixth column", (cols) => [...cols.slice(0, 4), "", "extra"], false],
   ["row with a non-span fifth column", (cols) => [...cols.slice(0, 4), "x"], false],
 ]) {
+  rmSync(cursorPath, { force: true });
   stage("mate", hold, "done: sample-f PR merged\n");
   rewriteCursor(edit);
   const [pi, host] = verdicts();
   if (pi !== toBranch || host !== toBranch) {
     throw new Error(`${label}: expected ${toBranch ? "branch" : "main"}, got pi=${pi} host=${host}`);
   }
+  rmSync(cursorPath, { force: true });
 }
 
 // Without a readable cursor the whole log is the span, so routing falls back
