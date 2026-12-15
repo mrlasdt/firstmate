@@ -440,6 +440,8 @@ test_branch_outcomes_stay_unread_when_the_drain_cannot_print() {
   # so the shebang would make printing succeed instead of testing a write error.
   FM_HOME="$home" "$FAKE_CLAUDE" -c 'bash "$0" >&- 2>/dev/null' "$ROOT/bin/fm-wake-drain.sh" || rc=$?
   [ "$rc" -ne 0 ] || fail "a drain that cannot print its outcomes must exit nonzero"
+  drained=$(FM_HOME="$home" "$FAKE_CLAUDE" -c '"$0" --no-status 2>&1' "$ROOT/bin/fm-wake-drain.sh")
+  assert_not_contains "$drained" "merged the docs fix" "a --no-status drain must not present branch outcomes"
   drained=$(FM_HOME="$home" "$FAKE_CLAUDE" -c '"$0" 2>&1' "$ROOT/bin/fm-wake-drain.sh")
   assert_contains "$drained" "[seq 1] demo: merged the docs fix" "a routine outcome a drain could not print must follow on the next drain"
   drained=$(FM_HOME="$home" "$FAKE_CLAUDE" -c '"$0" 2>&1' "$ROOT/bin/fm-wake-drain.sh")

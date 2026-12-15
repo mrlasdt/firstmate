@@ -6,6 +6,9 @@
 # newer branch outcome, OPEN DECISIONS, captain-call record divergence, and on
 # a supervision-host home the supervision session's new and unprocessed
 # outcomes (BRANCH OUTCOMES), then assert liveness.
+# --no-status presents the wake rows only and records no status log or branch
+# outcome as read; it is for a caller that shows its output to nobody (the
+# away/quiet daemon).
 #
 # Keep sequence-bound row consumption independent from generation-bound episode
 # retirement; docs/watcher-continuity.md owns the recovery contract.
@@ -46,6 +49,7 @@ ACK_THROUGH=
 ACK_GENERATION=
 ACK_REMOVED=0
 PRESENTED_MAX=0
+SHOW_STATUS=true
 ACK_FINGERPRINTS=
 ACK_NOTICE_FINGERPRINTS=
 PRESENTATION_LOCK_TIMEOUT=${FM_STATUS_PRESENTATION_LOCK_TIMEOUT:-10}
@@ -227,6 +231,10 @@ presented_max_row() { # <rows-file>
 
 case "${1:-}" in
   '') ;;
+  --no-status)
+    [ "$#" -eq 1 ] || { echo "wake drain: --no-status takes no arguments" >&2; exit 2; }
+    SHOW_STATUS=false
+    ;;
   --ack-through)
     ACK_THROUGH=${2:-}
     case "$ACK_THROUGH" in ''|*[!0-9]*) echo "wake drain: invalid acknowledgement sequence" >&2; exit 2 ;; esac
@@ -236,7 +244,7 @@ case "${1:-}" in
     case "$ACK_GENERATION" in ''|*[!A-Za-z0-9._-]*) echo "wake drain: invalid recovery generation" >&2; exit 2 ;; esac
     [ "$#" -eq 4 ] || { echo "wake drain: unexpected acknowledgement arguments" >&2; exit 2; }
     ;;
-  *) echo "usage: fm-wake-drain.sh [--ack-through SEQUENCE --recovery-generation GENERATION]" >&2; exit 2 ;;
+  *) echo "usage: fm-wake-drain.sh [--no-status | --ack-through SEQUENCE --recovery-generation GENERATION]" >&2; exit 2 ;;
 esac
 
 [ "$ACTOR" != branch ] || require_branch_eligible_rows || exit 1
@@ -287,6 +295,7 @@ BRANCH_OUTCOME_INDEX_STATE=ok
 BRANCH_OUTCOME_INDEX_ENDPOINT=
 BRANCH_OUTCOME_INDEX_IDENT=
 STATUS_OUTCOME_BACKSTOP_ACKNOWLEDGED=
+STATUS_SHOWN_SPANS=
 outcome_index_ready_ok() { # <ready-path>
   local seq
   [ -f "$1" ] && [ -r "$1" ] && [ ! -L "$1" ] || return 1
@@ -433,16 +442,12 @@ EOF
 # when the fold later advances the cursor. Prints nothing when nothing is
 # unread, which is the common case.
 print_unread_status_section() {
-  local snapshot=${1:-} unread task line shown=0
+  local snapshot=$1 unread task end line shown=0
 
-  if [ -n "$snapshot" ]; then
-    unread=$(scan_unread_surface_snapshot "$STATE" "$snapshot") || return 1
-  else
-    unread=$(scan_unread_surface_lines "$STATE") || return 1
-  fi
+  unread=$(scan_unread_surface_snapshot "$STATE" "$snapshot") || return 1
   [ -n "$unread" ] || return 0
 
-  while IFS=$(printf '\t') read -r task line; do
+  while IFS=$(printf '\t') read -r task end line; do
     [ -n "$task" ] || continue
     [ -n "$line" ] || continue
     line="$task $line"
@@ -450,6 +455,7 @@ print_unread_status_section() {
       printf 'UNREAD STATUS (new since last drain, not re-printed after this presentation):\n' || return 1
     fi
     printf '%s\n' "$line" || return 1
+    STATUS_SHOWN_SPANS="$STATUS_SHOWN_SPANS$task"$'\t'"$((end - 1))"$'\t'"$end"$'\n'
     shown=$((shown + 1))
   done <<EOF
 $unread
@@ -475,9 +481,25 @@ EOF
 # common case.
 print_open_decisions_section() {
   local snapshot=${1:-} open task key verb note line item_bytes=220 global_bytes=4000
-  local output='' used=0 shown=0 omitted=0 bytes
+  local output='' used=0 shown=0 omitted=0 bytes shown_keys='' endpoint ident end decision_ends=''
 
   if [ -n "$snapshot" ]; then
+    # Read where each decision line ends BEFORE the scan below moves the legacy
+    # open-decisions cursor to the captured endpoint: a task with no manifest row
+    # yet seeds its presentation offset from that cursor, so reading after the
+    # scan would see an empty span and record nothing.
+    while IFS=$(printf '\t') read -r task endpoint ident; do
+      [ -n "$task" ] || continue
+      open=$(status_open_decision_ends "$STATE/$task.status" "$endpoint") || return 1
+      while IFS=$(printf '\t') read -r key end; do
+        [ -n "$key" ] || continue
+        decision_ends="$decision_ends$task"$'\t'"$key"$'\t'"$end"$'\n'
+      done <<EOF
+$open
+EOF
+    done <<EOF
+$snapshot
+EOF
     open=$(scan_open_decisions_snapshot "$STATE" "$snapshot") || return 1
   else
     open=$(scan_open_decisions_incremental "$STATE") || return 1
@@ -509,11 +531,21 @@ print_open_decisions_section() {
 "
     used=$((used + bytes))
     shown=$((shown + 1))
+    shown_keys="$shown_keys$task"$'\t'"$key"$'\n'
   done <<EOF
 $open
 EOF
 
   [ "$shown" -gt 0 ] || [ "$omitted" -gt 0 ] || return 0
+  if [ -n "$decision_ends" ] && [ -n "$shown_keys" ]; then
+    while IFS=$(printf '\t') read -r task key end; do
+      [ -n "$task" ] || continue
+      case $'\n'"$shown_keys" in *$'\n'"$task"$'\t'"$key"$'\n'*) ;; *) continue ;; esac
+      STATUS_SHOWN_SPANS="$STATUS_SHOWN_SPANS$task"$'\t'"$((end - 1))"$'\t'"$end"$'\n'
+    done <<EOF
+$decision_ends
+EOF
+  fi
   printf 'OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):\n' || return 1
   printf '%s' "$output" || return 1
   if [ "$omitted" -gt 0 ]; then
@@ -631,7 +663,7 @@ print_branch_outcomes_section() {
   local text='' used=0 shown=0 held=0 bytes item_bytes=600 captain_bytes=4000 routine_bytes=2000
   local routine_lines='' routine_count=0 routine_shown=0
   local -a captain_tasks=() captain_lines=() captain_line_bytes=()
-  [ "$ACTOR" = main ] || return 0
+  [ "$ACTOR" = main ] && [ "$SHOW_STATUS" = true ] || return 0
   config=${FM_CONFIG_OVERRIDE:-$FM_HOME/config}
   fm_supervision_host_outcomes_drained "$config" || return 0
   [ -s "$STATE/branch-outcomes.jsonl" ] || return 0
@@ -794,6 +826,8 @@ print_status_sections() {
 print_status_presentation() {  # [<deduped-raw-rows>]
   local rows=${1:-} lock="$STATE/.status-presentation-lock" snapshot annotation_manifest fully_presented='' rc=0
   local lock_rc holder_pid
+  # Printing the status sections records them as read (--no-status, header).
+  [ "$SHOW_STATUS" = true ] || return 0
   if fm_lock_acquire_wait_bounded "$lock" "$PRESENTATION_LOCK_TIMEOUT"; then
     :
   else
