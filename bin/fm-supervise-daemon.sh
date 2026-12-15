@@ -399,7 +399,7 @@ classify_signal() {  # <reason-after-colon> <state>
     [ -e "$f" ] || [ -L "$f" ] || continue
     task=$(basename "$f"); task="${task%.status}"
     reconcile_overdue_pause "$state" "$task" || true
-    record=$(status_span_first_actionable_record "$f" \
+    record=$(status_span_unshown_record "$f" \
       "$(status_seen_offset "$state" "$task")" '' '' \
       "$(overdue_delivered_key "$state" "$task")")
     rc=$?
@@ -454,7 +454,7 @@ classify_stale() {  # <window> <state> [<span-record> <span-status>]
   task=$(window_to_task "$win" "$state")
   if [ -z "$rc" ]; then
     reconcile_overdue_pause "$state" "$task" || true
-    record=$(status_span_first_actionable_record "$state/$task.status" \
+    record=$(status_span_unshown_record "$state/$task.status" \
       "$(status_seen_offset "$state" "$task")" '' '' \
       "$(overdue_delivered_key "$state" "$task")")
     rc=$?
@@ -685,6 +685,15 @@ sync_pause_markers_from_signal() {  # <state> <signal files>
 
 _seen_status_path() {  # <state> <task>
   status_daemon_seen_marker_path "$1" "$2"
+}
+
+# status_span_first_actionable_record, except that a line some drain already
+# printed to a session is never an event. An unreadable spans column means no
+# line is known to be shown, so a duplicate is preferred over a lost event.
+status_span_unshown_record() {  # <status-file> <start-offset> ...
+  local shown
+  shown=$(status_shown_spans "$1" 2>/dev/null) || shown=
+  FM_SPAN_SHOWN=$shown status_span_first_actionable_record "$@"
 }
 
 # The byte offset in <task>'s status log through which this daemon has
@@ -1607,7 +1616,7 @@ housekeeping() {  # <state>
         # A failed enqueue leaves the decision open for the next scan to raise.
         if escalate_add "$state" "stale: $win (paused ${status_age}s, wait overdue - decide or release)"; then
           printf 'delivered\n' >> "$overdue_marker"
-          record=$(status_span_first_actionable_record "$state/$task.status" \
+          record=$(status_span_unshown_record "$state/$task.status" \
             "$(status_seen_offset "$state" "$task")" '' '' "paused-overdue-$task")
           if [ "$?" -eq 1 ]; then
             seen_identity=$(_fm_open_decisions_file_ident "$state/$task.status") || seen_identity=
@@ -1681,7 +1690,7 @@ housekeeping() {  # <state>
       [ -e "$f" ] || [ -L "$f" ] || continue
       [ "$f" = "$exclude" ] && continue
       task=$(basename "$f"); task="${task%.status}"
-      record=$(status_span_first_actionable_record "$f" \
+      record=$(status_span_unshown_record "$f" \
         "$(status_seen_offset "$state" "$task")" '' '' \
         "$(overdue_delivered_key "$state" "$task")")
       rc=$?
@@ -1919,7 +1928,7 @@ handle_wake() {  # <reason> <state>
               task=$(window_to_task "$arg" "$state")
               if [ -n "$task" ]; then
                 reconcile_overdue_pause "$state" "$task" || true
-                span_record=$(status_span_first_actionable_record "$state/$task.status" \
+                span_record=$(status_span_unshown_record "$state/$task.status" \
                   "$(status_seen_offset "$state" "$task")" '' '' \
                   "$(overdue_delivered_key "$state" "$task")")
                 span_rc=$?

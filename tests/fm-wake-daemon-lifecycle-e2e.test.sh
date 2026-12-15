@@ -336,9 +336,43 @@ test_daemon_start_goes_by_what_open_decisions_printed() {
   pass "lifecycle: a daemon start skips decisions a drain printed and escalates the ones it did not"
 }
 
+# The daemon's position stops at the first line no drain printed, but a line
+# printed after it is still handled; and once the daemon has read past printed
+# lines, the next drain no longer keeps their spans.
+test_daemon_scan_skips_printed_lines_after_an_unprinted_one() {
+  local dir state fakebin crew old_size spans
+  dir=$(make_supercase wd-after-unprinted)
+  state="$dir/state"
+  fakebin="$dir/fakebin"
+  crew="$state/task-u9.status"
+
+  printf 'failed: early crash, needs a human\ndone: later crew result\n' > "$crew"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" \
+    || fail "session-start drain failed"
+  grep -F 'later crew result' "$dir/drain.out" >/dev/null \
+    || fail "fixture: the drain did not print the done line: $(cat "$dir/drain.out")"
+  ! grep -F 'early crash' "$dir/drain.out" >/dev/null \
+    || fail "fixture: the drain printed the failed line: $(cat "$dir/drain.out")"
+
+  daemon_first_digest "$state" "$fakebin" 'early crash' "$dir/first.digest"
+  ! grep -F 'later crew result' "$dir/first.digest" >/dev/null \
+    || fail "a printed line after an unprinted one was escalated again: $(cat "$dir/first.digest")"
+
+  old_size=$(wc -c < "$crew")
+  printf 'note: follow-up\n' >> "$crew"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain2.out" 2> "$dir/drain2.err" \
+    || fail "second drain failed"
+  spans=$(awk -F '\t' '$1 == "task-u9" { print $5 }' "$state/.status-presentation-cursor")
+  [ -n "$spans" ] || fail "the second drain recorded no printed span for the new note"
+  ! printf '%s' "$spans" | tr ',' '\n' | awk -F- -v size="$old_size" '$2 + 0 <= size + 0 { found = 1 } END { exit !found }' \
+    || fail "printed spans the daemon already read past were kept: $spans"
+  pass "lifecycle: the daemon skips printed lines after an unprinted one and the drain drops spans it read past"
+}
+
 test_routine_then_terminal_after_restart
 test_stale_pane_transient_persistent_resume
 test_daemon_start_goes_by_what_a_drain_printed
 test_daemon_start_skips_what_the_main_session_read
 test_daemon_drain_does_not_mark_status_read
 test_daemon_start_goes_by_what_open_decisions_printed
+test_daemon_scan_skips_printed_lines_after_an_unprinted_one

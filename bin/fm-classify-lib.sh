@@ -2229,7 +2229,7 @@ EOF
 
 status_commit_presentation_snapshot() {  # <state> <snapshot>
   local state=$1 snapshot=$2 task endpoint ident f cur_ident size tmp backstop acknowledged_task acknowledged_endpoint
-  local spans shown
+  local spans shown seen
   tmp="$state/.status-presentation-cursor.tmp.$$"
   : > "$tmp" || return 1
   while IFS=$(printf '\t') read -r task endpoint ident; do
@@ -2265,6 +2265,12 @@ EOF
     spans=$(status_shown_spans "$f") || { rm -f "$tmp"; return 1; }
     if [ -n "$shown" ]; then
       spans=$(printf '%s\n%s\n' "$(printf '%s' "$spans" | tr ',' '\n')" "$shown" | _status_merge_spans) \
+        || { rm -f "$tmp"; return 1; }
+    fi
+    if [ -n "$spans" ]; then
+      seen=$(status_presentation_marker_offset "$(status_daemon_seen_marker_path "$state" "$task")" "$f")
+      spans=$(printf '%s' "$spans" | tr ',' '\n' \
+        | awk -F- -v seen="$seen" '$2 + 0 > seen + 0 { printf "%s%s-%s", sep, $1, $2; sep = "," }') \
         || { rm -f "$tmp"; return 1; }
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$task" "$ident" "$endpoint" "$backstop" "$spans" >> "$tmp" \
@@ -2925,9 +2931,9 @@ EOF
 # be classified.
 # The simpler wrapper prints only the event field, and the predicate discards the
 # record; all three inherit the library-header contract above.
-# A caller that sets FM_SPAN_SHOWN (status_shown_spans) asks only for the first
-# actionable line no drain has printed: shown lines are never events, the scan
-# stops at the first event, and FM_SPAN_FIRST_OFFSET is the byte it starts at.
+# A caller that sets FM_SPAN_SHOWN (status_shown_spans) asks for the actionable
+# lines no drain has printed: shown lines are never events, and
+# FM_SPAN_FIRST_OFFSET is the byte the first such event starts at.
 #
 # A keyed `needs-decision` or `blocked` opening is included only when the
 # captured span's fold still names that exact opening as live.
@@ -3017,9 +3023,8 @@ status_span_first_actionable_record() {  # <status-file> <start-offset> [record-
   # shellcheck disable=SC2094 # The loop and the origin fold below only read the span scratch.
   while IFS= read -r line || [ -n "$line" ]; do
     if [ -n "${FM_SPAN_SHOWN:-}" ]; then
-      [ "$rc" -ne 0 ] || break
       # shellcheck disable=SC2034 # Output global consumed by the daemon.
-      FM_SPAN_FIRST_OFFSET=$position
+      [ "$rc" -eq 0 ] || FM_SPAN_FIRST_OFFSET=$position
       _fm_byte_length "$line"
       position=$((position + REPLY + 1))
       [ "$position" -le "$size" ] || position=$size
