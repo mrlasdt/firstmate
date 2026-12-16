@@ -56,6 +56,16 @@ SH
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 echo "/dev/fake 999999999 1 \$(cat "$v/disk_kb") 1% /fake"
 SH
+  cat > "$fakebin/iostat" <<SH
+#!/usr/bin/env bash
+[ -f "$v/idle" ] || exit 1
+printf '      cpu    load average\n us sy id   1m   5m   15m\n  1  1 99  1.00 1.00 1.00\n  1  1 %s  1.00 1.00 1.00\n' "\$(cat "$v/idle")"
+SH
+  cat > "$fakebin/notifyutil" <<SH
+#!/usr/bin/env bash
+[ -f "$v/thermal" ] || exit 1
+echo "com.apple.system.thermalpressurelevel \$(cat "$v/thermal")"
+SH
   cat > "$fakebin/vm_stat" <<SH
 #!/usr/bin/env bash
 [ -f "$v/swapins" ] && printf 'Swapins: %s.\n' "\$(cat "$v/swapins")"
@@ -89,6 +99,8 @@ SH
   # A healthy 16 GB, 8-core laptop on AC with 100 GB free.
   printf '1.00\n' > "$v/load1"
   printf '1.00\n' > "$v/load5"
+  printf '88\n' > "$v/idle"
+  printf '0\n' > "$v/thermal"
   printf '50\n' > "$v/memlevel"
   printf '8\n' > "$v/cores"
   printf '%s\n' $((16 * GIB)) > "$v/memsize"
@@ -150,12 +162,13 @@ test_budget_binds_the_scarcest_resource() {
   assert_contains "$out" 'Per lane: 2 GB, 1 core, 3 GB disk (default until 5 lanes are measured).' "the default footprint must be stated"
   assert_equals '{"memory":3,"cpu":5,"disk":30,"ceiling":null}' "$(json "$home" "$fakebin" '.budget.by')" "every resource must be computed"
   assert_equals '["none","auto"]' "$(json "$home" "$fakebin" '[.cap.status, .cap.mode]')" "auto without a ceiling has no cap target"
-  set_v "$p" load1 6.50
-  set_v "$p" load5 6.00
-  out=$(run_cap "$home" "$fakebin")
-  assert_contains "$out" 'free_lanes=0 reason=cpu ' "cpu must bind when the run queue fills"
+  set_v "$p" load1 150.00
+  assert_equals '5' "$(json "$home" "$fakebin" '.budget.by.cpu')" "a high load average with idle CPU must not shrink the budget"
   set_v "$p" load1 1.00
-  set_v "$p" load5 1.00
+  set_v "$p" idle 19
+  out=$(run_cap "$home" "$fakebin")
+  assert_contains "$out" 'free_lanes=0 reason=cpu ' "cpu must bind when the busy cores fill the usable share"
+  set_v "$p" idle 88
   set_v "$p" disk_kb 12582912
   out=$(run_cap "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=0 reason=disk ' "disk must bind under its floor"
@@ -206,11 +219,15 @@ test_gates_reopen_after_three_publishes() {
   fakebin=$(make_probes "$p")
   printf 'auto\n' > "$home/config/lane-capacity"
   set_v "$p" memlevel 90
-  set_v "$p" load1 9.00
+  set_v "$p" idle 9
   run_cap "$home" "$fakebin" --publish >/dev/null
   assert_equals '["closed",0,false]' "$(jq -c '[(.gates[] | select(.name == "cpu") | .state), .verdict.free_lanes, .verdict.admit]' "$home/state/lane-capacity.json")" \
-    "an overloaded run queue must close the cpu gate at once"
-  set_v "$p" load1 1.00
+    "a CPU under 10% idle must close the cpu gate at once"
+  set_v "$p" idle 19
+  run_cap "$home" "$fakebin" --publish >/dev/null
+  assert_equals '["closed",0]' "$(jq -c '[.gates[] | select(.name == "cpu") | .state, .clear_count]' "$home/state/lane-capacity.json")" \
+    "idle under 20% must not count towards reopening"
+  set_v "$p" idle 88
   for i in 1 2; do
     run_cap "$home" "$fakebin" --publish >/dev/null
     assert_equals "[\"closed\",$i]" "$(jq -c '[.gates[] | select(.name == "cpu") | .state, .clear_count]' "$home/state/lane-capacity.json")" \
@@ -224,7 +241,7 @@ test_gates_reopen_after_three_publishes() {
   assert_equals '[4,true]' "$(jq -c '[.verdict.free_lanes, .budget.damped]' "$home/state/lane-capacity.json")" "growth must stay damped to 2 per publish"
   run_cap "$home" "$fakebin" --publish >/dev/null
   assert_equals '[5,false]' "$(jq -c '[.verdict.free_lanes, .budget.damped]' "$home/state/lane-capacity.json")" "damping must end at the raw budget"
-  set_v "$p" load1 9.00
+  set_v "$p" idle 0
   run_cap "$home" "$fakebin" --publish >/dev/null
   assert_equals '0' "$(jq -c '.verdict.free_lanes' "$home/state/lane-capacity.json")" "a gate must close again at once"
   pass "gates close at once, reopen after three clean publishes, and growth is damped"
@@ -244,6 +261,10 @@ test_pressure_thermal_and_battery_gates() {
   out=$(run_cap "$home" "$fakebin")
   assert_contains "$out" 'reason=thermal ' "a CPU speed limit must close admission"
   rm -f "$p/v/speed"
+  set_v "$p" thermal 2
+  out=$(run_cap "$home" "$fakebin")
+  assert_contains "$out" 'reason=thermal ' "heavy thermal pressure must close admission"
+  set_v "$p" thermal 0
   set_v "$p" power 'Battery Power'
   out=$(run_cap "$home" "$fakebin")
   assert_contains "$out" 'reason=battery ' "running on battery must close admission"
@@ -277,7 +298,7 @@ test_unmeasurable_memory_never_admits_on_cpu_alone() {
   assert_contains "$out" 'free_lanes=0 reason=ceiling ' "the static ceiling must still fill"
   assert_equals '["memory unmeasurable: admitting up to the static max-lanes ceiling only","ceiling: 3 of 3 lanes on this machine (max-lanes)"]' \
     "$(json "$home" "$fakebin" '.verdict.reasons')" "a full fallback ceiling must explain both"
-  rm -f "$p/v/load1" "$p/v/cores"
+  rm -f "$p/v/load1" "$p/v/cores" "$p/v/idle" "$p/v/thermal"
   out=$(run_cap "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=0 reason=ceiling ' "no probe at all must still fall back to the ceiling"
   pass "unmeasurable memory never admits on cpu alone: the budget is the static max-lanes ceiling, or nothing, and the verdict says so"
@@ -591,9 +612,9 @@ test_admission_honours_the_damped_budget() {
   fakebin=$(make_probes "$p")
   printf 'auto\n' > "$home/config/lane-capacity"
   set_v "$p" memsize $((64 * GIB))
-  set_v "$p" load1 9.00
+  set_v "$p" idle 0
   run_cap "$home" "$fakebin" --publish >/dev/null
-  set_v "$p" load1 1.00
+  set_v "$p" idle 88
   run_cap "$home" "$fakebin" --publish >/dev/null
   run_cap "$home" "$fakebin" --publish >/dev/null
   run_cap "$home" "$fakebin" --publish >/dev/null
@@ -606,7 +627,7 @@ test_admission_honours_the_damped_budget() {
   expect_code 75 "$rc" "a third spawn after a damped budget of 2 must be deferred: $out"
   assert_contains "$out" 'damped: 2 lanes started since the last publish against a published budget of 2' \
     "the deferral must blame the damped budget, not a resource that still has room"
-  assert_not_contains "$out" 'cpu: load' "the deferral must not describe a resource with room as the constraint"
+  assert_not_contains "$out" 'cpu:' "the deferral must not describe a resource with room as the constraint"
   assert_equals '[0,3,2,true,"damped",false,["damped: 2 lanes started since the last publish against a published budget of 2"]]' \
     "$(json "$home" "$fakebin" '[.budget.open, .budget.raw, .budget.young, .budget.damped, .budget.binding, .verdict.admit, .verdict.reasons]')" \
     "two lanes started since the publish must use up the damped budget although the raw budget has room"
