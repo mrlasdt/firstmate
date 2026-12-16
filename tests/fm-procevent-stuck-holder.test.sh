@@ -124,6 +124,14 @@ pe "$HOME_A" reconcile >/dev/null 2>&1
   || fail "a long-held source lock was not reported exactly once"
 pass "a long-held source lock is reported once"
 
+pe "$HOME_A" list > "$TMP_ROOT/list.out" 2>&1 &
+pid=$!
+printf '%s\n' "$pid" >> "$STRAYS"
+returns_within 15 "$pid" || fail "list waited behind a stuck source lock"
+[ "$(awk '$1 == "stuck-src" { print $3 }' "$TMP_ROOT/list.out")" = uncertain ] \
+  || fail "list did not show the held source as uncertain: $(cat "$TMP_ROOT/list.out")"
+pass "list shows a held source as uncertain instead of waiting"
+
 # Another home shares the claim root and owns nothing here.
 HOME_B="$TMP_ROOT/home-b"
 mkdir -p "$HOME_B/state"
@@ -215,22 +223,32 @@ chmod +x "$FAKEBIN/ps"
 sleep 90 &
 target=$!
 printf '%s\n' "$target" >> "$STRAYS"
-# shellcheck disable=SC2016 # Positional parameters expand in the child shell.
-PATH="$FAKEBIN:$PATH" STUCK_PID=$target FM_PROC_ROOT_OVERRIDE="$TMP_ROOT/no-proc" \
-  FM_STATE_OVERRIDE="$TMP_ROOT/identity-state" bash -c '
-  . "$1/bin/fm-pr-lib.sh"
-  . "$1/bin/fm-wake-lib.sh"
-  . "$1/bin/fm-procevent-lib.sh"
-  fm_procevent_pid_state "$2" recorded-identity
-  printf "%s\n" "$?" > "$3"
-' _ "$ROOT" "$target" "$TMP_ROOT/pid-state" &
-pid=$!
-printf '%s\n' "$pid" >> "$STRAYS"
+read_pid_state() {
+  # shellcheck disable=SC2016 # Positional parameters expand in the child shell.
+  PATH="$FAKEBIN:$PATH" STUCK_PID=$target FM_PROC_ROOT_OVERRIDE="$TMP_ROOT/no-proc" \
+    FM_STATE_OVERRIDE="$TMP_ROOT/identity-state" bash -c '
+    . "$1/bin/fm-pr-lib.sh"
+    . "$1/bin/fm-wake-lib.sh"
+    . "$1/bin/fm-procevent-lib.sh"
+    fm_procevent_pid_state "$2" recorded-identity
+    printf "%s\n" "$?" > "$3"
+  ' _ "$ROOT" "$target" "$TMP_ROOT/pid-state" &
+  pid=$!
+  printf '%s\n' "$pid" >> "$STRAYS"
+}
+read_pid_state
 returns_within 40 "$pid" || fail "an identity read that never returns hung its caller"
 assert_contains "$(cat "$TMP_ROOT/pid-state")" "2" "an unreadable identity was not treated as uncertain"
 [ -s "$TMP_ROOT/stuck-ps" ] || fail "the fake ps was never asked about the target"
 returns_within 5 "$(cat "$TMP_ROOT/stuck-ps")" || fail "the abandoned identity read was left running"
-kill "$target" 2>/dev/null || true
 pass "an identity read that never returns is bounded and reads as uncertain"
+
+rm -f "$TMP_ROOT/stuck-ps" "$TMP_ROOT/pid-state"
+read_pid_state
+returns_within 5 "$pid" || fail "a later caller waited on the same unreadable process again"
+assert_contains "$(cat "$TMP_ROOT/pid-state")" "2" "a remembered unreadable identity was not uncertain"
+[ ! -e "$TMP_ROOT/stuck-ps" ] || fail "a later caller read the same live unreadable process again"
+kill "$target" 2>/dev/null || true
+pass "a live process whose identity read timed out is not read again"
 
 printf '\nall procevent stuck-holder tests passed\n'

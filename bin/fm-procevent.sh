@@ -160,7 +160,8 @@
 # extension-bind
 #            Serialize tracked binding publication against extension resolution,
 #            registration publication, and retirement in this home.
-# list       Show registered sources, owners, and pending captured results.
+# list       Show registered sources, owners, and pending captured results. A
+#            source whose lock stays held past a short bound shows `uncertain`.
 #
 # Terminal knowledge is adapter-owned. This runner never inspects a result and
 # never names an adapter-specific status: built-ins keep the existing
@@ -998,8 +999,7 @@ publish_pending() {  # [result-file-to-skip]
 # Reconcile runs every supervision cycle and re-publication runs after every
 # capture, so each skips what it cannot lock within a short bound and takes it up
 # next time. One waiter per cycle behind a stuck holder is what overloads a host.
-RECURRING_LOCK_WAIT_SECONDS=${FM_PROCEVENT_LOCK_WAIT_SECONDS:-2}
-case "$RECURRING_LOCK_WAIT_SECONDS" in *[!0-9]*) RECURRING_LOCK_WAIT_SECONDS=2 ;; esac
+BOUNDED_LOCK_WAIT_SECONDS=2
 RECURRING_LOCK_STUCK_SECONDS=300
 RECURRING_BUSY=' '
 
@@ -1018,7 +1018,7 @@ report_held_lock() {  # <marker> <key-id> <lock> <what-is-skipped>
 
 recurring_source_lock() {  # <source-id>
   case "$RECURRING_BUSY" in *" $1 "*) return 1 ;; esac
-  fm_procevent_source_lock_acquire_bounded "$1" "$RECURRING_LOCK_WAIT_SECONDS" && return 0
+  fm_procevent_source_lock_acquire_bounded "$1" "$BOUNDED_LOCK_WAIT_SECONDS" && return 0
   RECURRING_BUSY="$RECURRING_BUSY$1 "
   [ ! -f "$(source_file "$1")" ] \
     || report_held_lock "$(lock_held_file "$1")" "$1" "$(fm_procevent_source_lock_path "$1")" \
@@ -1028,7 +1028,7 @@ recurring_source_lock() {  # <source-id>
 
 recurring_lifecycle_lock_free() {  # <source-id>
   case "$RECURRING_BUSY" in *' /lifecycle '*) return 1 ;; esac
-  if extension_lifecycle_lock_acquire "$RECURRING_LOCK_WAIT_SECONDS"; then
+  if extension_lifecycle_lock_acquire "$BOUNDED_LOCK_WAIT_SECONDS"; then
     extension_lifecycle_lock_release
     return 0
   fi
@@ -2665,7 +2665,7 @@ sweep_relevant_state() {
     [ -f "$path" ] && [ ! -L "$path" ] || continue
     owner=${path##*/}; owner=${owner%.claim}
     fm_procevent_source_id_valid "$owner" || return 0
-    fm_procevent_source_lock_acquire "$owner" || return 0
+    fm_procevent_source_lock_acquire_bounded "$owner" "$BOUNDED_LOCK_WAIT_SECONDS" || return 0
     if ! fm_procevent_claim_load_locked "$owner" 2>/dev/null; then
       fm_procevent_source_lock_release "$owner"
       return 0
@@ -2681,7 +2681,7 @@ sweep_relevant_state() {
 
 sweep_source_preflight() {
   local id=$1 state
-  fm_procevent_source_lock_acquire "$id" || return 1
+  fm_procevent_source_lock_acquire_bounded "$id" "$BOUNDED_LOCK_WAIT_SECONDS" || return 1
   if [ -e "$(fm_procevent_claim_path "$id")" ] || [ -L "$(fm_procevent_claim_path "$id")" ]; then
     if ! fm_procevent_claim_load_locked "$id" 2>/dev/null; then
       fm_procevent_source_lock_release "$id"
@@ -2702,7 +2702,7 @@ sweep_source_preflight() {
 sweep_retire_source() {  # <source-id>
   local id=$1 owner_state expected_owner=''
   if [ -e "$(source_file "$id")" ] || [ -L "$(source_file "$id")" ]; then
-    fm_procevent_source_lock_acquire "$id" || return 1
+    fm_procevent_source_lock_acquire_bounded "$id" "$BOUNDED_LOCK_WAIT_SECONDS" || return 1
     fm_procevent_extension_registration_load_locked "$STATE" "$id"
     owner_state=$?
     case "$owner_state" in
@@ -2742,7 +2742,7 @@ cmd_sweep_home() {
       failed=$((failed + 1))
       continue
     fi
-    if ! fm_procevent_source_lock_acquire "$id"; then
+    if ! fm_procevent_source_lock_acquire_bounded "$id" "$BOUNDED_LOCK_WAIT_SECONDS"; then
       failed=$((failed + 1))
       continue
     fi
@@ -2812,26 +2812,30 @@ cmd_list() {
     adapter=$(read_adapter "$id" 2>/dev/null || echo '?')
     kind=$(source_kind "$id" 2>/dev/null || true)
     task=$(source_owner_task "$id" 2>/dev/null || true)
-    fm_procevent_source_lock_acquire "$id" || continue
-    fm_procevent_claim_state_locked "$id"
-    claim_state=$?
-    # A stale claim whose process group still has members is exactly as
-    # undisplaceable as the leaderless group state 3 already reports, and a
-    # reused PID reaches it through state 1 rather than state 3. Reporting that
-    # as `none` reads like an idle source waiting to be started, which is the
-    # reassuring answer this whole surface gave while a board collected nothing.
-    case "$claim_state" in
-      0) owner=live ;;
-      1)
-        owner=none
-        if fm_procevent_claim_undisplaceable_locked "$id"; then
-          owner=orphaned
-        fi
-        ;;
-      3) owner=orphaned ;;
-      *) owner=uncertain ;;
-    esac
-    fm_procevent_source_lock_release "$id"
+    if fm_procevent_source_lock_acquire_bounded "$id" "$BOUNDED_LOCK_WAIT_SECONDS"; then
+      fm_procevent_claim_state_locked "$id"
+      claim_state=$?
+      # A stale claim whose process group still has members is exactly as
+      # undisplaceable as the leaderless group state 3 already reports, and a
+      # reused PID reaches it through state 1 rather than state 3. Reporting that
+      # as `none` reads like an idle source waiting to be started, which is the
+      # reassuring answer this whole surface gave while a board collected nothing.
+      case "$claim_state" in
+        0) owner=live ;;
+        1)
+          owner=none
+          if fm_procevent_claim_undisplaceable_locked "$id"; then
+            owner=orphaned
+          fi
+          ;;
+        3) owner=orphaned ;;
+        *) owner=uncertain ;;
+      esac
+      fm_procevent_source_lock_release "$id"
+    else
+      owner=uncertain
+      kind=
+    fi
     pending=$(fm_procevent_pending "$STATE" | grep -c "/$id\." || true)
     if [ "$kind" = task-owned ] && [ -n "$task" ]; then
       if [ "$pending" -gt 0 ]; then

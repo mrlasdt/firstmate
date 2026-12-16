@@ -401,8 +401,8 @@ fm_procevent_source_lock_acquire() {
 }
 
 # fm_procevent_source_lock_acquire_bounded <source-id> <seconds>
-# For recurring work that can leave a source to its next run: a live holder that
-# never releases must not collect one waiter per run.
+# For recurring runs and read-only callers, which can leave a held source alone:
+# a live holder that never releases must not collect one waiter per call.
 fm_procevent_source_lock_acquire_bounded() {
   local id=$1 seconds=$2 root
   fm_procevent_source_id_valid "$id" || return 1

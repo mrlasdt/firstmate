@@ -113,15 +113,26 @@ _fm_proc_starttime_to() {  # <output-variable> <proc-root> <pid>
 # every process-identity read below gives up after this many seconds. A caller
 # treats that exactly like any other unreadable identity.
 _FM_PID_READ_SECONDS=10
+# A read that gave up is remembered in $STATE/.pid-unreadable.<pid>, shared with
+# bin/fm-extension.mjs. A process running this cannot be the stuck one, so a
+# record under its own pid belongs to an earlier process.
+[ ! -e "$STATE/.pid-unreadable.$$" ] || rm -f -- "$STATE/.pid-unreadable.$$"
 
-# _fm_read_bounded_to <output-variable> <command...>
-# Run <command> and store its output, or fail at the bound without waiting for
-# it. The child reports its own pid first, so a command that can still be killed
-# is; one the kernel will not let die is abandoned. The bound is judged by the
-# clock because bash 3.2 reports a `read -t` timeout like an end of input.
+# _fm_read_bounded_to <output-variable> <pid> <command...>
+# Run <command>, which reads process <pid>, and store its output, or fail at the
+# bound without waiting for it. While a <pid> that hit the bound stays alive it
+# is not read again, so abandoned readers do not accumulate. The child reports
+# its own pid first, so a command that can still be killed is; one the kernel
+# will not let die is abandoned. The bound is judged by the clock because bash
+# 3.2 reports a `read -t` timeout like an end of input.
 _fm_read_bounded_to() {
   local _fm_rb_pid='' _fm_rb_out='' _fm_rb_rc=0 _fm_rb_var=$1 _fm_rb_start=$SECONDS
-  shift
+  local _fm_rb_target=$2 _fm_rb_marker="$STATE/.pid-unreadable.$2"
+  shift 2
+  if [ -e "$_fm_rb_marker" ]; then
+    ! kill -0 "$_fm_rb_target" 2>/dev/null || return 1
+    rm -f -- "$_fm_rb_marker"
+  fi
   {
     IFS= read -r -t "$_FM_PID_READ_SECONDS" _fm_rb_pid || _fm_rb_pid=
     IFS= read -r -d '' -t "$_FM_PID_READ_SECONDS" _fm_rb_out || _fm_rb_rc=$?
@@ -132,6 +143,7 @@ _fm_read_bounded_to() {
   if [ "$_fm_rb_rc" -gt 128 ] || [ $((SECONDS - _fm_rb_start)) -ge "$_FM_PID_READ_SECONDS" ]; then
     # No end of output means the child still holds the pipe, so the pid is its.
     [ -z "$_fm_rb_pid" ] || kill -KILL "$_fm_rb_pid" 2>/dev/null || true
+    { : > "$_fm_rb_marker"; } 2>/dev/null || true
     return 1
   fi
   [ -n "$_fm_rb_out" ] || return 1
@@ -153,8 +165,8 @@ fm_pid_identity() {
   # portable fallback's -o fields, so capability detection must not key on uname.
   if [ -r "$proc_root/$pid/stat" ] && [ -r "$proc_root/$pid/cmdline" ]; then
     _fm_proc_starttime_to starttime "$proc_root" "$pid" || return 1
-    _fm_read_bounded_to cmdline_hex od -An -v -tx1 "$proc_root/$pid/cmdline" || return 1
-    cmdline_hex=${cmdline_hex//[[:space:]]/}
+    _fm_read_bounded_to cmdline_hex "$pid" od -An -v -tx1 "$proc_root/$pid/cmdline" || return 1
+    cmdline_hex=$(printf '%s' "$cmdline_hex" | tr -d '[:space:]') || return 1
     [ -n "$cmdline_hex" ] || return 1
     identity_key=proc-starttime
     [ "$_FM_UNAME" != Linux ] || identity_key=linux-starttime
@@ -181,7 +193,7 @@ fm_pid_identity() {
   # the one-extra-continuation residual docs/turnend-guard.md describes. Only the
   # supervise-daemon lock (fm_afk_daemon_owns_supervision, daemon_pid_matches)
   # keeps the residual by design.
-  _fm_read_bounded_to out ps -p "$pid" -o lstart= -o command= || return 1
+  _fm_read_bounded_to out "$pid" ps -p "$pid" -o lstart= -o command= || return 1
   printf '%s\n' "${out#"${out%%[![:space:]]*}"}"
 }
 
@@ -200,7 +212,7 @@ fm_pid_start_time() {
     printf 'proc-starttime=%s\n' "$starttime"
     return 0
   fi
-  _fm_read_bounded_to out ps -p "$pid" -o lstart= || return 1
+  _fm_read_bounded_to out "$pid" ps -p "$pid" -o lstart= || return 1
   out=${out#"${out%%[![:space:]]*}"}
   out=${out%"${out##*[![:space:]]}"}
   [ -n "$out" ] || return 1

@@ -955,8 +955,14 @@ async function sleep(milliseconds) {
   await new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-async function capturedProcessOutput(command, args, maxBytes = 8192) {
-  const child = spawn(command, args, {
+async function capturedProcessOutput(pid, args, maxBytes = 8192) {
+  // The record of a read that gave up is shared with _fm_read_bounded_to in bin/fm-wake-lib.sh.
+  const unreadable = path.join(effectiveStateRoot(await activeHome()), `.pid-unreadable.${pid}`);
+  if (await maybeLstat(unreadable)) {
+    if (pidAlive(pid)) fail("process-identity-uncertain", "cannot inspect extension process identity");
+    await rm(unreadable, { force: true });
+  }
+  const child = spawn("/bin/ps", ["-p", String(pid), ...args], {
     // TZ matches fm_pid_identity in bin/fm-wake-lib.sh, whose identities pidIdentity reads.
     env: { PATH: sanitizedPath(), LANG: "C", LC_ALL: "C", TZ: "UTC0" },
     shell: false,
@@ -976,12 +982,13 @@ async function capturedProcessOutput(command, args, maxBytes = 8192) {
       child.kill("SIGKILL");
       child.stdout.destroy();
       child.unref();
-      resolve({ code: 124, signal: null });
+      resolve({ code: 124, signal: null, timedOut: true });
     }, 10000);
     child.once("error", () => resolve({ code: 125, signal: null }));
     child.once("close", (code, signal) => resolve({ code, signal }));
   });
   clearTimeout(timer);
+  if (outcome.timedOut) await writeFile(unreadable, "").catch(() => {});
   if (outcome.signal || outcome.code !== 0 || bytes === 0 || bytes > maxBytes) {
     fail("process-identity-uncertain", "cannot inspect extension process identity");
   }
@@ -999,7 +1006,7 @@ async function pidIdentity(pid) {
     }
     return `linux-starttime=${fields[19]} cmdline-hex=${cmdline.toString("hex")}`;
   }
-  return capturedProcessOutput("/bin/ps", ["-p", String(pid), "-o", "lstart=", "-o", "command="]);
+  return capturedProcessOutput(pid, ["-o", "lstart=", "-o", "command="]);
 }
 
 async function selfIdentity() {
@@ -1013,7 +1020,7 @@ async function selfIdentity() {
 }
 
 async function processGroupId(pid) {
-  const output = await capturedProcessOutput("/bin/ps", ["-p", String(pid), "-o", "pgid="]);
+  const output = await capturedProcessOutput(pid, ["-o", "pgid="]);
   if (!/^[0-9]+$/u.test(output)) fail("process-identity-uncertain", "cannot inspect extension process group");
   return Number(output);
 }
@@ -1026,7 +1033,7 @@ async function processIdentityState(pid, expected) {
         const cmdline = await readFile(`/proc/${pid}/cmdline`);
         return cmdline.includes(Buffer.from(expected, "utf8")) ? 0 : 2;
       }
-      const command = await capturedProcessOutput("/bin/ps", ["-p", String(pid), "-o", "command="]);
+      const command = await capturedProcessOutput(pid, ["-o", "command="]);
       return command.includes(expected) ? 0 : 2;
     } catch {
       return pidAlive(pid) ? 2 : 1;
@@ -1053,7 +1060,7 @@ async function barrierProcessGroupState(pid, expectedIdentity) {
       if (fields.length < 3 || Number(fields[2]) !== pid || !argv.includes(LAUNCH_BARRIER) || !argv.includes(token)) return 2;
       return 0;
     }
-    const output = await capturedProcessOutput("/bin/ps", ["-p", String(pid), "-o", "pgid=", "-o", "command="]);
+    const output = await capturedProcessOutput(pid, ["-o", "pgid=", "-o", "command="]);
     const match = output.match(/^\s*([0-9]+)\s+(.+)$/su);
     if (!match || Number(match[1]) !== pid || !match[2].includes(LAUNCH_BARRIER) || !match[2].includes(token)) return 2;
     return 0;

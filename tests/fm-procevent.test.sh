@@ -2842,11 +2842,10 @@ pass "reconcile reports a launch it could not confirm instead of counting it as 
 # to exactly what it was before the launch - and a good run gets reported as a
 # failure, on every cycle, for a source that is working perfectly.
 #
-# The second registration is what makes that deterministic rather than a race:
-# reconcile launches the fast source first, then blocks acquiring the held
-# lock of the second source, and the holder is released only once the fast
-# runner has captured its result and let go of both its claim and its runner
-# record. Confirmation therefore starts strictly after the fast runner is gone.
+# The held registrations are what delay confirmation: reconcile launches the
+# fast source first, then spends its bounded lock wait on each of the three held
+# sources that sort after it, and leaves them to a later run. The fast runner is
+# normally gone well before confirmation starts.
 HFC="$TMP_ROOT/hfc"; new_home "$HFC"
 FC_FAST="$TMP_ROOT/fast-source.sh"
 cat > "$FC_FAST" <<'SH'
@@ -2854,39 +2853,30 @@ cat > "$FC_FAST" <<'SH'
 printf 'fast payload\n'
 SH
 chmod +x "$FC_FAST"
-FC_TRIGGER="$TMP_ROOT/fast-hold-trigger"
 pe_register "$HFC" lavish aa-fast-src -- "$FC_FAST" >/dev/null
-pe_register "$HFC" lavish zz-hold-src -- "$BLOCKER" "$FC_TRIGGER" "held" >/dev/null
-FC_READY="$TMP_ROOT/fast-hold-ready"; FC_RELEASE="$TMP_ROOT/fast-hold-release"
-hold_source_lock zz-hold-src "$FC_READY" "$FC_RELEASE"
-wait_for "$FC_READY" || fail "the fast-source fixture could not hold a source lock"
-(
-  for _ in $(seq 1 600); do
-    if first_result "$HFC" aa-fast-src >/dev/null 2>&1 \
-      && [ ! -e "$HFC/state/procevent/aa-fast-src.runner" ] \
-      && [ ! -e "$FM_PROCEVENT_CLAIM_ROOT/aa-fast-src.claim" ]; then
-      break
-    fi
-    sleep 0.05
-  done
-  : > "$FC_RELEASE"
-) &
-FC_RELEASER=$!
+FC_RELEASE="$TMP_ROOT/fast-hold-release"
+FC_HOLDERS=()
+for n in 1 2 3; do
+  pe_register "$HFC" lavish "zz-hold-src-$n" -- "$BLOCKER" "$TMP_ROOT/fast-hold-trigger" "held" >/dev/null
+  hold_source_lock "zz-hold-src-$n" "$TMP_ROOT/fast-hold-ready-$n" "$FC_RELEASE"
+  FC_HOLDERS+=("$HOLDER_PID")
+  wait_for "$TMP_ROOT/fast-hold-ready-$n" || fail "the fast-source fixture could not hold a source lock"
+done
 fc_rc=0
-fc_out=$(FM_PROCEVENT_LOCK_WAIT_SECONDS=60 FM_PROCEVENT_LAUNCH_CONFIRM_SECONDS=2 \
-  pe "$HFC" reconcile) || fc_rc=$?
-wait "$FC_RELEASER" 2>/dev/null || true
-wait "$HOLDER_PID" 2>/dev/null || true
+fc_out=$(FM_PROCEVENT_LAUNCH_CONFIRM_SECONDS=2 pe "$HFC" reconcile) || fc_rc=$?
+: > "$FC_RELEASE"
+wait "${FC_HOLDERS[@]}" 2>/dev/null || true
 first_result "$HFC" aa-fast-src >/dev/null \
   || fail "fixture invalid: the fast source never produced a result: $fc_out"
-assert_contains "$fc_out" "started=2" \
-  "reconcile did not report both launches as started: $fc_out"
+assert_contains "$fc_out" "started=1" \
+  "reconcile did not report the fast launch as started: $fc_out"
 assert_contains "$fc_out" "failed=0" \
   "reconcile reported a launch that ran to completion as a failure: $fc_out"
 [ "$fc_rc" -eq 0 ] || fail "reconcile exited non-zero with every launch confirmed: $fc_out"
-: > "$FC_TRIGGER"
 pe "$HFC" retire aa-fast-src >/dev/null 2>&1 || true
-pe "$HFC" retire zz-hold-src >/dev/null 2>&1 || true
+for n in 1 2 3; do
+  pe "$HFC" retire "zz-hold-src-$n" >/dev/null 2>&1 || true
+done
 pass "a launch that finished before confirmation looked is still reported as started"
 
 # --- a zero-padded confirm window is read as base 10 -------------------------
