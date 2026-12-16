@@ -3558,6 +3558,14 @@ On every cycle, the watcher's `reconcile`:
 
 In supported steady state, a home with no registered source runs nothing, generates no state, and keeps its ordinary cadence.
 
+**Stay bounded behind a stuck holder**
+
+- One `reconcile` runs per home at a time, and a call that finds one under way does nothing.
+- A source lock or extension lifecycle lock that stays held past `FM_PROCEVENT_LOCK_WAIT_SECONDS` (default 2) leaves that source, or that result, to a later run.
+  Re-publication after a capture follows the same rule.
+- A lock, or a running `reconcile`, held by one process for more than five minutes queues one `check` wake per holder, keyed `procevent:<id>:stranded:lock-<pid>-<since>` with `reconcile` as the id for the run itself.
+- A process identity read that does not answer within ten seconds reads as uncertain, the same as any unreadable identity.
+
 **Suppress only adapter-confirmed no-op results**
 
 Whether a captured result is a routine no-op is adapter knowledge too, and the runner names no adapter-specific condition for it either.
@@ -3962,6 +3970,7 @@ FM_PROCEVENT_OWNER_LEASE_SECONDS=600    # how long a source runner keeps going w
 FM_PROCEVENT_OWNER_CHECK_SECONDS=15     # a runner guard's detection interval, read twice per interval; 1..3600
 FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=1     # minimum interval between launches of one registration generation's source command; 1..3600
 FM_PROCEVENT_LAUNCH_CONFIRM_SECONDS=3   # how long reconcile waits for the runners it started to prove they are running; 1..600, keep well below FM_POLL
+FM_PROCEVENT_LOCK_WAIT_SECONDS=2        # how long reconcile and re-publication wait on a held source or lifecycle lock before leaving it to a later run
 FM_WHEN_OUTPUT_TAIL_BYTES=8192          # bound on the command-output tail inside one condition->action outcome document
 FM_CODEX_WATCH_CHECKPOINT=180   # seconds per foreground watcher checkpoint in Codex primary supervision
 FM_CODEX_WATCH_CHECKPOINT_AWAY=3600  # requested away checkpoint bound on a home that runs the supervision host; longer of this and attended bound, capped at 27000

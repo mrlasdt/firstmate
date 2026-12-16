@@ -2873,7 +2873,8 @@ wait_for "$FC_READY" || fail "the fast-source fixture could not hold a source lo
 ) &
 FC_RELEASER=$!
 fc_rc=0
-fc_out=$(FM_PROCEVENT_LAUNCH_CONFIRM_SECONDS=2 pe "$HFC" reconcile) || fc_rc=$?
+fc_out=$(FM_PROCEVENT_LOCK_WAIT_SECONDS=60 FM_PROCEVENT_LAUNCH_CONFIRM_SECONDS=2 \
+  pe "$HFC" reconcile) || fc_rc=$?
 wait "$FC_RELEASER" 2>/dev/null || true
 wait "$HOLDER_PID" 2>/dev/null || true
 first_result "$HFC" aa-fast-src >/dev/null \

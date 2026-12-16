@@ -82,6 +82,9 @@
 #            no open task-owned round. This is liveness repair only - it never
 #            discovers results by
 #            polling the source, because the child blocks on the source itself.
+#            One run per home: a call that finds one under way does nothing.
+#            A lock a live holder keeps past a short bound leaves that source to
+#            a later run; docs/configuration.md owns the reporting contract.
 #            It is not how a source keeps listening between rounds (the
 #            exiting runner chains its own successor), and it is not the only
 #            thing keeping the owner lease alive: a stale lease is accepted
@@ -316,11 +319,15 @@ fi
 
 adapter_script() { printf '%s/bin/fm-procevent-%s.sh\n' "$FM_ROOT" "$1"; }
 
-extension_lifecycle_lock_acquire() {
+extension_lifecycle_lock_acquire() {  # [max-seconds]
   state_root_bind create || return 1
   (umask 077; mkdir -p "$REG") || return 1
   [ -d "$REG" ] && [ ! -L "$REG" ] || return 1
-  fm_lock_acquire_wait "$EXTENSION_LIFECYCLE_LOCK"
+  if [ -n "${1-}" ]; then
+    fm_lock_acquire_wait_max "$EXTENSION_LIFECYCLE_LOCK" "$1"
+  else
+    fm_lock_acquire_wait "$EXTENSION_LIFECYCLE_LOCK"
+  fi
 }
 
 extension_lifecycle_lock_release() {
@@ -464,6 +471,7 @@ runner_file()  { printf '%s/%s.runner\n' "$REG" "$1"; }
 staging_file() { printf '%s/.%s.%s.output\n' "$REG" "$1" "$2"; }
 stranded_file() { printf '%s/.%s.stranded\n' "$REG" "$1"; }
 launch_failed_file() { printf '%s/.%s.launch-failed\n' "$REG" "$1"; }
+lock_held_file() { printf '%s/.%s.lock-held\n' "$REG" "$1"; }
 
 # Let the source's own adapter apply and acknowledge one captured result. See
 # the header for why this exists and what each exit means. An already
@@ -844,8 +852,8 @@ cmd_register_extension() {
 # and drains until `fm_procevent_mark_handled` records it. With
 # config/procevent-publish-once, an identical queued wake makes publication a
 # no-op, while an absent row stays eligible for retry.
-publish_result() {  # <result-file>
-  local result=$1 id seq adapter line status=1 owner_task='' message='' record='' key payload
+publish_result() {  # <result-file> [republish]
+  local result=$1 republish=${2-} id seq adapter line status=1 owner_task='' message='' record='' key payload
   local ring_backend ring_target ring_meta inbox_dir handled_dir pre_existing existing new_record
   id=$(fm_procevent_result_source_id "$result")
   seq=$(fm_procevent_result_sequence "$result")
@@ -861,7 +869,17 @@ publish_result() {  # <result-file>
   if [ -n "$owner_task" ] && ! owner_task_live "$owner_task"; then
     owner_task=
   fi
-  fm_procevent_source_lock_acquire "$id" || return 1
+  if [ -n "$republish" ]; then
+    recurring_source_lock "$id" || return 1
+    # An extension owner answers for its result only under the lifecycle lock,
+    # so a result whose lock is stuck waits for a later run.
+    if fm_procevent_result_extension_load "$result" && ! recurring_lifecycle_lock_free "$id"; then
+      fm_procevent_source_lock_release "$id"
+      return 1
+    fi
+  else
+    fm_procevent_source_lock_acquire "$id" || return 1
+  fi
   if ! fm_procevent_is_handled "$STATE" "$id" "$seq"; then
     if [ -n "$owner_task" ]; then
       if adapter_result_is_terminal "$adapter" "$result"; then
@@ -960,16 +978,64 @@ EOF
   return "$status"
 }
 
+# Sets PUBLISHED_COUNT. Runs in the caller's shell so the locks found busy here
+# stay remembered for the rest of this run. A chaining runner calls this every
+# round, so each call starts with none remembered.
 publish_pending() {  # [result-file-to-skip]
-  local skip=${1-} result published=0
+  local skip=${1-} result
+  PUBLISHED_COUNT=0
+  RECURRING_BUSY=' '
   while IFS= read -r result; do
     [ -n "$result" ] || continue
     [ "$result" = "$skip" ] && continue
-    if publish_result "$result"; then
-      published=$((published + 1))
+    if publish_result "$result" republish; then
+      PUBLISHED_COUNT=$((PUBLISHED_COUNT + 1))
     fi
   done < <(fm_procevent_pending "$STATE")
-  printf '%s\n' "$published"
+}
+
+# --- work that runs again: never queue behind a holder that does not release ---
+# Reconcile runs every supervision cycle and re-publication runs after every
+# capture, so each skips what it cannot lock within a short bound and takes it up
+# next time. One waiter per cycle behind a stuck holder is what overloads a host.
+RECURRING_LOCK_WAIT_SECONDS=${FM_PROCEVENT_LOCK_WAIT_SECONDS:-2}
+case "$RECURRING_LOCK_WAIT_SECONDS" in *[!0-9]*) RECURRING_LOCK_WAIT_SECONDS=2 ;; esac
+RECURRING_LOCK_STUCK_SECONDS=300
+RECURRING_BUSY=' '
+
+# Queue one check wake per holder for a lock held past the stuck bound.
+report_held_lock() {  # <marker> <key-id> <lock> <what-is-skipped>
+  local marker=$1 key_id=$2 lock=$3 skipped=$4 pid since now
+  pid=$(cat "$lock/pid" 2>/dev/null) || return 0
+  case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+  since=$(fm_path_mtime "$lock/pid") || return 0
+  fm_epoch_seconds_to now
+  [ $((now - since)) -ge "$RECURRING_LOCK_STUCK_SECONDS" ] || return 0
+  announce_source_once "$marker" "$pid-$since" "procevent:$key_id:stranded:lock-$pid-$since" \
+    "check: $skipped: process $pid has held $lock for over $RECURRING_LOCK_STUCK_SECONDS seconds. Inspect that process; once it exits the next reconcile carries on by itself, and one stuck in the kernel clears only with a reboot." \
+    || true
+}
+
+recurring_source_lock() {  # <source-id>
+  case "$RECURRING_BUSY" in *" $1 "*) return 1 ;; esac
+  fm_procevent_source_lock_acquire_bounded "$1" "$RECURRING_LOCK_WAIT_SECONDS" && return 0
+  RECURRING_BUSY="$RECURRING_BUSY$1 "
+  [ ! -f "$(source_file "$1")" ] \
+    || report_held_lock "$(lock_held_file "$1")" "$1" "$(fm_procevent_source_lock_path "$1")" \
+      "process-event source $1 is registered but reconcile is skipping it"
+  return 1
+}
+
+recurring_lifecycle_lock_free() {  # <source-id>
+  case "$RECURRING_BUSY" in *' /lifecycle '*) return 1 ;; esac
+  if extension_lifecycle_lock_acquire "$RECURRING_LOCK_WAIT_SECONDS"; then
+    extension_lifecycle_lock_release
+    return 0
+  fi
+  RECURRING_BUSY="$RECURRING_BUSY/lifecycle "
+  report_held_lock "$(lock_held_file "$1")" "$1" "$EXTENSION_LIFECYCLE_LOCK" \
+    "captured results of process-event source $1 are not being published"
+  return 1
 }
 
 # Start one command as the leader of a fresh process group, either waiting for
@@ -1894,7 +1960,7 @@ stranded_leaderless_detail() {  # <source-id>
 
 cmd_reconcile() {
   local rec id published started=0 stopped=0 uncertain=0 failed=0 claim owner pid token identity claim_state stop_state task_pending
-  local launch_identity launch_stamp launch_mark unconfirmed entry
+  local launch_identity launch_stamp launch_mark unconfirmed entry run_lock="$STATE/.procevent-reconcile.lock"
   local -a launched=()
   # Rejected before anything is launched, and by name. A window this command
   # cannot use makes every launch unconfirmable, so validating it later would
@@ -1902,7 +1968,18 @@ cmd_reconcile() {
   fm_procevent_launch_confirm_seconds >/dev/null \
     || die "FM_PROCEVENT_LAUNCH_CONFIRM_SECONDS must be whole seconds from $FM_PROCEVENT_LAUNCH_CONFIRM_MIN_SECONDS to $FM_PROCEVENT_LAUNCH_CONFIRM_MAX_SECONDS"
   owner_lease_refresh
-  published=$(publish_pending)
+  # One run per home. A watcher replaced mid-run leaves its reconcile behind,
+  # so without this a slow or stuck run collects a new one every cycle.
+  if ! fm_lock_try_acquire "$run_lock"; then
+    report_held_lock "$STATE/.procevent-reconcile.lock-held" reconcile "$run_lock" \
+      "no process-event source is being repaired in $FM_HOME"
+    printf 'reconcile already running in this home (pid %s); skipped\n' "${FM_LOCK_HELD_PID:-unknown}"
+    return 0
+  fi
+  # shellcheck disable=SC2064 # The lock path is fixed now; the local is gone at exit.
+  trap "fm_lock_release '$run_lock'" EXIT
+  publish_pending
+  published=$PUBLISHED_COUNT
 
   # Stop a runner this home owns whose source is no longer registered. Without
   # this, unregistering a source that never completes leaves its child blocked
@@ -1911,7 +1988,14 @@ cmd_reconcile() {
     [ -e "$claim" ] || continue
     id=${claim##*/}; id=${id%.claim}
     fm_procevent_source_id_valid "$id" || continue
-    fm_procevent_source_lock_acquire "$id" || continue
+    # The claim root is shared by every home, so settle from an unlocked read
+    # (claims are replaced by rename) which ones are worth locking at all.
+    [ ! -f "$(source_file "$id")" ] || [ -L "$(source_file "$id")" ] || continue
+    if fm_procevent_claim_load_locked "$id" 2>/dev/null \
+      && ! fm_procevent_claim_owned_by_state "$STATE" "$FM_HOME"; then
+      continue
+    fi
+    recurring_source_lock "$id" || { uncertain=$((uncertain + 1)); continue; }
     if [ -f "$(source_file "$id")" ] && [ ! -L "$(source_file "$id")" ]; then
       fm_procevent_source_lock_release "$id"
       continue
@@ -1958,7 +2042,7 @@ cmd_reconcile() {
       [ -e "$rec" ] || continue
       id=${rec##*/}; id=${id%.source}
       fm_procevent_source_id_valid "$id" || continue
-      fm_procevent_source_lock_acquire "$id" || continue
+      recurring_source_lock "$id" || { uncertain=$((uncertain + 1)); continue; }
       if [ -f "$(source_file "$id")" ] && [ ! -L "$(source_file "$id")" ]; then
         fm_procevent_claim_state_locked "$id"
         claim_state=$?
@@ -2548,6 +2632,7 @@ cmd_retire() {
   rm -f -- "$(runner_file "$id")"
   rm -f -- "$(stranded_file "$id")"
   rm -f -- "$(launch_failed_file "$id")"
+  rm -f -- "$(lock_held_file "$id")"
   rm -f -- "$REG/.$id.cleanup-failed"
   rm -f -- "$REG/.$id.reply."*
   fm_procevent_source_lock_release "$id"

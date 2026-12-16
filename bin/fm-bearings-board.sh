@@ -495,6 +495,8 @@ command_build() {
   # what keeps a rebuilt board from sitting silent behind `already-armed`.
   if [ "$owner" != live ]; then
     "$SCRIPT_DIR/fm-procevent.sh" reconcile >/dev/null 2>&1 || true
+    # Reconcile skips while another run is under way, so ask for this one too.
+    "$SCRIPT_DIR/fm-procevent.sh" ensure-listening "$sid" >/dev/null 2>&1 || true
     owner=$(await_source_owner "$sid")
     if [ "$owner" != live ]; then
       fail "source $sid is not listening after reconcile (observed owner: ${owner:-none})"

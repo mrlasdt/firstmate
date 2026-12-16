@@ -400,6 +400,18 @@ fm_procevent_source_lock_acquire() {
   fm_lock_acquire_wait "$(fm_procevent_source_lock_path "$id")"
 }
 
+# fm_procevent_source_lock_acquire_bounded <source-id> <seconds>
+# For recurring work that can leave a source to its next run: a live holder that
+# never releases must not collect one waiter per run.
+fm_procevent_source_lock_acquire_bounded() {
+  local id=$1 seconds=$2 root
+  fm_procevent_source_id_valid "$id" || return 1
+  root=$(fm_procevent_claim_root)
+  (umask 077; mkdir -p "$root") || return 1
+  [ -d "$root" ] && [ ! -L "$root" ] || return 1
+  fm_lock_acquire_wait_max "$(fm_procevent_source_lock_path "$id")" "$seconds"
+}
+
 # fm_procevent_source_lock_try_acquire <source-id>
 # Non-blocking acquisition for release_start_claim in bin/fm-procevent.sh;
 # that caller owns the exit-cleanup lock-order invariant.
