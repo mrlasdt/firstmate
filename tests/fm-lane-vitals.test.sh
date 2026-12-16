@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Behavioral coverage for bin/fm-lane-vitals-lib.sh, the probes behind
 # bin/fm-capacity.sh: CPU idle from a fake iostat or a fixture /proc/stat,
-# macOS thermal state from fake notifyutil and pmset, Linux vitals from a
+# the macOS thermal pressure level from a fake notifyutil, Linux vitals from a
 # fixture /proc and /sys (pressure stall, swap-in, power supply with peripheral
 # batteries ignored, WSL detection), macOS vitals
 # from fake sysctl, vm_stat, pmset, and ioreg, the GPU probe from a fake
@@ -72,8 +72,8 @@ test_linux_vitals_from_fixtures() {
   printf '41\n' > "$sys/class/power_supply/BAT0/capacity"
   printf 'Discharging\n' > "$sys/class/power_supply/BAT0/status"
   out=$(lv "$(fm_fakebin "$TMP_ROOT/linux")" "$proc" "$sys" 'fm_lane_vitals_probe Linux
-    echo "$LV_PSI_MEM10|$LV_PSI_MEM60|$LV_PSI_MEMFULL10|$LV_PSI_CPU10|$LV_PSI_IO10|$LV_PSI_IO60|$LV_SWAPIN|$LV_ON_AC|$LV_BATT_PCT|$LV_WSL|$LV_GPU|$LV_VMPRESS"')
-  assert_equals '12.50|4.00|0.50|1.00|22.00|9.00|4242|false|41|0||' "$out" \
+    echo "$LV_PSI_MEM10|$LV_PSI_MEM60|$LV_PSI_MEMFULL10|$LV_PSI_CPU10|$LV_PSI_IO10|$LV_PSI_IO60|$LV_SWAPIN|$LV_ON_AC|$LV_BATT_PCT|$LV_WSL|$LV_GPU|$LV_VMPRESS|$LV_THERMAL"')
+  assert_equals '12.50|4.00|0.50|1.00|22.00|9.00|4242|false|41|0|||' "$out" \
     "Linux vitals must come from pressure, vmstat, and power_supply"
   printf '1\n' > "$sys/class/power_supply/AC/online"
   printf 'Linux version 6.18.54.1-microsoft-standard-WSL2\n' > "$proc/version"
@@ -115,6 +115,7 @@ SH
 #!/usr/bin/env bash
 case "$2" in
   batt) printf "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t17%%; discharging; present: true\n" ;;
+  therm) printf "Note: No thermal warning level has been recorded\nCPU_Scheduler_Limit = 100\nCPU_Speed_Limit = 70\n" ;;
 esac
 SH
   cat > "$fakebin/ioreg" <<'SH'
@@ -123,40 +124,45 @@ printf '  "model" = "Apple M9"\n  "PerformanceStatistics" = {"Device Utilization
 SH
   chmod +x "$fakebin"/*
   out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_probe Darwin
-    printf "%s|%s|%s|%s|%s\n" "$LV_VMPRESS" "$LV_SWAPIN" "$LV_ON_AC" "$LV_BATT_PCT" "$LV_GPU"')
-  assert_equals "2|16379763|false|17|Apple M9	37		" "$out" \
+    printf "%s|%s|%s|%s|%s|%s\n" "$LV_VMPRESS" "$LV_SWAPIN" "$LV_ON_AC" "$LV_BATT_PCT" "$LV_THERMAL" "$LV_GPU"')
+  assert_equals "2|16379763|false|17|limited|Apple M9	37		" "$out" \
     "macOS vitals must come from sysctl, vm_stat, pmset, and ioreg"
-  printf '#!/usr/bin/env bash\nprintf "Now drawing from '"'"'AC Power'"'"'\\n"\n' > "$fakebin/pmset"
-  out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_probe Darwin; printf "%s|%s\n" "$LV_ON_AC" "$LV_BATT_PCT"')
-  assert_equals 'true|' "$out" "a desktop on AC must read on AC with no battery"
+  cat > "$fakebin/pmset" <<'SH'
+#!/usr/bin/env bash
+case "$2" in
+  batt) printf "Now drawing from 'AC Power'\n" ;;
+  therm) printf "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\n" ;;
+esac
+SH
+  out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_probe Darwin; printf "%s|%s|%s\n" "$LV_ON_AC" "$LV_BATT_PCT" "$LV_THERMAL"')
+  assert_equals 'true||ok' "$out" "a desktop on AC with no recorded warning must read on AC and thermal ok"
+  cat > "$fakebin/pmset" <<'SH'
+#!/usr/bin/env bash
+[ "$2" = therm ] && printf "Thermal warning level 2 has been recorded\n"
+exit 0
+SH
+  out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_probe Darwin; printf "%s\n" "$LV_THERMAL"')
+  assert_equals 'limited' "$out" "a recorded thermal warning must read limited"
   pass "macOS vitals read sysctl, vm_stat, pmset, and ioreg"
 }
 
 test_darwin_thermal() {
-  local fakebin row level therm want label
+  local fakebin level want label
   fakebin=$(fm_fakebin "$TMP_ROOT/thermal")
-  while IFS='|' read -r level therm want label; do
-    if [ -n "$level" ]; then
-      printf '#!/usr/bin/env bash\necho "com.apple.system.thermalpressurelevel %s"\n' "$level" > "$fakebin/notifyutil"
-    else
-      printf '#!/usr/bin/env bash\nexit 1\n' > "$fakebin/notifyutil"
-    fi
-    printf '#!/usr/bin/env bash\nprintf "%s"\n' "$therm" > "$fakebin/pmset"
-    chmod +x "$fakebin"/*
+  while IFS='|' read -r level want label; do
+    printf '#!/usr/bin/env bash\necho "com.apple.system.thermalpressurelevel %s"\n' "$level" > "$fakebin/notifyutil"
+    chmod +x "$fakebin/notifyutil"
     assert_equals "$want" "$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_thermal Darwin')" "$label"
   done <<'ROWS'
-0||ok|nominal pressure reads ok
-1||ok|moderate pressure reads ok
-2||limited|heavy pressure reads limited
-3||limited|trapping pressure reads limited
-|||no reading prints nothing
-|Note: No thermal warning level has been recorded\n|ok|an Intel Mac with no recorded warning reads ok
-0|CPU_Speed_Limit = 70\n|limited|a speed limit under 100 reads limited
-0|Thermal warning level 2 has been recorded\n|limited|a recorded warning reads limited
-2|Note: No thermal warning level has been recorded\n|limited|heavy pressure wins over a clean pmset
+0|ok|nominal pressure reads ok
+1|ok|moderate pressure reads ok
+2|limited|heavy pressure reads limited
+3|limited|trapping pressure reads limited
 ROWS
   assert_equals '' "$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_thermal Linux')" "only macOS has a thermal reading"
-  pass "macOS thermal reads pressure level and pmset, and degrades"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$fakebin/notifyutil"
+  assert_equals '' "$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_thermal Darwin')" "no reading must print nothing"
+  pass "macOS thermal reads the pressure level, and degrades"
 }
 
 test_cpu_idle() {

@@ -66,7 +66,6 @@ SH
 [ -f "$fakebin/thermal" ] || exit 1
 echo "com.apple.system.thermalpressurelevel \$(cat "$fakebin/thermal")"
 SH
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$fakebin/pmset"
   chmod +x "$fakebin"/*
   [ -z "$2" ] || set_cpu "$fakebin" 90 0
   printf '%s\n' "$fakebin"
@@ -138,17 +137,10 @@ test_host_constraints_close_lanes() {
   set_cpu "$fakebin" 40
   out=$(run_capacity "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=5 reason=ok ' "a high load average with idle CPU must not constrain"
-  set_cpu "$fakebin" 40 1
-  out=$(run_capacity "$home" "$fakebin")
-  assert_contains "$out" 'free_lanes=5 reason=ok ' "moderate thermal pressure must not constrain"
-  set_cpu "$fakebin" 73 2
-  out=$(run_capacity "$home" "$fakebin")
-  assert_contains "$out" 'free_lanes=5 reason=ok ' "a hot but mostly idle CPU must not constrain"
-  assert_contains "$out" ' cpu_idle_pct=73 thermal=limited' "the report line must still name the heat"
   set_cpu "$fakebin" 40 2
   out=$(run_capacity "$home" "$fakebin")
-  assert_contains "$out" 'free_lanes=0 reason=thermal ' "a CPU slowed for heat and over half used must constrain"
-  assert_contains "$out" ' cpu_idle_pct=40 thermal=limited' "the report line must name the heat"
+  assert_contains "$out" 'free_lanes=5 reason=ok ' "heavy thermal pressure must hold nothing"
+  assert_contains "$out" ' cpu_idle_pct=40 thermal=limited' "the report line must still name the heat"
   fakebin=$(make_probes "$TMP_ROOT/p-all" 9.50 9 8 1048576)
   set_cpu "$fakebin" 0
   out=$(run_capacity "$home" "$fakebin")
@@ -158,7 +150,7 @@ test_host_constraints_close_lanes() {
   set_cpu "$fakebin" 10
   out=$(run_capacity "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=5 reason=ok ' "values just inside thresholds must not constrain"
-  pass "idle CPU, heat, memory, and disk pressure close every lane and are named, and load average alone does not"
+  pass "idle CPU, memory, and disk pressure close every lane and are named, and load average or heat alone does not"
 }
 
 test_unavailable_probes_degrade() {
@@ -497,8 +489,6 @@ test_publish_document() {
   assert_equals 'true|4|not-configured|not-configured|1791484127|[1791484127]|true' \
     "$(printf '%s\n' "$doc" | jq -r '[.verdict.admit,.verdict.free_lanes,.reserve.flag,.captain,.boot_id,(.boots | tojson),(.watcher_beat_age_s < 60)] | map(tostring) | join("|")')" \
     "the published document must carry the verdict, boots, and watcher age"
-  assert_equals '{"idle_pct":90,"thermal":"ok"}' "$(printf '%s\n' "$doc" | jq -c .cpu)" \
-    "the published document must carry this host's CPU readings"
   mode=$(stat -c %a "$home/state/lane-capacity.json" 2>/dev/null || /usr/bin/stat -f %Lp "$home/state/lane-capacity.json")
   assert_equals 600 "$mode" "the published document must be private"
   # A young document is not republished; a new boot is appended, ten kept.

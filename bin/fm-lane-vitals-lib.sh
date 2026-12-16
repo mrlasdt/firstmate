@@ -23,26 +23,23 @@
 #   idle.
 #
 # fm_lane_vitals_thermal <os>
-#   macOS only: prints limited when the CPU is being slowed for heat, ok when a
-#   reading says it is not, or nothing when unreadable. limited is a thermal
-#   pressure level of heavy or worse (notifyutil
-#   com.apple.system.thermalpressurelevel >= 2, the only source on Apple
-#   silicon), or a pmset -g therm CPU_Speed_Limit under 100 or recorded warning
-#   (Intel).
+#   macOS only: prints the thermal pressure level as limited (heavy or worse,
+#   notifyutil com.apple.system.thermalpressurelevel >= 2) or ok, or nothing
+#   when unreadable.
 #
 # fm_lane_vitals_probe <os> [gpu]
 #   Sets LV_PSI_CPU10, LV_PSI_MEM10, LV_PSI_MEM60, LV_PSI_MEMFULL10,
 #   LV_PSI_IO10, LV_PSI_IO60 (Linux pressure-stall averages, percent),
 #   LV_SWAPIN (cumulative pages swapped in), LV_VMPRESS (macOS
 #   kern.memorystatus_vm_pressure_level: 1 normal, 2 warn, 4 critical),
-#   LV_ON_AC (true|false), LV_BATT_PCT, LV_WSL (1 inside WSL, else 0),
-#   LV_WINDOWS (1 on native Windows, else 0), and LV_GPU (one
-#   "name<TAB>util_pct<TAB>used_gb<TAB>total_gb" line per GPU; macOS unified
-#   memory leaves the two memory fields empty).
+#   LV_ON_AC (true|false), LV_BATT_PCT, LV_THERMAL (ok|limited), LV_WSL (1 inside
+#   WSL, else 0), LV_WINDOWS (1 on native Windows, else 0), and LV_GPU (one "name<TAB>util_pct<TAB>used_gb<TAB>total_gb"
+#   line per GPU; macOS unified memory leaves the two memory fields empty).
 #   Linux reads /proc/pressure/{cpu,memory,io}, /proc/vmstat pswpin,
 #   /sys/class/power_supply/*/{type,scope,online,capacity,status}, and
 #   /proc/version for WSL; macOS reads sysctl
-#   kern.memorystatus_vm_pressure_level, vm_stat Swapins, pmset -g batt, and
+#   kern.memorystatus_vm_pressure_level, vm_stat Swapins, pmset -g batt and
+#   -g therm (a CPU_Speed_Limit under 100 or a recorded warning is limited), and
 #   ioreg -c IOAccelerator. Native Windows reads the same MSYS /proc files
 #   where they exist (vmstat) and nothing else; the host view below supplies
 #   its memory, cores, CPU share, and power. The GPU probe tries nvidia-smi
@@ -128,24 +125,14 @@ fm_lane_vitals_cpu_idle() {  # <os> <seconds>
 }
 
 fm_lane_vitals_thermal() {  # <os>
-  local out level state=''
+  local out level
   [ "$1" = Darwin ] || return 0
-  out=$(notifyutil -g com.apple.system.thermalpressurelevel 2>/dev/null) || out=
+  out=$(notifyutil -g com.apple.system.thermalpressurelevel 2>/dev/null) || return 0
   level=${out##* }
   case "$level" in
     ''|*[!0-9]*) ;;
-    *) state=ok; [ "$level" -lt 2 ] || state=limited ;;
+    *) if [ "$level" -ge 2 ]; then echo limited; else echo ok; fi ;;
   esac
-  out=$(pmset -g therm 2>/dev/null) || out=
-  if [ -n "$out" ]; then
-    [ -n "$state" ] || state=ok
-    level=$(printf '%s\n' "$out" | sed -n 's/.*CPU_Speed_Limit[^0-9]*\([0-9][0-9]*\).*/\1/p' | head -1)
-    case "$level" in ''|*[!0-9]*) ;; *) [ "$level" -ge 100 ] || state=limited ;; esac
-    if printf '%s\n' "$out" | grep -i 'warning level' | grep -qvi 'no .*warning level'; then
-      state=limited
-    fi
-  fi
-  [ -z "$state" ] || printf '%s\n' "$state"
 }
 
 # shellcheck disable=SC2034 # LV_* are output globals read by bin/fm-capacity.sh after sourcing.
@@ -153,7 +140,7 @@ fm_lane_vitals_probe() {  # <os> [gpu]
   local os=$1 want_gpu=${2:-1} v line dir type online status scope any_mains=0 mains_on=0
   LV_PSI_CPU10='' LV_PSI_MEM10='' LV_PSI_MEM60='' LV_PSI_MEMFULL10=''
   LV_PSI_IO10='' LV_PSI_IO60='' LV_SWAPIN='' LV_VMPRESS='' LV_ON_AC='' LV_BATT_PCT=''
-  LV_WSL=0 LV_WINDOWS=0 LV_GPU=''
+  LV_THERMAL='' LV_WSL=0 LV_WINDOWS=0 LV_GPU=''
   case "$os" in MINGW*|MSYS*) LV_WINDOWS=1 ;; esac
   if [ "$os" = Darwin ]; then
     v=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)
@@ -171,6 +158,15 @@ fm_lane_vitals_probe() {  # <os> [gpu]
         case "$line" in ''|*[!0-9]*) ;; *) LV_BATT_PCT=$line ;; esac
         ;;
     esac
+    v=$(pmset -g therm 2>/dev/null) || v=
+    if [ -n "$v" ]; then
+      LV_THERMAL=ok
+      line=$(printf '%s\n' "$v" | sed -n 's/.*CPU_Speed_Limit[^0-9]*\([0-9][0-9]*\).*/\1/p' | head -1)
+      case "$line" in ''|*[!0-9]*) ;; *) [ "$line" -ge 100 ] || LV_THERMAL=limited ;; esac
+      if printf '%s\n' "$v" | grep -i 'warning level' | grep -qvi 'no .*warning level'; then
+        LV_THERMAL=limited
+      fi
+    fi
     [ "$want_gpu" = 0 ] || LV_GPU=$(ioreg -r -d 1 -c IOAccelerator 2>/dev/null | awk '
       /"model" = / { m = $0; sub(/.*"model" = "/, "", m); sub(/".*/, "", m) }
       /"Device Utilization %"=/ { u = $0; sub(/.*"Device Utilization %"=/, "", u); sub(/[^0-9].*/, "", u) }

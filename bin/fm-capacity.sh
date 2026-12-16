@@ -33,10 +33,10 @@
 # own probes.
 #
 # Busy CPU is judged from cpu_idle_pct (idle share of all cores over a 2 s
-# window) and thermal (macOS slowing the CPU for heat), never from the load
-# average: load counts queued threads, so it stays high while background work
-# waits for some cores and others are free. load1 is printed for reference and
-# judged only by the opt-in max-load1 rule.
+# window), never from the load average: load counts queued threads, so it stays
+# high while background work waits for some cores and others are free. load1 is
+# printed for reference and judged only by the opt-in max-load1 rule. thermal is
+# the macOS thermal pressure level, printed for reference and judged by nothing.
 # fm-lane-vitals-lib.sh owns how both are read.
 #
 # lanes counts task metadata records whose kind is not secondmate (ship and
@@ -52,7 +52,6 @@
 # constraint holds, in which case free_lanes=0 and reason names every
 # constraint, comma-separated, in this order:
 #   cpu       probe basis: cpu_idle_pct < 10
-#   thermal   probe basis: thermal is limited and cpu_idle_pct < 50 or unknown
 #   memory    probe basis: free-memory percentage < 10; or, with min-avail-gb
 #             set, available memory minus min-avail-gb is under the 1 GB a
 #             default lane needs
@@ -74,8 +73,8 @@
 # reason in why. With any fresh file the basis is beat: the worst fresh level
 # wins, the first fresh file supplies memory, run queue, load and swap, every
 # fresh file's disk rows count, and any fresh on_battery true counts. With no
-# fresh file the basis is probe, and the level is warn when a cpu, thermal,
-# memory, or disk probe constraint holds, else ok; with no probe at all it is none and
+# fresh file the basis is probe, and the level is warn when a cpu, memory, or
+# disk probe constraint holds, else ok; with no probe at all it is none and
 # the level unknown. Reading beats needs jq; without jq every beat is skipped.
 # A fresh beat missing load, memory, or disk rows leaves max-load1,
 # min-avail-gb, and min-disk-gb judged on this host's own probes.
@@ -99,7 +98,6 @@
 #     beat_age_s, avail_gb, total_gb, runq_per_core (probe basis: load1 over
 #     cores), swap_rate_pps_1m, mem_stall_pct, load1, on_battery,
 #     disks[{label, free_gb}]},
-#   cpu {idle_pct, thermal ok|limited} (this host's probes, null when unread),
 #   uptime_s, boot_id, boots[] (boot epochs, last 10: the current boot is
 #     appended when boot_id differs from the previously published document's),
 #   watcher_beat_age_s (age of state/.last-watcher-beat, null when absent),
@@ -201,13 +199,12 @@
 #     host-memory     WSL: Windows available under the larger of 10% of host
 #                     RAM and 2 GB, or commit >= 95%; reopens 1 GB above it
 #                     and under 90%
-#     thermal         macOS thermal is limited and cpu_idle_pct < 50 or unknown;
-#                     reopens when thermal is ok or cpu_idle_pct >= 60
+#     thermal         macOS CPU speed limit under 100 or a recorded warning
 #     battery         on battery (under WSL2 the Windows host's reading when
 #                     Linux has none; unknown power is never judged)
 #     gpu             with min-gpu-free-gb: the least free GPU memory under it
-#   In auto mode these gates replace the fixed-mode cpu, thermal, load, and
-#   battery constraints and the budget replaces the memory and disk constraints, so
+#   In auto mode these gates replace the fixed-mode cpu, load, and battery
+#   constraints and the budget replaces the memory and disk constraints, so
 #   each signal is judged once; pressure and reserve constraints still apply.
 #   Reclaim: a ranked recommendation of this home's idle lanes, never an
 #   action: finished (last status done/failed over 10 min ago, idle 10 min),
@@ -260,10 +257,6 @@ PROC_ROOT=${FM_PROC_ROOT_OVERRIDE:-/proc}
 CPU_SAMPLE_S=2
 CPU_IDLE_MIN_PCT=10
 CPU_IDLE_REOPEN_PCT=20
-# Heat alone holds nothing: a CPU slowed for heat counts as busy only once half
-# of it is in use, because macOS can report heat while the machine is idle.
-CPU_HOT_IDLE_MIN_PCT=50
-CPU_HOT_IDLE_REOPEN_PCT=60
 MEM_FREE_MIN_PCT=10
 DISK_FREE_MIN_MB=5120
 LANE_FOOTPRINT_GB=1
@@ -491,8 +484,7 @@ else
 fi
 case "$v" in [0-9]*) load1=$v ;; esac
 
-# CPU contention is judged from idle CPU time and thermal pressure, never from
-# the load average: load counts queued threads, so background work waiting for
+# CPU contention is judged from idle CPU time, never from the load average: load counts queued threads, so background work waiting for
 # the efficiency cores raises it while other cores are free.
 # shellcheck source=bin/fm-timeout-lib.sh
 . "$SCRIPT_DIR/fm-timeout-lib.sh"
@@ -641,19 +633,15 @@ done <<EOF
 $pressure_files
 EOF
 
-probe_cpu=0 probe_thermal=0 probe_mem=0 probe_disk=0
+probe_cpu=0 probe_mem=0 probe_disk=0
 [ "$cpu_idle_pct" != unknown ] && [ "$cpu_idle_pct" -lt "$CPU_IDLE_MIN_PCT" ] && probe_cpu=1
-if [ "$cpu_thermal" = limited ] &&
-  { [ "$cpu_idle_pct" = unknown ] || [ "$cpu_idle_pct" -lt "$CPU_HOT_IDLE_MIN_PCT" ]; }; then
-  probe_thermal=1
-fi
 [ "$mem_free_pct" != unknown ] && [ "$mem_free_pct" -lt "$MEM_FREE_MIN_PCT" ] && probe_mem=1
 [ "$disk_free_mb" != unknown ] && [ "$disk_free_mb" -lt "$DISK_FREE_MIN_MB" ] && probe_disk=1
 
 if [ "$basis" = beat ]; then
   case "$worst" in 0) level=ok ;; 1) level=warn ;; 2) level=critical ;; esac
-elif [ "$load1" != unknown ] || [ "$cpu_idle_pct" != unknown ] || [ "$cpu_thermal" != unknown ] ||
-  [ "$mem_free_pct" != unknown ] || [ "$disk_free_mb" != unknown ]; then
+elif [ "$load1" != unknown ] || [ "$cpu_idle_pct" != unknown ] || [ "$mem_free_pct" != unknown ] ||
+  [ "$disk_free_mb" != unknown ]; then
   basis=probe level=ok
   [ "$load1" = unknown ] || p_load1=$load1
   avail_gb=$probe_avail_gb total_gb=$probe_total_gb
@@ -662,7 +650,6 @@ elif [ "$load1" != unknown ] || [ "$cpu_idle_pct" != unknown ] || [ "$cpu_therma
   fi
   disks=$probe_disks
   [ "$probe_cpu" -eq 0 ] || { level=warn; add_why "cpu $cpu_idle_pct% idle"; }
-  [ "$probe_thermal" -eq 0 ] || { level=warn; add_why "cpu slowed for heat"; }
   [ "$probe_mem" -eq 0 ] || { level=warn; add_why "memory $mem_free_pct% free"; }
   [ "$probe_disk" -eq 0 ] || { level=warn; add_why "disk $disk_free_mb MB free"; }
 fi
@@ -870,11 +857,7 @@ def dur: if . == null then "?" elif . >= 86400 then "\(. / 86400 | floor)d" elif
       | gate("host-memory"; ($h.avail_gb < $hmin or ($h.commit_pct // 0) >= 95);
           ($h.avail_gb >= $hmin + 1 and ($h.commit_pct // 0) < 90);
           "Windows host \($h.avail_gb | n2) GB available of \($h.total_gb | n2), \($h.commit_pct)% committed, \($hmin) GB kept") end),
-    (if $vit.thermal == null then held("thermal"; "thermal state unreadable")
-     else gate("thermal";
-       $vit.thermal == "limited" and ($vit.cpu_idle_pct == null or $vit.cpu_idle_pct < $hot_idle_min);
-       $vit.thermal == "ok" or ($vit.cpu_idle_pct != null and $vit.cpu_idle_pct >= $hot_idle_reopen);
-       "thermal \($vit.thermal), \($vit.cpu_idle_pct // "unknown")% CPU idle") end),
+    (if $vit.thermal == null then held("thermal"; "thermal state unreadable") else gate("thermal"; $vit.thermal == "limited"; $vit.thermal == "ok"; "thermal \($vit.thermal)") end),
     (if $on_ac == null then held("battery"; "power source unreadable") else
       gate("battery"; $on_ac == false; $on_ac == true;
         (if $on_ac then "on AC" else "on battery" + (if $vit.battery_pct != null then " at \($vit.battery_pct)%" else "" end) end)) end),
@@ -1080,13 +1063,13 @@ auto_budget() {
      gpu_min: ($gpu_min | num)}')
   vit=$(jq -cn --arg idle "$cpu_idle_pct" --arg c10 "$LV_PSI_CPU10" --arg m10 "$LV_PSI_MEM10" --arg m60 "$LV_PSI_MEM60" \
     --arg mf10 "$LV_PSI_MEMFULL10" --arg io10 "$LV_PSI_IO10" --arg io60 "$LV_PSI_IO60" --arg swapin "$LV_SWAPIN" \
-    --arg vmpress "$LV_VMPRESS" --arg ac "$LV_ON_AC" --arg batt "$LV_BATT_PCT" --arg thermal "$cpu_thermal" --arg wsl "$LV_WSL" \
+    --arg vmpress "$LV_VMPRESS" --arg ac "$LV_ON_AC" --arg batt "$LV_BATT_PCT" --arg thermal "$LV_THERMAL" --arg wsl "$LV_WSL" \
     --arg windows "$windows" '
     def num: if . == "" or . == "unknown" then null else (tonumber * 100 + 0.5 | floor) / 100 end;
     {cpu_idle_pct: ($idle | num), psi_cpu10: ($c10 | num), psi_mem10: ($m10 | num), psi_mem60: ($m60 | num),
      psi_memfull10: ($mf10 | num), psi_io10: ($io10 | num), psi_io60: ($io60 | num), swapin: ($swapin | num),
      vmpress: ($vmpress | num), on_ac: (if $ac == "" then null else $ac == "true" end), battery_pct: ($batt | num),
-     thermal: (if $thermal == "unknown" then null else $thermal end), wsl: ($wsl == "1"), windows: ($windows == "1")}')
+     thermal: (if $thermal == "" then null else $thermal end), wsl: ($wsl == "1"), windows: ($windows == "1")}')
 
   out=$(jq -cn --argjson now "$now" --rawfile lanes_tsv "$tmp/lanes" --rawfile attr_tsv "$tmp/attr" \
     --rawfile disks_tsv "$tmp/disks" --arg gpu_tsv "$LV_GPU" --arg host_tsv "$host" \
@@ -1094,7 +1077,6 @@ auto_budget() {
     --argjson cfg "$cfg" --argjson vit "$vit" --argjson young_s "$YOUNG_S" --argjson reopen "$GATE_REOPEN_SAMPLES" \
     --argjson grow "$( [ "$mode" = publish ] && echo 2 || echo 0)" \
     --argjson idle_min "$CPU_IDLE_MIN_PCT" --argjson idle_reopen "$CPU_IDLE_REOPEN_PCT" \
-    --argjson hot_idle_min "$CPU_HOT_IDLE_MIN_PCT" --argjson hot_idle_reopen "$CPU_HOT_IDLE_REOPEN_PCT" \
     --argjson cores "$( [ "$cores" = unknown ] && echo null || echo "$cores")" \
     --argjson load1 "$( [ "$load1" = unknown ] && echo null || echo "$load1")" \
     --argjson avail "${lim_avail:-null}" --argjson total "${total_gb:-${probe_total_gb:-null}}" \
@@ -1145,7 +1127,6 @@ if [ "$basis" = probe ]; then
   # In auto mode the gates own cpu, with hysteresis, and the budget owns memory and disk.
   [ "$probe_cpu" -eq 0 ] || [ "$cap_mode" = auto ] ||
     add_constraint cpu "cpu: $cpu_idle_pct% idle, under $CPU_IDLE_MIN_PCT%"
-  [ "$probe_thermal" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint thermal "thermal: the CPU is slowed for heat and $cpu_idle_pct% idle, under $CPU_HOT_IDLE_MIN_PCT%"
   [ "$probe_mem" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint memory "memory: $mem_free_pct% free"
   [ "$probe_disk" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint disk "disk: $disk_free_mb MB free"
 fi
@@ -1365,7 +1346,6 @@ doc=$(jq -n \
   --arg new_boot "$new_boot" --argjson kept "$BOOTS_KEPT" --arg watcher_age "$watcher_age" \
   --arg reserve_flag "$reserve_flag" --arg reserve_label "$reserve_label" \
   --arg captain "$captain" --argjson quota "$quota_json" \
-  --arg cpu_idle "$cpu_idle_pct" --arg cpu_thermal "$cpu_thermal" \
   --arg min_avail "$min_avail_gb" --arg min_disk "$min_disk_gb" --arg max_load1 "$max_load1" \
   --arg admit "$admit" --arg free_lanes "$free_lanes" --arg reasons "$verdict_reasons" \
   --argjson auto "${auto_doc:-null}" --arg cap_mode "$cap_mode" '
@@ -1380,8 +1360,6 @@ doc=$(jq -n \
      swap_rate_pps_1m: ($swap | num), mem_stall_pct: ($stall | num), load1: ($load1 | num),
      on_battery: (if $battery == "" then null else $battery == "true" end),
      disks: [$disks | lines[] | split("\t") | {label: .[0], free_gb: (.[1] // "" | num)}]},
-   cpu: {idle_pct: (if $cpu_idle == "unknown" then null else $cpu_idle | tonumber end),
-     thermal: (if $cpu_thermal == "unknown" then null else $cpu_thermal end)},
    uptime_s: ($uptime | num), boot_id: (if $boot_id == "" then null else $boot_id end),
    boots: (($prev_boots + (if $new_boot == "" then [] else [$new_boot | tonumber] end)) | .[-$kept:]),
    watcher_beat_age_s: ($watcher_age | num),

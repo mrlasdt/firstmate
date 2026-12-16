@@ -1142,7 +1142,7 @@ The file is a home-local site choice and is not inherited by secondmate homes; `
 
 The optional local, gitignored `config/lane-capacity` file says how many ship and scout lanes this home should run at once, and when it should stop taking more.
 `bin/fm-capacity.sh` reads it to report how many lanes are open for queued work, alongside running lanes, idle CPU, thermal state, free memory, and free disk.
-Whether the CPU is busy is judged from its idle share and, on macOS, from whether it is being slowed for heat while more than half of it is in use, never from the load average, which counts queued threads and can stay high while some cores sit free; the load average is still printed.
+Whether the CPU is busy is judged from its idle share, never from the load average, which counts queued threads and can stay high while some cores sit free; the load average is still printed, as is the macOS thermal pressure level, which holds nothing.
 With the file absent nothing changes: the report prints counts and host figures only, never invents a target, never advises holding dispatch, and nothing is published; a malformed value is reported as invalid rather than guessed.
 Persistent secondmates hold no lane.
 The file is a per-machine choice and is not inherited by secondmate homes, so each home owns its own numbers.

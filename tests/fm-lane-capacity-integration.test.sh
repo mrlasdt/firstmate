@@ -470,8 +470,7 @@ SH
 # The baseline predates the CPU idle and thermal readings, so drop what they add.
 without_cpu_readings() {  # <output>
   printf '%s\n' "$1" |
-    sed -E 's/"generated_epoch": ?[0-9]+/"generated_epoch":0/; s/ cpu_idle_pct=[^ ]+ thermal=[^ ]+//; /^Host: /d' |
-    awk '/^  "cpu": \{/ { skip = 1 } !skip { print } skip && /^  \},?$/ { skip = 0 }'
+    sed -E 's/"generated_epoch": ?[0-9]+/"generated_epoch":0/; s/ cpu_idle_pct=[^ ]+ thermal=[^ ]+//; /^Host: /d'
 }
 
 test_fixed_cap_output_matches_the_baseline() {
