@@ -3463,7 +3463,7 @@ After opening the artifact as required above, the worker arms it with `bin/fm-pr
 
 `arm` prints `armed` only after the process-event owner confirms this registration generation's listener is running, and otherwise returns nonzero without that line.
 
-- The confirmation is the same live claim or launch-stamp evidence `reconcile` already uses, bounded by `FM_PROCEVENT_LAUNCH_CONFIRM_SECONDS`, and a failed confirmation retires a source that never started unless `retire` refuses because something may still own it, in which case the registration stays for `reconcile` or a human.
+- The confirmation is the same live claim or launch-stamp evidence `reconcile` already uses, bounded by `FM_PROCEVENT_LAUNCH_CONFIRM_SECONDS`, and a failed confirmation retires a source that never started unless something may still own it (`list` reports a live, orphaned, or `uncertain` owner, or `retire` refuses), in which case the registration stays for `reconcile` or a human.
 - An earlier registration's listener that releases the board inside the confirm window lets the new registration start, and `arm` then reports `armed` as usual.
 - When a live listener from an earlier registration of the same board still holds it when the window ends, `arm` exits zero with `still-listening` instead of `armed`, because that earlier listener keeps serving the board and the new registration takes effect only after the source is retired and armed again.
 - The arm is refused unless that task id has valid, identity-matching endpoint metadata, because a board whose owner has no endpoint would collect feedback nobody can be told about.
@@ -3557,6 +3557,15 @@ On every cycle, the watcher's `reconcile`:
 - Stops this home's runner if its registration disappeared unexpectedly.
 
 In supported steady state, a home with no registered source runs nothing, generates no state, and keeps its ordinary cadence.
+
+**Stay bounded behind a stuck holder**
+
+- One `reconcile` runs per home at a time, and a call that finds one under way does nothing.
+- A source lock or extension lifecycle lock that stays held past two seconds leaves that source, or that result, to a later run.
+  Re-publication after a capture follows the same rule.
+- `list` and the home sweep's ownership reads wait no longer than that for a source lock: `list` shows the source as `uncertain`, and the sweep refuses.
+- A lock, or a running `reconcile`, held by one process for more than five minutes queues one `check` wake per holder, keyed `procevent:<id>:stranded:lock-<pid>-<since>` with `reconcile` as the id for the run itself.
+- A process identity read that does not answer within ten seconds reads as uncertain, the same as any unreadable identity.
 
 **Suppress only adapter-confirmed no-op results**
 
