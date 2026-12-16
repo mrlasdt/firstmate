@@ -1019,7 +1019,7 @@ auto_budget() {
     lim_avail=$probe_avail_gb
   fi
   if [ "$windows" = 1 ] && [ -n "$host" ]; then
-    # Native Windows: the host view is the memory, cores, load, and power probe.
+    # Native Windows: the host view is the memory, cores, load, CPU, and power probe.
     # shellcheck disable=SC2086
     set -- $host
     [ -n "$lim_avail" ] || lim_avail=$1
