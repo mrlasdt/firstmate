@@ -1457,6 +1457,7 @@ families_for_changed_path() {
       ;;
     bin/fm-lane-vitals-lib.sh)
       printf '%s\n' "__script__:fm-lane-vitals.test.sh"
+      printf '%s\n' "__script__:fm-capacity.test.sh"
       printf '%s\n' "__script__:fm-capacity-auto.test.sh"
       printf '%s\n' "__script__:fm-lane-capacity-integration.test.sh"
       ;;

@@ -27,16 +27,17 @@
 #   capacity: free_lanes=<N|unknown> reason=<reason> lanes=<N> target=<N|none|invalid>
 #     secondmates=<N> load1=<X|unknown> cores=<N|unknown>
 #     mem_free_pct=<N|unknown> disk_free_mb=<N|unknown>
-#     cpu_idle_pct=<N|unknown> thermal=<ok|limited|unknown>
+#     cpu_idle_pct=<N|unknown> thermal_pressure=<ok|limited|unknown>
 # (one physical line). A short human summary follows it. load1, cores,
-# mem_free_pct, disk_free_mb, cpu_idle_pct and thermal are always this host's
-# own probes.
+# mem_free_pct, disk_free_mb, cpu_idle_pct and thermal_pressure are always this
+# host's own probes.
 #
 # Busy CPU is judged from cpu_idle_pct (idle share of all cores over a 2 s
 # window), never from the load average: load counts queued threads, so it stays
 # high while background work waits for some cores and others are free. load1 is
-# printed for reference and judged only by the opt-in max-load1 rule. thermal is
-# the macOS thermal pressure level, printed for reference and judged by nothing.
+# printed for reference and judged only by the opt-in max-load1 rule.
+# thermal_pressure is the macOS thermal pressure level, printed for reference and
+# judged by nothing.
 # fm-lane-vitals-lib.sh owns how both are read.
 #
 # lanes counts task metadata records whose kind is not secondmate (ship and
@@ -1205,7 +1206,7 @@ if [ "$mode" = report ]; then
   elif [ "$cap_mode" = auto ]; then
     auto_tail=" mode=auto budget=unknown"
   fi
-  printf 'capacity: free_lanes=%s reason=%s lanes=%s target=%s secondmates=%s load1=%s cores=%s mem_free_pct=%s disk_free_mb=%s cpu_idle_pct=%s thermal=%s%s\n' \
+  printf 'capacity: free_lanes=%s reason=%s lanes=%s target=%s secondmates=%s load1=%s cores=%s mem_free_pct=%s disk_free_mb=%s cpu_idle_pct=%s thermal_pressure=%s%s\n' \
     "$free_lanes" "$reason" "$lanes" "$target" "$secondmates" "$load1" "$cores" "$mem_free_pct" "$disk_free_mb" \
     "$cpu_idle_pct" "$cpu_thermal" "$auto_tail"
 
@@ -1232,7 +1233,7 @@ if [ "$mode" = report ]; then
   mem_text="${mem_free_pct}%"; [ "$mem_free_pct" != unknown ] || mem_text=unknown
   disk_text="$disk_free_mb MB"; [ "$disk_free_mb" != unknown ] || disk_text=unknown
   idle_text="${cpu_idle_pct}%"; [ "$cpu_idle_pct" != unknown ] || idle_text=unknown
-  echo "Host: CPU idle $idle_text on $cores cores, thermal $cpu_thermal, memory free $mem_text, disk free $disk_text, load average $load1."
+  echo "Host: CPU idle $idle_text on $cores cores, thermal pressure $cpu_thermal, memory free $mem_text, disk free $disk_text, load average $load1."
   if [ -n "$pressure_files" ]; then
     why_text=$(printf '%s' "$why" | paste -sd ';' - | sed 's/;/; /g')
     echo "Pressure: $level from $basis${why_text:+ ($why_text)}."

@@ -264,7 +264,7 @@ test_pressure_thermal_and_battery_gates() {
   set_v "$p" thermal 2
   out=$(run_cap "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=3 reason=ok ' "heavy thermal pressure level must not close admission"
-  assert_contains "$out" ' thermal=limited' "the report line must still name the heat"
+  assert_contains "$out" ' thermal_pressure=limited' "the report line must still name the heat"
   set_v "$p" thermal 0
   set_v "$p" power 'Battery Power'
   out=$(run_cap "$home" "$fakebin")

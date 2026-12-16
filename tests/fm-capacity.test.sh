@@ -132,7 +132,7 @@ test_host_constraints_close_lanes() {
   set_cpu "$fakebin" 9
   out=$(run_capacity "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=0 reason=cpu ' "a CPU under 10% idle must constrain"
-  assert_contains "$out" ' cpu_idle_pct=9 thermal=ok' "the report line must carry both CPU readings"
+  assert_contains "$out" ' cpu_idle_pct=9 thermal_pressure=ok' "the report line must carry both CPU readings"
   fakebin=$(make_probes "$TMP_ROOT/p-load-only" 150.00 60 8 20971520)
   set_cpu "$fakebin" 40
   out=$(run_capacity "$home" "$fakebin")
@@ -140,7 +140,8 @@ test_host_constraints_close_lanes() {
   set_cpu "$fakebin" 40 2
   out=$(run_capacity "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=5 reason=ok ' "heavy thermal pressure must hold nothing"
-  assert_contains "$out" ' cpu_idle_pct=40 thermal=limited' "the report line must still name the heat"
+  assert_contains "$out" ' cpu_idle_pct=40 thermal_pressure=limited' "the report line must still name the heat"
+  assert_contains "$out" 'thermal pressure limited, ' "the human summary must name the heat as pressure"
   fakebin=$(make_probes "$TMP_ROOT/p-all" 9.50 9 8 1048576)
   set_cpu "$fakebin" 0
   out=$(run_capacity "$home" "$fakebin")
@@ -160,7 +161,7 @@ test_unavailable_probes_degrade() {
   fakebin=$(make_probes "$TMP_ROOT/p-none" "" "" "" "")
   out=$(run_capacity "$home" "$fakebin"); rc=$?
   expect_code 0 "$rc" "unavailable probes"
-  assert_contains "$out" 'capacity: free_lanes=3 reason=ok lanes=1 target=4 secondmates=0 load1=unknown cores=unknown mem_free_pct=unknown disk_free_mb=unknown cpu_idle_pct=unknown thermal=unknown' \
+  assert_contains "$out" 'capacity: free_lanes=3 reason=ok lanes=1 target=4 secondmates=0 load1=unknown cores=unknown mem_free_pct=unknown disk_free_mb=unknown cpu_idle_pct=unknown thermal_pressure=unknown' \
     "unavailable probes must print unknown and not constrain"
   pass "unavailable probes print unknown and do not constrain"
 }
@@ -195,7 +196,7 @@ test_real_host_smoke() {
   out=$(FM_HOME="$home" "$CAPACITY" 2>&1); rc=$?
   expect_code 0 "$rc" "real host"
   case "$(printf '%s\n' "$out" | head -1)" in
-    'capacity: free_lanes=unknown reason=no-target lanes=0 target=none secondmates=0 load1='*' cores='*' mem_free_pct='*' disk_free_mb='*' cpu_idle_pct='*' thermal='*) : ;;
+    'capacity: free_lanes=unknown reason=no-target lanes=0 target=none secondmates=0 load1='*' cores='*' mem_free_pct='*' disk_free_mb='*' cpu_idle_pct='*' thermal_pressure='*) : ;;
     *) fail "real host line malformed: $out" ;;
   esac
   pass "real host probes produce a well-formed report"
@@ -442,7 +443,7 @@ test_fixed_cap_scenarios() {
   printf '14\nmin-avail-gb 4\nmin-disk-gb 20\nmax-load1 24\n' > "$home/config/lane-capacity"
   out=$(run_capacity "$home" "$fakebin"); rc=$?
   expect_code 0 "$rc" "a cap with room"
-  assert_equals 'capacity: free_lanes=11 reason=ok lanes=3 target=14 secondmates=0 load1=6.50 cores=18 mem_free_pct=41 disk_free_mb=204800 cpu_idle_pct=90 thermal=ok' \
+  assert_equals 'capacity: free_lanes=11 reason=ok lanes=3 target=14 secondmates=0 load1=6.50 cores=18 mem_free_pct=41 disk_free_mb=204800 cpu_idle_pct=90 thermal_pressure=ok' \
     "$(printf '%s\n' "$out" | head -1)" "a cap of 14 with room under its floors must open 11 lanes"
   assert_contains "$out" 'Lanes: 3 running of 14 target, 11 open.' "the summary must count the open lanes"
   assert_not_contains "$out" 'Constrained:' "a cap with room must print no hold line"
@@ -455,7 +456,7 @@ test_fixed_cap_scenarios() {
   printf '2\nmin-avail-gb 30\nmin-disk-gb 250\nmax-load1 6\n' > "$home/config/lane-capacity"
   out=$(run_capacity "$home" "$fakebin"); rc=$?
   expect_code 0 "$rc" "a full cap over its floors"
-  assert_equals 'capacity: free_lanes=0 reason=memory,disk,load lanes=3 target=2 secondmates=0 load1=6.50 cores=18 mem_free_pct=41 disk_free_mb=204800 cpu_idle_pct=90 thermal=ok' \
+  assert_equals 'capacity: free_lanes=0 reason=memory,disk,load lanes=3 target=2 secondmates=0 load1=6.50 cores=18 mem_free_pct=41 disk_free_mb=204800 cpu_idle_pct=90 thermal_pressure=ok' \
     "$(printf '%s\n' "$out" | head -1)" "a full cap of 2 with every floor breached must name the floors"
   assert_contains "$out" 'Constrained: memory,disk,load - hold new dispatch until it clears.' "the hold line must name every breached floor"
   out=$(run_capacity_jq "$home" "$fakebin" --admit); rc=$?
