@@ -968,10 +968,20 @@ async function capturedProcessOutput(command, args, maxBytes = 8192) {
     bytes += chunk.length;
     if (bytes <= maxBytes) chunks.push(chunk);
   });
+  let timer;
   const outcome = await new Promise((resolve) => {
+    // Reading a process stuck in the kernel may never return and may not die,
+    // so give up on the child instead of waiting for it to close.
+    timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      child.stdout.destroy();
+      child.unref();
+      resolve({ code: 124, signal: null });
+    }, 10000);
     child.once("error", () => resolve({ code: 125, signal: null }));
     child.once("close", (code, signal) => resolve({ code, signal }));
   });
+  clearTimeout(timer);
   if (outcome.signal || outcome.code !== 0 || bytes === 0 || bytes > maxBytes) {
     fail("process-identity-uncertain", "cannot inspect extension process identity");
   }

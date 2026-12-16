@@ -399,12 +399,11 @@ source_owner() {  # <source-id>
 # A replacement listener is started detached, so it claims the source shortly
 # after reconcile returns. Wait for that claim rather than reporting the race.
 await_source_owner() {  # <source-id>
-  local owner i=0
-  while [ "$i" -lt 50 ]; do
+  local owner deadline=$((SECONDS + 5))
+  while [ "$SECONDS" -le "$deadline" ]; do
     owner=$(source_owner "$1")
     [ "$owner" != live ] || { printf '%s\n' "$owner"; return 0; }
     sleep 0.1
-    i=$((i + 1))
   done
   printf '%s\n' "${owner:-none}"
 }
@@ -495,6 +494,8 @@ command_build() {
   # what keeps a rebuilt board from sitting silent behind `already-armed`.
   if [ "$owner" != live ]; then
     "$SCRIPT_DIR/fm-procevent.sh" reconcile >/dev/null 2>&1 || true
+    # Reconcile skips while another run is under way, so ask for this one too.
+    "$SCRIPT_DIR/fm-procevent.sh" ensure-listening "$sid" >/dev/null 2>&1 || true
     owner=$(await_source_owner "$sid")
     if [ "$owner" != live ]; then
       fail "source $sid is not listening after reconcile (observed owner: ${owner:-none})"

@@ -149,8 +149,9 @@
 #                          a registered process-to-event source has a claim
 #                          reconcile will not displace and nothing collecting
 #                          for it (bin/fm-procevent.sh reconcile queues it
-#                          once per stranded claim generation); the queued
-#                          payload names what clears it
+#                          once per stranded claim generation), or a lock it has
+#                          had to skip for too long (once per holder); the
+#                          queued payload names what clears it
 #   check: process-event source failed to start: <keys>
 #                          a registered process-to-event source was launched by
 #                          reconcile and did not prove it took the claim within
