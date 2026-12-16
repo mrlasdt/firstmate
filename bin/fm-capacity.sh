@@ -175,8 +175,8 @@
 #   no memory reading it never admits on cpu alone, the budget is the static
 #   max-lanes ceiling alone (or 0 without one), and the verdict's reasons say
 #   so. On native Windows (Git Bash/MSYS, uname MINGW*/MSYS*) the
-#   Windows host view below is the memory, cores, load, and power probe, since
-#   the MSYS /proc carries none of them.
+#   Windows host view below is the memory, cores, load, CPU, and power probe,
+#   replacing the MSYS /proc/stat CPU reading.
 #   Free lanes grow by at most 2 per publish over the previously published
 #   verdict, less the lanes started on this machine since that publish; between
 #   publishes --admit, --spawn-gate, --json, and the report allow no growth at
