@@ -3566,8 +3566,6 @@ In supported steady state, a home with no registered source runs nothing, genera
 - `list` and the home sweep's ownership reads wait no longer than that for a source lock: `list` shows the source as `uncertain`, and the sweep refuses.
 - A lock, or a running `reconcile`, held by one process for more than five minutes queues one `check` wake per holder, keyed `procevent:<id>:stranded:lock-<pid>-<since>` with `reconcile` as the id for the run itself.
 - A process identity read that does not answer within ten seconds reads as uncertain, the same as any unreadable identity.
-  The home records that pid as `state/.pid-unreadable.<pid>` and does not read it again while it is alive; deleting the file allows a new read.
-
 **Suppress only adapter-confirmed no-op results**
 
 Whether a captured result is a routine no-op is adapter knowledge too, and the runner names no adapter-specific condition for it either.

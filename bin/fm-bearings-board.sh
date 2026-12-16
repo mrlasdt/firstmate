@@ -399,12 +399,11 @@ source_owner() {  # <source-id>
 # A replacement listener is started detached, so it claims the source shortly
 # after reconcile returns. Wait for that claim rather than reporting the race.
 await_source_owner() {  # <source-id>
-  local owner i=0
-  while [ "$i" -lt 50 ]; do
+  local owner deadline=$((SECONDS + 5))
+  while [ "$SECONDS" -le "$deadline" ]; do
     owner=$(source_owner "$1")
     [ "$owner" != live ] || { printf '%s\n' "$owner"; return 0; }
     sleep 0.1
-    i=$((i + 1))
   done
   printf '%s\n' "${owner:-none}"
 }
