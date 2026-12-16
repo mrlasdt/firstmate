@@ -1,0 +1,137 @@
+== Scenario C: captain holds raised by a second mate ==
+-- primary checker governs the mate: refusal writes nothing --
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-budget --title Alert budget --reason forbidden budget call
+primary checker: reason not allowed
+(exit=1)
+
+[monbot]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/m.before
+(exit=0)
+-- allowed hold lands in the mate list only --
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-budget --title Alert budget --reason Pick the alert budget
+mon-budget
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh show mon-budget
+task:
+  id: mon-budget
+  title: Alert budget
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: yes
+  hold_reason: "Pick the alert budget"
+  hold_kind: captain
+  hold_until: "-"
+  kind: captain
+  repo: firstmate
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain hold set: 2026-12-16T12:25:57Z"
+(exit=0)
+
+[main]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/l.before
+(exit=0)
+
+[main]$ cat /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/checker.log
+primary checker ran: task=mon-budget FM_HOME=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot
+(exit=0)
+
+-- central view shows the mate decision to main --
+{
+  "id": "monbot",
+  "decisions_open": [
+    {
+      "id": "mon-budget",
+      "key": "mon-budget",
+      "verb": "captain-hold",
+      "summary": "Alert budget",
+      "reason": "Pick the alert budget",
+      "question": "Alert budget: Pick the alert budget",
+      "hold_until": null,
+      "hold_bucket": "live",
+      "hold_age_days": 0,
+      "source": "backlog"
+    }
+  ],
+  "holds": [
+    {
+      "id": "rule-rollout",
+      "title": "Roll out alert rules",
+      "blocked_by": "rule-design",
+      "blocked_by_ids": [
+        "rule-design"
+      ],
+      "unresolved_blocker_ids": [
+        "rule-design"
+      ],
+      "reason": "blocked",
+      "source": "backlog"
+    },
+    {
+      "id": "mon-budget",
+      "title": "Alert budget",
+      "blocked_by": null,
+      "blocked_by_ids": [],
+      "unresolved_blocker_ids": [],
+      "reason": "Pick the alert budget",
+      "source": "backlog"
+    }
+  ]
+}
+
+-- adversarial: parent record missing-dir --
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-escape-missing-dir --title Should refuse --reason Should refuse
+fm-captain-hold: secondmate parent home is not an existing directory: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/moved-main
+(exit=1)
+
+[monbot]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/m.before
+(exit=0)
+
+[monbot]$ sh -c bin/fm-tasks-axi.sh list | head -1
+count: 5
+(exit=0)
+
+-- adversarial: parent record parent-is-file --
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-escape-parent-is-file --title Should refuse --reason Should refuse
+fm-captain-hold: secondmate parent home is not an existing directory: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/checker.sh
+(exit=1)
+
+[monbot]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/m.before
+(exit=0)
+
+[monbot]$ sh -c bin/fm-tasks-axi.sh list | head -1
+count: 5
+(exit=0)
+
+-- adversarial: parent record garbage --
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-escape-garbage --title Should refuse --reason Should refuse
+fm-captain-hold: secondmate parent record is unreadable: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot/.fm-secondmate-parent
+(exit=1)
+
+[monbot]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/m.before
+(exit=0)
+
+[monbot]$ sh -c bin/fm-tasks-axi.sh list | head -1
+count: 5
+(exit=0)
+
+-- adversarial: parent record dangling-link --
+
+[monbot]$ bin/fm-captain-hold.sh hold mon-escape-dangling-link --title Should refuse --reason Should refuse
+fm-captain-hold: secondmate parent record is unreadable: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot/.fm-secondmate-parent
+(exit=1)
+
+[monbot]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/m.before
+(exit=0)
+
+[monbot]$ sh -c bin/fm-tasks-axi.sh list | head -1
+count: 5
+(exit=0)

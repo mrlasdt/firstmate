@@ -1,0 +1,240 @@
+== Scenario A: each second mate keeps its own task list ==
+
+[main]$ bin/fm-tasks-axi.sh add main-docs Main home docs task
+ok: added main-docs -> Queued
+task:
+  id: main-docs
+  title: Main home docs task
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start main-docs` to move it to in flight
+  - Run `tasks-axi block main-docs --by <other>` to record a dependency
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh add mon-alerts Monbot alert tuning
+ok: added mon-alerts -> Queued
+task:
+  id: mon-alerts
+  title: Monbot alert tuning
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start mon-alerts` to move it to in flight
+  - Run `tasks-axi block mon-alerts --by <other>` to record a dependency
+(exit=0)
+
+[sandbox]$ bin/fm-tasks-axi.sh add box-image Sandbox image refresh
+ok: added box-image -> Queued
+task:
+  id: box-image
+  title: Sandbox image refresh
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start box-image` to move it to in flight
+  - Run `tasks-axi block box-image --by <other>` to record a dependency
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh add upkeep Monbot upkeep
+ok: added upkeep -> Queued
+task:
+  id: upkeep
+  title: Monbot upkeep
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start upkeep` to move it to in flight
+  - Run `tasks-axi block upkeep --by <other>` to record a dependency
+(exit=0)
+
+[sandbox]$ bin/fm-tasks-axi.sh add upkeep Sandbox upkeep
+ok: added upkeep -> Queued
+task:
+  id: upkeep
+  title: Sandbox upkeep
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start upkeep` to move it to in flight
+  - Run `tasks-axi block upkeep --by <other>` to record a dependency
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh done upkeep
+ok: done upkeep -> Done
+help[1]:
+  - Run `tasks-axi ready` to dispatch work unblocked by this
+(exit=0)
+
+[main]$ bin/fm-tasks-axi.sh list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  main-docs,queued,task,"-",Main home docs task
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+
+[main]$ cat data/backlog.md
+# Backlog
+
+## In flight
+## Queued
+- [ ] main-docs - Main home docs task (since 2026-12-16)
+## Done
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh list
+count: 2
+tasks[2]{id,state,kind,repo,title}:
+  mon-alerts,queued,task,"-",Monbot alert tuning
+  upkeep,done,task,"-",Monbot upkeep
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+
+[monbot]$ cat data/backlog.md
+# Backlog
+
+## In flight
+## Queued
+- [ ] mon-alerts - Monbot alert tuning (since 2026-12-16)
+## Done
+- [x] upkeep - Monbot upkeep (done 2026-12-16)
+(exit=0)
+
+[sandbox]$ bin/fm-tasks-axi.sh list
+count: 2
+tasks[2]{id,state,kind,repo,title}:
+  box-image,queued,task,"-",Sandbox image refresh
+  upkeep,queued,task,"-",Sandbox upkeep
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+
+[sandbox]$ cat data/backlog.md
+# Backlog
+
+## In flight
+## Queued
+- [ ] box-image - Sandbox image refresh (since 2026-12-16)
+- [ ] upkeep - Sandbox upkeep (since 2026-12-16)
+## Done
+(exit=0)
+
+== Adversarial: stale owner sidecar, cross-home writes ==
+
+[main]$ cat data/backlog-owners.tsv
+main-docs	monbot
+box-image	monbot
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh list
+count: 2
+tasks[2]{id,state,kind,repo,title}:
+  mon-alerts,queued,task,"-",Monbot alert tuning
+  upkeep,done,task,"-",Monbot upkeep
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh show main-docs
+error: "Task \"main-docs\" not found in this backlog"
+code: NOT_FOUND
+help[1]: Run `tasks-axi list` to see existing tasks
+(exit=1)
+
+[monbot]$ bin/fm-tasks-axi.sh done main-docs
+error: "Task \"main-docs\" not found in this backlog"
+code: NOT_FOUND
+help[1]: Run `tasks-axi list` to see existing tasks
+(exit=1)
+
+[monbot]$ bin/fm-tasks-axi.sh done box-image
+error: "Task \"box-image\" not found in this backlog"
+code: NOT_FOUND
+help[1]: Run `tasks-axi list` to see existing tasks
+(exit=1)
+
+[main]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/main.before
+(exit=0)
+
+[sandbox]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/sandbox.before
+(exit=0)
+
+[main]$ bin/fm-tasks-axi.sh list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  main-docs,queued,task,"-",Main home docs task
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)

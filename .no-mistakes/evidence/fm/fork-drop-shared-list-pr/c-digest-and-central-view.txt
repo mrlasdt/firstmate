@@ -1,0 +1,547 @@
+
+===== session-start digest backlog section: main =====
+
+===== inbox status: main =====
+
+[main]$ bin/fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/main
+time     2026-12-16T12:24:37Z
+inbox    0 note(s) waiting for firstmate
+
+--- in flight ---
+  main-live - Main in-flight work (since 2026-12-16)
+
+--- workers ---
+  monbot                                     secondmate secondmate (no events yet)
+
+Note: the last event line is history, not current state.
+(exit=0)
+
+===== session-start digest backlog section: monbot =====
+
+===== inbox status: monbot =====
+
+[monbot]$ bin/fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot
+time     2026-12-16T12:25:13Z
+inbox    0 note(s) waiting for firstmate
+
+--- in flight ---
+
+(no workers on deck)
+
+Note: the last event line is history, not current state.
+(exit=0)
+
+===== session-start digest backlog section: sandbox =====
+
+===== inbox status: sandbox =====
+
+[sandbox]$ bin/fm-inbox.sh status
+=== firstmate status (read-only, no wake sent) ===
+home     /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/sandbox
+time     2026-12-16T12:25:35Z
+inbox    0 note(s) waiting for firstmate
+
+--- in flight ---
+
+(no workers on deck)
+
+Note: the last event line is history, not current state.
+(exit=0)
+
+===== central view: main home fleet snapshot =====
+(exit=0)
+{
+  "main_backlog": {
+    "path": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/main/data/backlog.md",
+    "ids": [
+      "main-live",
+      "main-docs"
+    ]
+  },
+  "mates": [
+    {
+      "id": "monbot",
+      "keys": [
+        "active_children",
+        "contradiction",
+        "contributions",
+        "counts",
+        "current",
+        "decisions_open",
+        "endpoints",
+        "freshness",
+        "holds",
+        "home",
+        "host",
+        "id",
+        "invalidity",
+        "landed",
+        "omitted",
+        "parent_event",
+        "provenance",
+        "queued",
+        "reconcile_inventory",
+        "registered",
+        "remote",
+        "spawn_gen",
+        "terminal_evidence"
+      ]
+    },
+    {
+      "id": "sandbox",
+      "keys": [
+        "active_children",
+        "contradiction",
+        "contributions",
+        "counts",
+        "current",
+        "decisions_open",
+        "endpoints",
+        "freshness",
+        "holds",
+        "home",
+        "host",
+        "id",
+        "invalidity",
+        "landed",
+        "omitted",
+        "parent_event",
+        "provenance",
+        "queued",
+        "reconcile_inventory",
+        "registered",
+        "remote",
+        "spawn_gen",
+        "terminal_evidence"
+      ]
+    }
+  ]
+}
+[
+  {
+    "id": "monbot",
+    "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot",
+    "host": null,
+    "remote": false,
+    "registered": true,
+    "spawn_gen": "s1797423799.36869.32755",
+    "current": {
+      "state": "externally_held",
+      "reason": null
+    },
+    "invalidity": {
+      "kind": null,
+      "ids": []
+    },
+    "reconcile_inventory": {
+      "kind": null,
+      "ids": []
+    },
+    "provenance": {
+      "selected": "structured-home",
+      "structured_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot",
+      "summary_source": "local-ledger",
+      "summary_valid": true,
+      "trust": "complete",
+      "parent_event_role": "historical-only"
+    },
+    "freshness": {
+      "status": "fresh",
+      "observed_at": "2026-12-16T12:24:46Z",
+      "age_seconds": 49
+    },
+    "active_children": [],
+    "decisions_open": [],
+    "holds": [
+      {
+        "id": "rule-rollout",
+        "title": "Roll out alert rules",
+        "blocked_by": "rule-design",
+        "blocked_by_ids": [
+          "rule-design"
+        ],
+        "unresolved_blocker_ids": [
+          "rule-design"
+        ],
+        "reason": "blocked",
+        "source": "backlog"
+      }
+    ],
+    "queued": [
+      {
+        "id": "mon-alerts",
+        "title": "Monbot alert tuning",
+        "question": null,
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "unresolved_blocker_ids": [],
+        "blocked_reason": null,
+        "hold_reason": null,
+        "hold_kind": null,
+        "hold_until": null,
+        "hold_bucket": null,
+        "hold_age_days": 0,
+        "captain_actionable": false,
+        "repo": null,
+        "kind": null,
+        "since": "2026-12-16"
+      },
+      {
+        "id": "rule-design",
+        "title": "Design alert rules",
+        "question": null,
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "unresolved_blocker_ids": [],
+        "blocked_reason": null,
+        "hold_reason": null,
+        "hold_kind": null,
+        "hold_until": null,
+        "hold_bucket": null,
+        "hold_age_days": 0,
+        "captain_actionable": false,
+        "repo": null,
+        "kind": null,
+        "since": "2026-12-16"
+      },
+      {
+        "id": "rule-rollout",
+        "title": "Roll out alert rules",
+        "question": null,
+        "blocked_by": "rule-design",
+        "blocked_by_ids": [
+          "rule-design"
+        ],
+        "unresolved_blocker_ids": [
+          "rule-design"
+        ],
+        "blocked_reason": null,
+        "hold_reason": null,
+        "hold_kind": null,
+        "hold_until": null,
+        "hold_bucket": null,
+        "hold_age_days": 0,
+        "captain_actionable": false,
+        "repo": null,
+        "kind": null,
+        "since": "2026-12-16"
+      }
+    ],
+    "contributions": {
+      "known": 0,
+      "checked": 0,
+      "counts": {
+        "captain": 0,
+        "fleet": 0,
+        "maintainer": 0,
+        "nobody": 0
+      },
+      "unmeasured": 0,
+      "complete": true,
+      "proven_clear": true,
+      "stale_verdicts": 0,
+      "missing_verdicts": 0,
+      "unreadable_records": 0,
+      "valid_until": 900,
+      "captain": [],
+      "captain_omitted": 0
+    },
+    "landed": [
+      {
+        "id": "upkeep",
+        "title": "Monbot upkeep",
+        "kind": null,
+        "hold_kind": null,
+        "pr_url": null,
+        "report_path": null,
+        "local_note": null,
+        "completion": {
+          "date": "2026-12-16",
+          "verb": "done"
+        }
+      }
+    ],
+    "endpoints": [],
+    "counts": {
+      "active_children": 0,
+      "decisions_open": 0,
+      "holds": 1,
+      "queued": 3,
+      "landed": 1,
+      "endpoints": 0
+    },
+    "omitted": [],
+    "parent_event": {
+      "raw": "",
+      "note": "",
+      "age_seconds": null,
+      "open_activities": [],
+      "open_decisions": [],
+      "activity_scan": {
+        "records": [],
+        "available": true,
+        "input_truncated": false,
+        "retained_truncated": false,
+        "reasons": [],
+        "lines_in_window": 0,
+        "records_in_window": 0
+      },
+      "reconciliation": {
+        "provenance": "parent-status-keyed-fold",
+        "trust": "untrusted-supplement",
+        "activities": [],
+        "decisions": [],
+        "contradiction": false,
+        "inconclusive": false
+      }
+    },
+    "terminal_evidence": {
+      "provenance": "parent-direct-report-terminal",
+      "trust": "untrusted-supplement",
+      "captured": false,
+      "observed_at": "2026-12-16T12:25:35Z",
+      "freshness": "not-collected",
+      "reason": "no useful contradiction check",
+      "lines": 0,
+      "bytes": 0,
+      "event_note_seen": false,
+      "contradiction": false
+    },
+    "contradiction": false
+  },
+  {
+    "id": "sandbox",
+    "home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/sandbox",
+    "host": null,
+    "remote": false,
+    "registered": true,
+    "spawn_gen": null,
+    "current": {
+      "state": "no_active_work",
+      "reason": null
+    },
+    "invalidity": {
+      "kind": null,
+      "ids": []
+    },
+    "reconcile_inventory": {
+      "kind": null,
+      "ids": []
+    },
+    "provenance": {
+      "selected": "structured-home",
+      "structured_home": "/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/sandbox",
+      "summary_source": "local-ledger",
+      "summary_valid": true,
+      "trust": "complete",
+      "parent_event_role": "historical-only"
+    },
+    "freshness": {
+      "status": "fresh",
+      "observed_at": "2026-12-16T12:25:21Z",
+      "age_seconds": 14
+    },
+    "active_children": [],
+    "decisions_open": [],
+    "holds": [],
+    "queued": [
+      {
+        "id": "box-image",
+        "title": "Sandbox image refresh",
+        "question": null,
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "unresolved_blocker_ids": [],
+        "blocked_reason": null,
+        "hold_reason": null,
+        "hold_kind": null,
+        "hold_until": null,
+        "hold_bucket": null,
+        "hold_age_days": 0,
+        "captain_actionable": false,
+        "repo": null,
+        "kind": null,
+        "since": "2026-12-16"
+      },
+      {
+        "id": "upkeep",
+        "title": "Sandbox upkeep",
+        "question": null,
+        "blocked_by": null,
+        "blocked_by_ids": [],
+        "unresolved_blocker_ids": [],
+        "blocked_reason": null,
+        "hold_reason": null,
+        "hold_kind": null,
+        "hold_until": null,
+        "hold_bucket": null,
+        "hold_age_days": 0,
+        "captain_actionable": false,
+        "repo": null,
+        "kind": null,
+        "since": "2026-12-16"
+      }
+    ],
+    "contributions": {
+      "known": 0,
+      "checked": 0,
+      "counts": {
+        "captain": 0,
+        "fleet": 0,
+        "maintainer": 0,
+        "nobody": 0
+      },
+      "unmeasured": 0,
+      "complete": true,
+      "proven_clear": true,
+      "stale_verdicts": 0,
+      "missing_verdicts": 0,
+      "unreadable_records": 0,
+      "valid_until": 900,
+      "captain": [],
+      "captain_omitted": 0
+    },
+    "landed": [],
+    "endpoints": [],
+    "counts": {
+      "active_children": 0,
+      "decisions_open": 0,
+      "holds": 0,
+      "queued": 2,
+      "landed": 0,
+      "endpoints": 0
+    },
+    "omitted": [],
+    "parent_event": {
+      "raw": "",
+      "note": "",
+      "age_seconds": null,
+      "open_activities": [],
+      "open_decisions": [],
+      "activity_scan": {
+        "records": [],
+        "available": true,
+        "input_truncated": false,
+        "retained_truncated": false,
+        "reasons": [],
+        "lines_in_window": 0,
+        "records_in_window": 0
+      },
+      "reconciliation": {
+        "provenance": "parent-status-keyed-fold",
+        "trust": "untrusted-supplement",
+        "activities": [],
+        "decisions": [],
+        "contradiction": false,
+        "inconclusive": false
+      }
+    },
+    "terminal_evidence": {
+      "provenance": "parent-direct-report-terminal",
+      "trust": "untrusted-supplement",
+      "captured": false,
+      "observed_at": "2026-12-16T12:25:35Z",
+      "freshness": "not-collected",
+      "reason": "no useful contradiction check",
+      "lines": 0,
+      "bytes": 0,
+      "event_note_seen": false,
+      "contradiction": false
+    },
+    "contradiction": false
+  }
+]
+
+===== session-start digest, FLEET STATE backlog section, per home =====
+
+--- main ---
+FLEET STATE
+================================================================================
+
+data/backlog.md
+--------------------------------------------------------------------------------
+compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)
+
+in flight:
+count: 1
+tasks[1]{id,state,kind,repo,title,blocked_by,hold_kind,hold_reason}:
+  main-live,in_flight,task,"-",Main in-flight work,none,"-","-"
+
+held (captain- or time-gated; an in-flight item that is also held appears in both groups):
+count: 0
+tasks: 0 held tasks in this backlog
+
+blocked queued:
+count: 0
+tasks: 0 blocked queued tasks in this backlog
+
+ready queued (dispatchable now):
+count: 1
+ready[1]{id,state,kind,repo,title}:
+  main-docs,queued,task,"-",Main home docs task
+ready_public_followups: 0 delivery-ready obligations
+(shown 1 of 1 ready queued item(s))
+Full task bodies remain available on demand: bin/fm-tasks-axi.sh show <id> --full when compatible tasks-axi is available, or data/backlog.md.
+
+--- monbot ---
+FLEET STATE
+================================================================================
+
+data/backlog.md
+--------------------------------------------------------------------------------
+compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)
+
+in flight:
+count: 0
+tasks: 0 in_flight tasks in this backlog
+
+held (captain- or time-gated; an in-flight item that is also held appears in both groups):
+count: 0
+tasks: 0 held tasks in this backlog
+
+blocked queued:
+count: 1
+tasks[1]{id,state,kind,repo,title,blocked_by,hold_kind,hold_reason}:
+  rule-rollout,queued,task,"-",Roll out alert rules,rule-design,"-","-"
+
+ready queued (dispatchable now):
+count: 2
+ready[2]{id,state,kind,repo,title}:
+  mon-alerts,queued,task,"-",Monbot alert tuning
+  rule-design,queued,task,"-",Design alert rules
+ready_public_followups: 0 delivery-ready obligations
+(shown 2 of 2 ready queued item(s))
+Full task bodies remain available on demand: bin/fm-tasks-axi.sh show <id> --full when compatible tasks-axi is available, or data/backlog.md.
+
+--- sandbox ---
+FLEET STATE
+================================================================================
+
+data/backlog.md
+--------------------------------------------------------------------------------
+compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)
+
+in flight:
+count: 0
+tasks: 0 in_flight tasks in this backlog
+
+held (captain- or time-gated; an in-flight item that is also held appears in both groups):
+count: 0
+tasks: 0 held tasks in this backlog
+
+blocked queued:
+count: 0
+tasks: 0 blocked queued tasks in this backlog
+
+ready queued (dispatchable now):
+count: 2
+ready[2]{id,state,kind,repo,title}:
+  box-image,queued,task,"-",Sandbox image refresh
+  upkeep,queued,task,"-",Sandbox upkeep
+ready_public_followups: 0 delivery-ready obligations
+(shown 2 of 2 ready queued item(s))
+Full task bodies remain available on demand: bin/fm-tasks-axi.sh show <id> --full when compatible tasks-axi is available, or data/backlog.md.

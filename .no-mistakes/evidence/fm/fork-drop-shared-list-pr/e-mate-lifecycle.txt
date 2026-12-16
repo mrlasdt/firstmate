@@ -1,0 +1,82 @@
+== Scenario D: a second mate dispatches and finishes work against its own list ==
+
+[monbot]$ bin/fm-spawn.sh demo-scout projects/demo --scout --harness sh -c "exec cat" --backend tmux
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot
+spawned demo-scout harness=sh kind=scout window=primary:fm-demo-scout worktree=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/userhome/.treehouse/fm-secondmate/0ea86946d925136253b72835e5b2ff4db15acb22/.treehouse/demo-9d0070/1/demo
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh list
+count: 6
+tasks[6]{id,state,kind,repo,title}:
+  demo-scout,in_flight,scout,"-",Look into demo
+  mon-alerts,queued,task,"-",Monbot alert tuning
+  rule-design,queued,task,"-",Design alert rules
+  rule-rollout,queued,task,"-",Roll out alert rules
+  mon-budget,queued,captain,firstmate,Alert budget
+  upkeep,done,task,"-",Monbot upkeep
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+
+[main]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/l.before
+(exit=0)
+
+[monbot]$ bin/fm-captain-hold.sh complete demo-scout --none
+complete: demo-scout captain-call inventory reviewed
+(exit=0)
+
+[monbot]$ bin/fm-teardown.sh demo-scout
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+teardown: reaping leaked worktree process(es) for demo-scout: 36863 41126
+teardown: force-killing leaked worktree process(es) for demo-scout: 36863
+🌳 Worktree returned to pool.
+teardown demo-scout complete (window primary:fm-demo-scout, worktree /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/userhome/.treehouse/fm-secondmate/0ea86946d925136253b72835e5b2ff4db15acb22/.treehouse/demo-9d0070/1/demo)
+Backlog: demo-scout is closed in /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh show demo-scout
+task:
+  id: demo-scout
+  title: Look into demo data/demo-scout/report.md
+  state: done
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: scout
+  repo: "-"
+  priority: "-"
+  created: "-"
+  closed: 2026-12-16
+  deps: none
+  links: "report:data/demo-scout/report.md"
+  body: ""
+(exit=0)
+
+[monbot]$ cat data/backlog.md
+# Backlog
+
+## In flight
+## Queued
+- [ ] mon-alerts - Monbot alert tuning (since 2026-12-16)
+- [ ] rule-design - Design alert rules (since 2026-12-16)
+- [ ] rule-rollout - Roll out alert rules blocked-by: rule-design (since 2026-12-16)
+- [ ] mon-budget - Alert budget (repo: firstmate) (kind: captain) (since 2026-12-16) (hold: fm-hold-v1:UGljayB0aGUgYWxlcnQgYnVkZ2V0) (hold-kind: captain)
+  Captain hold set: 2026-12-16T12:25:57Z
+## Done
+- [x] demo-scout - Look into demo data/demo-scout/report.md (kind: scout) (reported 2026-12-16)
+- [x] upkeep - Monbot upkeep (done 2026-12-16)
+(exit=0)
+
+[main]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/l.before
+(exit=0)

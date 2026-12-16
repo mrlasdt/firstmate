@@ -1,0 +1,197 @@
+== Scenario B: main hands queued work to monbot ==
+
+[main]$ bin/fm-tasks-axi.sh add rule-design Design alert rules
+ok: added rule-design -> Queued
+task:
+  id: rule-design
+  title: Design alert rules
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start rule-design` to move it to in flight
+  - Run `tasks-axi block rule-design --by <other>` to record a dependency
+(exit=0)
+
+[main]$ bin/fm-tasks-axi.sh add rule-rollout Roll out alert rules
+ok: added rule-rollout -> Queued
+task:
+  id: rule-rollout
+  title: Roll out alert rules
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start rule-rollout` to move it to in flight
+  - Run `tasks-axi block rule-rollout --by <other>` to record a dependency
+(exit=0)
+
+[main]$ bin/fm-tasks-axi.sh block rule-rollout --by rule-design
+ok: block rule-rollout -> blocked-by rule-design
+help[2]:
+  - Run `tasks-axi unblock rule-rollout --by <other>` to clear it
+  - Run `tasks-axi ready` to see what is still dispatchable
+(exit=0)
+
+[main]$ bin/fm-tasks-axi.sh add main-live Main in-flight work
+ok: added main-live -> Queued
+task:
+  id: main-live
+  title: Main in-flight work
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: no
+  hold_reason: "-"
+  hold_kind: "-"
+  hold_until: "-"
+  kind: task
+  repo: "-"
+  priority: "-"
+  created: 2026-12-16
+  closed: "-"
+  deps: none
+  links: none
+  body: ""
+help[2]:
+  - Run `tasks-axi start main-live` to move it to in flight
+  - Run `tasks-axi block main-live --by <other>` to record a dependency
+(exit=0)
+
+[main]$ bin/fm-tasks-axi.sh start main-live
+ok: start main-live -> In flight
+help[1]:
+  - Run `tasks-axi done main-live --pr <url>` when it ships
+(exit=0)
+
+-- adversarial: half of a blocked-by pair, in-flight work, unknown key --
+
+[main]$ bin/fm-backlog-handoff.sh monbot rule-rollout
+error: "Cannot move \"rule-rollout\": its blocker \"rule-design\" would be stranded (not in the moved set and absent from the destination)"
+code: VALIDATION_ERROR
+help[1]: "Add \"rule-design\" to the same `mv`, or move it to the destination first"
+error: tasks-axi mv failed; nothing was moved.
+(exit=1)
+
+[main]$ bin/fm-backlog-handoff.sh monbot main-live
+error: refusing to hand off in-flight backlog items: main-live
+       nothing was moved.
+(exit=1)
+
+[main]$ bin/fm-backlog-handoff.sh monbot rule-design rule-rollout no-such
+error: no backlog item matched these keys in /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/main/data/backlog.md: no-such
+       nothing was moved.
+(exit=1)
+
+[main]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/l.before
+(exit=0)
+
+[monbot]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/m.before
+(exit=0)
+
+-- the connected pair together --
+
+[main]$ bin/fm-backlog-handoff.sh monbot rule-design rule-rollout
+handed off 2 item(s) to monbot: rule-design rule-rollout
+  into /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot/data/backlog.md
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/main
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the requested message WILL still be sent.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+(exit=0)
+
+[main]$ cat data/backlog.md
+# Backlog
+
+## In flight
+- [ ] main-live - Main in-flight work (since 2026-12-16)
+## Queued
+- [ ] main-docs - Main home docs task (since 2026-12-16)
+## Done
+(exit=0)
+
+[monbot]$ cat data/backlog.md
+# Backlog
+
+## In flight
+## Queued
+- [ ] mon-alerts - Monbot alert tuning (since 2026-12-16)
+- [ ] rule-design - Design alert rules (since 2026-12-16)
+- [ ] rule-rollout - Roll out alert rules blocked-by: rule-design (since 2026-12-16)
+## Done
+- [x] upkeep - Monbot upkeep (done 2026-12-16)
+(exit=0)
+
+[monbot]$ bin/fm-tasks-axi.sh list --fields id,state,blocked_by,title
+error: "Unknown field(s): id, state, title. Available: blocked, blocked_by, body, closed, created, delivery_state, deps, held, hold_kind, hold_reason, hold_until, links, priority"
+code: VALIDATION_ERROR
+(exit=2)
+
+-- monbot pane (receiver wake) --
+ <user>  /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot  ➦ 00b8d173  export GOTMPDIR=/tmp/fm-monbot/gotmp
+export COMPACT_ADVISER_DISABLE=1
+ <user>  /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot  ➦ 00b8d173  export COMPACT_ADVISER_DISABLE=1
+ <user>  /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot  ➦ 00b8d173  . '/tmp/fm-monbot+5ffca4a85b06d12eef6b098531119b747bb81e04efa469ee470a1200b1d2e840/launch.s17974
+23799.36869.32755.sh'
+: Firstmate instruction waiting: list "$FM_TASK_INBOX"/*.msg in your 'monbot.inbox' steering inbox, read and act on each in numeric order, then mv each into its handled/.
+: Firstmate instruction waiting: list "$FM_TASK_INBOX"/*.msg in your 'monbot.inbox' steering inbox, read and act on each in numeric order, then mv each into its handled/.
+
+[main]$ bin/fm-backlog-handoff.sh monbot rule-design rule-rollout
+nothing to move: rule-design rule-rollout already present in /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/monbot/data/backlog.md
+(exit=0)
+
+[main]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/l.after
+(exit=0)
+
+[monbot]$ cmp data/backlog.md /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/m.after
+(exit=0)
+
+-- monbot reads its own list and the wake message it received --
+
+[monbot]$ bin/fm-tasks-axi.sh list --fields blocked_by
+count: 4
+tasks[4]{id,state,kind,repo,title,blocked_by}:
+  mon-alerts,queued,task,"-",Monbot alert tuning,none
+  rule-design,queued,task,"-",Design alert rules,none
+  rule-rollout,queued,task,"-",Roll out alert rules,rule-design
+  upkeep,done,task,"-",Monbot upkeep,none
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+
+[main]$ sh -c find state /tmp/fm-monbot -name "*.msg" -exec cat {} \;
+run: bad substitution
+schema=fm-task-inbox.v1
+at=2026-12-16T12:23:51Z
+body-terminator=1
+--
+[fm-from-firstmate]⁣corr=6f11adbbed0923f6 New routed work is in your backlog. Run bin/fm-session-start.sh now, then act on the routed task.

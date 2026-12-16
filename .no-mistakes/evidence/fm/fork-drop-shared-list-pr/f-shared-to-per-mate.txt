@@ -1,0 +1,66 @@
+== Scenario E: move an existing shared list to per-mate lists ==
+
+[OLD code, sandbox home]$ list
+count: 4
+tasks[4]{id,state,kind,repo,title}:
+  box-live,in_flight,task,"-",In-flight box task
+  box-queued,queued,task,"-",Queued box task
+  box-next,queued,task,"-",Follow-up box task
+  box-old,done,task,"-",Finished box task
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+
+-- old layout: owners sidecar, mate backlog file --
+box-queued	sandbox
+box-next	sandbox
+box-live	sandbox
+box-old	sandbox
+
+-- new code before the split: the mate reads its own (empty) list --
+
+[NEW code, sandbox home]$ list
+count: 0
+tasks: 0 tasks in this backlog
+help[2]:
+  - "Run `tasks-axi add <id> \"<title>\"` to add a task"
+  - Run `tasks-axi list --state done` to see completed work
+(exit=0)
+
+-- split: move each owner row set from main to the mate --
+$ tasks-axi mv box-queued box-next box-live box-old --file main --to sandbox
+ok: mv box-queued box-next box-live box-old -> /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/upg/sandbox/data/backlog.md
+help[1]:
+  - Run `tasks-axi list --backend=markdown --file=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-own.aXnbhY/upg/main/data/backlog.md` to see remaining tasks
+(exit=0)
+
+[NEW code, sandbox home]$ list --fields blocked_by
+count: 4
+tasks[4]{id,state,kind,repo,title,blocked_by}:
+  box-live,in_flight,task,"-",In-flight box task,none
+  box-queued,queued,task,"-",Queued box task,none
+  box-next,queued,task,"-",Follow-up box task,box-queued
+  box-old,done,task,"-",Finished box task,none
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+
+[NEW code, main home]$ list
+count: 1
+tasks[1]{id,state,kind,repo,title}:
+  main-keep,queued,task,"-",Main task
+help[2]:
+  - Run `tasks-axi show <id>` for full notes on a task
+  - Run `tasks-axi ready` to see unblocked queued work
+(exit=0)
+## In flight
+- [ ] box-live - In-flight box task (since 2026-12-16)
+
+## Queued
+- [ ] box-queued - Queued box task (since 2026-12-16)
+- [ ] box-next - Follow-up box task blocked-by: box-queued (since 2026-12-16)
+
+## Done
+- [x] box-old - Finished box task (done 2026-12-16)
