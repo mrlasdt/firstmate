@@ -141,9 +141,13 @@ test_host_constraints_close_lanes() {
   set_cpu "$fakebin" 40 1
   out=$(run_capacity "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=5 reason=ok ' "moderate thermal pressure must not constrain"
+  set_cpu "$fakebin" 73 2
+  out=$(run_capacity "$home" "$fakebin")
+  assert_contains "$out" 'free_lanes=5 reason=ok ' "a hot but mostly idle CPU must not constrain"
+  assert_contains "$out" ' cpu_idle_pct=73 thermal=limited' "the report line must still name the heat"
   set_cpu "$fakebin" 40 2
   out=$(run_capacity "$home" "$fakebin")
-  assert_contains "$out" 'free_lanes=0 reason=thermal ' "a CPU slowed for heat must constrain although it reads idle"
+  assert_contains "$out" 'free_lanes=0 reason=thermal ' "a CPU slowed for heat and over half used must constrain"
   assert_contains "$out" ' cpu_idle_pct=40 thermal=limited' "the report line must name the heat"
   fakebin=$(make_probes "$TMP_ROOT/p-all" 9.50 9 8 1048576)
   set_cpu "$fakebin" 0

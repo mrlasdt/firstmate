@@ -52,7 +52,7 @@
 # constraint holds, in which case free_lanes=0 and reason names every
 # constraint, comma-separated, in this order:
 #   cpu       probe basis: cpu_idle_pct < 10
-#   thermal   probe basis: thermal is limited
+#   thermal   probe basis: thermal is limited and cpu_idle_pct < 50 or unknown
 #   memory    probe basis: free-memory percentage < 10; or, with min-avail-gb
 #             set, available memory minus min-avail-gb is under the 1 GB a
 #             default lane needs
@@ -201,7 +201,8 @@
 #     host-memory     WSL: Windows available under the larger of 10% of host
 #                     RAM and 2 GB, or commit >= 95%; reopens 1 GB above it
 #                     and under 90%
-#     thermal         macOS thermal is limited
+#     thermal         macOS thermal is limited and cpu_idle_pct < 50 or unknown;
+#                     reopens when thermal is ok or cpu_idle_pct >= 60
 #     battery         on battery (under WSL2 the Windows host's reading when
 #                     Linux has none; unknown power is never judged)
 #     gpu             with min-gpu-free-gb: the least free GPU memory under it
@@ -259,6 +260,10 @@ PROC_ROOT=${FM_PROC_ROOT_OVERRIDE:-/proc}
 CPU_SAMPLE_S=2
 CPU_IDLE_MIN_PCT=10
 CPU_IDLE_REOPEN_PCT=20
+# Heat alone holds nothing: a CPU slowed for heat counts as busy only once half
+# of it is in use, because macOS can report heat while the machine is idle.
+CPU_HOT_IDLE_MIN_PCT=50
+CPU_HOT_IDLE_REOPEN_PCT=60
 MEM_FREE_MIN_PCT=10
 DISK_FREE_MIN_MB=5120
 LANE_FOOTPRINT_GB=1
@@ -638,7 +643,10 @@ EOF
 
 probe_cpu=0 probe_thermal=0 probe_mem=0 probe_disk=0
 [ "$cpu_idle_pct" != unknown ] && [ "$cpu_idle_pct" -lt "$CPU_IDLE_MIN_PCT" ] && probe_cpu=1
-[ "$cpu_thermal" = limited ] && probe_thermal=1
+if [ "$cpu_thermal" = limited ] &&
+  { [ "$cpu_idle_pct" = unknown ] || [ "$cpu_idle_pct" -lt "$CPU_HOT_IDLE_MIN_PCT" ]; }; then
+  probe_thermal=1
+fi
 [ "$mem_free_pct" != unknown ] && [ "$mem_free_pct" -lt "$MEM_FREE_MIN_PCT" ] && probe_mem=1
 [ "$disk_free_mb" != unknown ] && [ "$disk_free_mb" -lt "$DISK_FREE_MIN_MB" ] && probe_disk=1
 
@@ -862,7 +870,11 @@ def dur: if . == null then "?" elif . >= 86400 then "\(. / 86400 | floor)d" elif
       | gate("host-memory"; ($h.avail_gb < $hmin or ($h.commit_pct // 0) >= 95);
           ($h.avail_gb >= $hmin + 1 and ($h.commit_pct // 0) < 90);
           "Windows host \($h.avail_gb | n2) GB available of \($h.total_gb | n2), \($h.commit_pct)% committed, \($hmin) GB kept") end),
-    (if $vit.thermal == null then held("thermal"; "thermal state unreadable") else gate("thermal"; $vit.thermal == "limited"; $vit.thermal == "ok"; "thermal \($vit.thermal)") end),
+    (if $vit.thermal == null then held("thermal"; "thermal state unreadable")
+     else gate("thermal";
+       $vit.thermal == "limited" and ($vit.cpu_idle_pct == null or $vit.cpu_idle_pct < $hot_idle_min);
+       $vit.thermal == "ok" or ($vit.cpu_idle_pct != null and $vit.cpu_idle_pct >= $hot_idle_reopen);
+       "thermal \($vit.thermal), \($vit.cpu_idle_pct // "unknown")% CPU idle") end),
     (if $on_ac == null then held("battery"; "power source unreadable") else
       gate("battery"; $on_ac == false; $on_ac == true;
         (if $on_ac then "on AC" else "on battery" + (if $vit.battery_pct != null then " at \($vit.battery_pct)%" else "" end) end)) end),
@@ -1082,6 +1094,7 @@ auto_budget() {
     --argjson cfg "$cfg" --argjson vit "$vit" --argjson young_s "$YOUNG_S" --argjson reopen "$GATE_REOPEN_SAMPLES" \
     --argjson grow "$( [ "$mode" = publish ] && echo 2 || echo 0)" \
     --argjson idle_min "$CPU_IDLE_MIN_PCT" --argjson idle_reopen "$CPU_IDLE_REOPEN_PCT" \
+    --argjson hot_idle_min "$CPU_HOT_IDLE_MIN_PCT" --argjson hot_idle_reopen "$CPU_HOT_IDLE_REOPEN_PCT" \
     --argjson cores "$( [ "$cores" = unknown ] && echo null || echo "$cores")" \
     --argjson load1 "$( [ "$load1" = unknown ] && echo null || echo "$load1")" \
     --argjson avail "${lim_avail:-null}" --argjson total "${total_gb:-${probe_total_gb:-null}}" \
@@ -1132,7 +1145,7 @@ if [ "$basis" = probe ]; then
   # In auto mode the gates own cpu, with hysteresis, and the budget owns memory and disk.
   [ "$probe_cpu" -eq 0 ] || [ "$cap_mode" = auto ] ||
     add_constraint cpu "cpu: $cpu_idle_pct% idle, under $CPU_IDLE_MIN_PCT%"
-  [ "$probe_thermal" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint thermal "thermal: the CPU is slowed for heat"
+  [ "$probe_thermal" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint thermal "thermal: the CPU is slowed for heat and $cpu_idle_pct% idle, under $CPU_HOT_IDLE_MIN_PCT%"
   [ "$probe_mem" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint memory "memory: $mem_free_pct% free"
   [ "$probe_disk" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint disk "disk: $disk_free_mb MB free"
 fi

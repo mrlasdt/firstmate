@@ -257,13 +257,17 @@ test_pressure_thermal_and_battery_gates() {
   out=$(run_cap "$home" "$fakebin")
   assert_contains "$out" 'free_lanes=0 reason=memory-pressure ' "macOS vm pressure warn must close admission"
   set_v "$p" vmpress 1
+  set_v "$p" idle 40
   set_v "$p" speed 70
   out=$(run_cap "$home" "$fakebin")
   assert_contains "$out" 'reason=thermal ' "a CPU speed limit must close admission"
   rm -f "$p/v/speed"
   set_v "$p" thermal 2
   out=$(run_cap "$home" "$fakebin")
-  assert_contains "$out" 'reason=thermal ' "heavy thermal pressure must close admission"
+  assert_contains "$out" 'reason=thermal ' "heavy thermal pressure on a CPU over half used must close admission"
+  set_v "$p" idle 73
+  out=$(run_cap "$home" "$fakebin")
+  assert_contains "$out" 'free_lanes=3 reason=ok ' "heavy thermal pressure on a mostly idle CPU must not close admission"
   set_v "$p" thermal 0
   set_v "$p" power 'Battery Power'
   out=$(run_cap "$home" "$fakebin")
