@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Behavioral coverage for bin/fm-lane-vitals-lib.sh, the probes behind
-# bin/fm-capacity.sh's auto budget: Linux vitals from a fixture /proc and /sys
-# (load5, pressure stall, swap-in, power supply with peripheral batteries
-# ignored, WSL detection), macOS vitals
+# bin/fm-capacity.sh: CPU idle from a fake iostat or a fixture /proc/stat,
+# the macOS thermal pressure level from a fake notifyutil, Linux vitals from a
+# fixture /proc and /sys (pressure stall, swap-in, power supply with peripheral
+# batteries ignored, WSL detection), macOS vitals
 # from fake sysctl, vm_stat, pmset, and ioreg, the GPU probe from a fake
 # nvidia-smi, the Windows host view from a fake powershell.exe (ok, failing,
 # and malformed; native Windows detection from uname), per-process tables on both platforms, lane attribution
@@ -71,9 +72,9 @@ test_linux_vitals_from_fixtures() {
   printf '41\n' > "$sys/class/power_supply/BAT0/capacity"
   printf 'Discharging\n' > "$sys/class/power_supply/BAT0/status"
   out=$(lv "$(fm_fakebin "$TMP_ROOT/linux")" "$proc" "$sys" 'fm_lane_vitals_probe Linux
-    echo "$LV_LOAD5|$LV_PSI_MEM10|$LV_PSI_MEM60|$LV_PSI_MEMFULL10|$LV_PSI_CPU10|$LV_PSI_IO10|$LV_PSI_IO60|$LV_SWAPIN|$LV_ON_AC|$LV_BATT_PCT|$LV_WSL|$LV_GPU|$LV_VMPRESS|$LV_THERMAL"')
-  assert_equals '2.25|12.50|4.00|0.50|1.00|22.00|9.00|4242|false|41|0|||' "$out" \
-    "Linux vitals must come from loadavg, pressure, vmstat, and power_supply"
+    echo "$LV_PSI_MEM10|$LV_PSI_MEM60|$LV_PSI_MEMFULL10|$LV_PSI_CPU10|$LV_PSI_IO10|$LV_PSI_IO60|$LV_SWAPIN|$LV_ON_AC|$LV_BATT_PCT|$LV_WSL|$LV_GPU|$LV_VMPRESS|$LV_THERMAL"')
+  assert_equals '12.50|4.00|0.50|1.00|22.00|9.00|4242|false|41|0|||' "$out" \
+    "Linux vitals must come from pressure, vmstat, and power_supply"
   printf '1\n' > "$sys/class/power_supply/AC/online"
   printf 'Linux version 6.18.54.1-microsoft-standard-WSL2\n' > "$proc/version"
   rm -rf "$proc/pressure"
@@ -106,7 +107,6 @@ test_darwin_vitals_from_fakes() {
   cat > "$fakebin/sysctl" <<'SH'
 #!/usr/bin/env bash
 case "$2" in
-  vm.loadavg) echo "{ 3.10 4.20 5.30 }" ;;
   kern.memorystatus_vm_pressure_level) echo 2 ;;
 esac
 SH
@@ -124,8 +124,8 @@ printf '  "model" = "Apple M9"\n  "PerformanceStatistics" = {"Device Utilization
 SH
   chmod +x "$fakebin"/*
   out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_probe Darwin
-    printf "%s|%s|%s|%s|%s|%s|%s\n" "$LV_LOAD5" "$LV_VMPRESS" "$LV_SWAPIN" "$LV_ON_AC" "$LV_BATT_PCT" "$LV_THERMAL" "$LV_GPU"')
-  assert_equals "4.20|2|16379763|false|17|limited|Apple M9	37		" "$out" \
+    printf "%s|%s|%s|%s|%s|%s\n" "$LV_VMPRESS" "$LV_SWAPIN" "$LV_ON_AC" "$LV_BATT_PCT" "$LV_THERMAL" "$LV_GPU"')
+  assert_equals "2|16379763|false|17|limited|Apple M9	37		" "$out" \
     "macOS vitals must come from sysctl, vm_stat, pmset, and ioreg"
   cat > "$fakebin/pmset" <<'SH'
 #!/usr/bin/env bash
@@ -144,6 +144,54 @@ SH
   out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_probe Darwin; printf "%s\n" "$LV_THERMAL"')
   assert_equals 'limited' "$out" "a recorded thermal warning must read limited"
   pass "macOS vitals read sysctl, vm_stat, pmset, and ioreg"
+}
+
+test_darwin_thermal() {
+  local fakebin level want label
+  fakebin=$(fm_fakebin "$TMP_ROOT/thermal")
+  while IFS='|' read -r level want label; do
+    printf '#!/usr/bin/env bash\necho "com.apple.system.thermalpressurelevel %s"\n' "$level" > "$fakebin/notifyutil"
+    chmod +x "$fakebin/notifyutil"
+    assert_equals "$want" "$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_thermal Darwin')" "$label"
+  done <<'ROWS'
+0|ok|nominal pressure reads ok
+1|ok|moderate pressure reads ok
+2|limited|heavy pressure reads limited
+3|limited|trapping pressure reads limited
+ROWS
+  assert_equals '' "$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_thermal Linux')" "only macOS has a thermal reading"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$fakebin/notifyutil"
+  assert_equals '' "$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_thermal Darwin')" "no reading must print nothing"
+  pass "macOS thermal reads the pressure level, and degrades"
+}
+
+test_cpu_idle() {
+  local fakebin proc out
+  fakebin=$(fm_fakebin "$TMP_ROOT/idle")
+  cat > "$fakebin/iostat" <<'SH'
+#!/usr/bin/env bash
+printf '      cpu    load average\n us sy id   1m   5m   15m\n 10 10 80  9.00 9.00 9.00\n 40 33 27  9.00 9.00 9.00\n'
+SH
+  chmod +x "$fakebin/iostat"
+  out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_cpu_idle Darwin 2')
+  assert_equals 27 "$out" "macOS idle must come from the window row, not the since-boot row"
+  printf '#!/usr/bin/env bash\nprintf " 10 10 80  9.00 9.00 9.00\\n"\n' > "$fakebin/iostat"
+  out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_cpu_idle Darwin 2')
+  assert_equals '' "$out" "a lone since-boot row must read unknown"
+
+  # The fake sleep advances /proc/stat by 100 ticks: 30 idle and 10 iowait.
+  proc="$TMP_ROOT/idle/proc"
+  mkdir -p "$proc"
+  printf 'cpu  100 0 100 700 100 0 0 0 0 0\nbtime 1\n' > "$proc/stat"
+  printf '#!/usr/bin/env bash\nprintf "cpu  140 0 120 730 110 0 0 0 0 0\\n" > "%s/stat"\n' "$proc" > "$fakebin/sleep"
+  chmod +x "$fakebin/sleep"
+  out=$(lv "$fakebin" "$proc" /nonexistent 'fm_lane_vitals_cpu_idle Linux 2')
+  assert_equals 40 "$out" "Linux idle must be the idle and iowait share between the two reads"
+  out=$(lv "$fakebin" "$proc" /nonexistent 'fm_lane_vitals_cpu_idle Linux 2')
+  assert_equals '' "$out" "a counter that did not move must read unknown"
+  out=$(lv "$fakebin" /nonexistent /nonexistent 'fm_lane_vitals_cpu_idle Linux 2')
+  assert_equals '' "$out" "a missing /proc/stat must read unknown"
+  pass "CPU idle reads iostat on macOS and /proc/stat elsewhere, and degrades"
 }
 
 test_gpu_probe_and_host_view() {
@@ -279,6 +327,8 @@ test_real_host_smoke() {
 
 test_linux_vitals_from_fixtures
 test_darwin_vitals_from_fakes
+test_darwin_thermal
+test_cpu_idle
 test_gpu_probe_and_host_view
 test_attribution_excludes_shared_ancestors
 test_pss_refines_linux_memory

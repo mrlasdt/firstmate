@@ -749,6 +749,8 @@ IFS= read -r -d '' SHARED_NO_CD_RULE <<'EOF' || true
 EOF
 SHARED_NO_CD_RULE=${SHARED_NO_CD_RULE%$'\n'}
 
+SHARED_BUSY_RULE="9. Judge whether this machine is too busy for more work, including a full test run, from the idle CPU, free memory, and named constraints of \`FM_HOME=$(shell_quote "$FM_HOME") $(shell_quote "$FM_ROOT/bin/fm-capacity.sh")\`, never from the load average, and never wait for a load-average figure; its \`full\`, \`ceiling\`, \`damped\`, and \`load\` (opt-in \`max-load1\`) reasons only hold dispatch of new lanes, and do not mean the machine is busy."
+
 if [ -n "$BASE_BRANCH" ]; then
   SETUP_BASE="You are in a disposable git worktree of $REPO, at a detached HEAD on a clean copy of its base branch.
 Base branch: $BASE_BRANCH"
@@ -797,6 +799,7 @@ $CREWMATE_PAUSE_INSTRUCTIONS
    Firstmate's reply normally writes that closing line at answer time; when a blocker or wait clears WITHOUT a firstmate reply, append \`resolved [at=<epoch>]: {how it cleared}\` yourself (same \`[key=<slug>]\` if you opened it with one) as you resume.
 $SHARED_INFRA_RULE
 $SHARED_NO_CD_RULE
+$SHARED_BUSY_RULE
 
 $WAIT_BLOCK$INBOX_SECTION
 
@@ -882,6 +885,7 @@ $ASK_USER_BLOCK
    Firstmate's reply normally writes that closing line at answer time; when a blocker or wait clears WITHOUT a firstmate reply, append \`resolved [at=<epoch>]: {how it cleared}\` yourself (same \`[key=<slug>]\` if you opened it with one) as you resume.
 $SHARED_INFRA_RULE
 $SHARED_NO_CD_RULE
+$SHARED_BUSY_RULE
 
 $WAIT_BLOCK$INBOX_SECTION
 

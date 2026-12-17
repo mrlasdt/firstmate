@@ -14,7 +14,8 @@
 # (process ids are left out, so identity checks fall back to ps), and a failing
 # powershell.exe keeps a WSL2 run off the live Windows host view. They also
 # drive power through a fake pmset and a fixture /sys power_supply, and fake
-# getconf (64 cores, so this host's own load never binds) and df (a fixed free
+# the CPU readings (iostat and notifyutil, or a /proc/stat with no cpu row, so
+# this host's own load never binds), getconf (64 cores), and df (a fixed free
 # disk); the spawn path, the watcher, the lock, and the backlog are real. The
 # idle-reclaim case keeps the real process table and real memory, since it
 # judges real workers and never depends on room. Only the opt-in live case
@@ -53,6 +54,13 @@ cleanup_workers() {
 trap 'cleanup_workers; fm_test_cleanup' EXIT
 
 # --- fixtures ---------------------------------------------------------------
+
+# A macOS CPU that reads 90% idle and cool, so this host's own load never binds.
+fake_cpu_probes() {  # <fakebin>
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "  1  1 99  1.00 1.00 1.00\n  1  1 90  1.00 1.00 1.00\n"' > "$1/iostat"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "com.apple.system.thermalpressurelevel 0"' > "$1/notifyutil"
+  chmod +x "$1/iostat" "$1/notifyutil"
+}
 
 write_brief() {  # <home> <id>
   mkdir -p "$1/data/$2"
@@ -122,6 +130,7 @@ exit 0
 SH
   # No Windows host view, so a WSL2 run never reads the live Windows host's memory.
   printf '#!/usr/bin/env bash\nexit 1\n' > "$fakebin/powershell.exe"
+  fake_cpu_probes "$fakebin"
   chmod +x "$fakebin"/*
   fm_fake_exit0 "$fakebin" gh gh-axi no-mistakes
   fm_git_init_commit "$case_dir/project"
@@ -150,8 +159,10 @@ SH
   if [ -d /proc ] && [ -r /proc/loadavg ]; then
     for e in /proc/*; do
       n=${e##*/}
-      case "$n" in meminfo|*[!0-9]*) [ "$n" = meminfo ] || ln -s "$e" "$case_dir/proc/$n" 2>/dev/null ;; esac
+      case "$n" in meminfo|stat|*[!0-9]*) [ "$n" = meminfo ] || [ "$n" = stat ] || ln -s "$e" "$case_dir/proc/$n" 2>/dev/null ;; esac
     done
+    # No cpu row, so this host's own CPU load reads unknown and never binds.
+    grep '^btime' /proc/stat > "$case_dir/proc/stat" 2>/dev/null || true
   fi
   set_mem "$case_dir" 13
   set_power "$case_dir" ac
@@ -451,8 +462,15 @@ SH
   printf '#!/usr/bin/env bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/fake 999999999 1 209715200 1%% /fake"\n' > "$fakebin/df"
   printf '#!/usr/bin/env bash\n[ "${2:-}" = batt ] && echo "Now drawing from '"'"'AC Power'"'"'"\nexit 0\n' > "$fakebin/pmset"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$fakebin/ioreg"
+  fake_cpu_probes "$fakebin"
   chmod +x "$fakebin"/*
   printf '%s\n' "$fakebin"
+}
+
+# The baseline predates the CPU idle and thermal readings, so drop what they add.
+without_cpu_readings() {  # <output>
+  printf '%s\n' "$1" |
+    sed -E 's/"generated_epoch": ?[0-9]+/"generated_epoch":0/; s/ cpu_idle_pct=[^ ]+ thermal_pressure=[^ ]+//; /^Host: /d'
 }
 
 test_fixed_cap_output_matches_the_baseline() {
@@ -476,13 +494,13 @@ test_fixed_cap_output_matches_the_baseline() {
       if [ "$mode" = report ]; then set --; else set -- "$mode"; fi
       a=$(PATH="$fakebin:$PATH" FM_HOME="$home" "$base/fm-capacity.sh" "$@" 2>&1; echo "exit=$?")
       b=$(PATH="$fakebin:$PATH" FM_HOME="$home" "$CAPACITY" "$@" 2>&1; echo "exit=$?")
-      a=$(printf '%s\n' "$a" | sed -E 's/"generated_epoch": ?[0-9]+/"generated_epoch":0/')
-      b=$(printf '%s\n' "$b" | sed -E 's/"generated_epoch": ?[0-9]+/"generated_epoch":0/')
+      a=$(without_cpu_readings "$a")
+      b=$(without_cpu_readings "$b")
       [ "$a" = "$b" ] || fail "fixed-cap $mode output differs from $ref: $(diff <(printf '%s\n' "$a") <(printf '%s\n' "$b") | head -20)"
     done
   done
   assert_contains "$b" "exit=75" "the breached fixed cap must still refuse admission"
-  pass "fixed caps with room and over their floors print byte-identical report, document, and admission output to ${ref:0:12}"
+  pass "fixed caps with room and over their floors print the report, document, and admission output of ${ref:0:12}, apart from the CPU readings"
 }
 
 # --- F: live load on this host (opt-in) ---------------------------------------
@@ -491,7 +509,7 @@ live_line() {  # <phase> <case-dir>
   local line
   line=$(jq -c --arg phase "$1" --argjson t "$(date +%s)" '{t: $t, phase: $phase, admit: .verdict.admit,
     free: .verdict.free_lanes, reasons: .verdict.reasons, by: .budget.by, raw: .budget.raw, damped: .budget.damped,
-    gates: [.gates[] | select(.state != "open") | "\(.name)=\(.state)"], load5: .vitals.load5}' "$2/home/state/lane-capacity.json")
+    gates: [.gates[] | select(.state != "open") | "\(.name)=\(.state)"], cpu_idle_pct: .vitals.cpu_idle_pct}' "$2/home/state/lane-capacity.json")
   printf '%s\n' "$line"
   [ -z "${FM_TEST_LANE_LIVE_LOG:-}" ] || printf '%s\n' "$line" >> "$FM_TEST_LANE_LIVE_LOG"
 }

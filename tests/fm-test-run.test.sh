@@ -675,6 +675,23 @@ assert automatic["selection"].split(";")[-1] == f"jobs={expected}"
 assert serial["selection"].split(";")[-1] == "jobs=1"
 PYJSON
 
+  # The complete regression is scheduled the same way, and can still be forced
+  # serial.
+  (cd "$repo" && bin/fm-test-run.sh --all --json "$tmp/all.json") \
+    >"$tmp/all.out" 2>"$tmp/all.err" \
+    || fail "default --all run failed: $(cat "$tmp/all.err")"
+  (cd "$repo" && bin/fm-test-run.sh --all --jobs 1 --json "$tmp/all-serial.json") \
+    >"$tmp/all-serial.out" 2>"$tmp/all-serial.err" \
+    || fail "serial --all run failed: $(cat "$tmp/all-serial.err")"
+  python3 - "$tmp/all.json" "$tmp/all-serial.json" "$expected_jobs" <<'PYJSON' \
+    || fail "--all did not default to bounded automatic concurrency"
+import json, sys
+automatic = json.load(open(sys.argv[1], encoding="utf-8"))
+serial = json.load(open(sys.argv[2], encoding="utf-8"))
+assert automatic["selection"].split(";")[-1] == f"jobs={int(sys.argv[3])}"
+assert serial["selection"].split(";")[-1] == "jobs=1"
+PYJSON
+
   (cd "$repo" && bin/fm-test-run.sh tests/fm-backend-orca.test.sh) \
     >"$tmp/named.out" 2>"$tmp/named.err" \
     || fail "a named script unexpectedly required a timeout helper: $(cat "$tmp/named.err")"
