@@ -379,6 +379,74 @@ EOF
   pass "cd-guard: prefilter fast-allows (skips node) when no cd/pushd/popd substring is present"
 }
 
+# A code-like command (quotes, backslashes, newlines) of N characters with no
+# cd, pushd, popd or fm-watch in it, so every check must take its early allow.
+pretool_cost_command() {  # <chars>
+  yes "print(\"a\\\\n\", 'b') # x" | head -c "$1"
+}
+
+# Cost: a check that runs before every shell command must stay fast on a long
+# command. Named /bin/bash (3.2 on macOS) so a newer bash on PATH cannot hide a
+# quadratic byte-strip.
+test_prefilter_cost_is_linear() {
+  local cmd rc payload
+  cmd=$(pretool_cost_command 64000)
+  fm_test_timed 10 env -u FM_TASK_ID /bin/bash "$CHECK" --command "$cmd" >/dev/null 2>&1; rc=$?
+  expect_code 0 "$rc" "cd-guard: 64000-char --command must early-allow inside 10 s"
+  payload=$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}')
+  printf '%s' "$payload" | fm_test_timed 10 env -u FM_TASK_ID /bin/bash "$CHECK" --claude >/dev/null 2>&1; rc=$?
+  expect_code 0 "$rc" "cd-guard: 64000-char stdin payload must early-allow inside 10 s"
+  pass "cd-guard: prefilter cost stays linear on a 64000-char code-like command"
+}
+
+# Decisions: early allow (policy owner never called) or hand-off to it.
+test_prefilter_decisions_table() {
+  local fakebin marker row want cmd got
+  local dir
+  dir="$TMP_ROOT/prefilter-table"
+  make_primary_fixture "$dir" >/dev/null
+  fakebin=$(fm_fakebin "$TMP_ROOT/prefilter-table-fake")
+  marker="$TMP_ROOT/prefilter-table-called"
+  cat > "$fakebin/node" <<EOF
+#!/usr/bin/env bash
+: > "$marker"
+exit 0
+EOF
+  chmod +x "$fakebin/node"
+  while IFS= read -r row; do
+    want=${row%%:*}
+    cmd=$(printf '%b' "${row#*:}")
+    rm -f "$marker"
+    env -u FM_TASK_ID PATH="$fakebin:$PATH" /bin/bash "$dir/bin/fm-cd-pretool-check.sh" --command "$cmd" >/dev/null 2>&1
+    if [ -e "$marker" ]; then got=delegate; else got=early; fi
+    [ "$got" = "$want" ] || fail "cd-guard prefilter: expected $want, got $got for: ${row#*:}"
+  done <<'TABLE'
+early:git status
+early:echo hello world
+early:echo \xc3\xbcn\xc3\xaf\xc3\xa7\xc3\xb6d\xc3\xa9 \xe1\xba\xa1 \xc3\xaa
+early:git status\n\n\n
+early:print("a\\n", 'b') # x
+delegate:$'\\143d' x
+delegate:$"cd" x
+delegate:cd projects/foo
+delegate:cd\n\n\n
+delegate:pushd x
+delegate:popd
+delegate:c'd' x
+delegate:c"d" x
+delegate:c\\d x
+delegate:c\\\nd x
+delegate:c\nd x
+delegate:pu"sh"d x
+delegate:po'p'd
+delegate:"cd" x
+delegate:\xe1\xba\xa1 cd \xc3\xaa
+delegate:\xc3\xa9 pushd
+delegate:c"d"\xc3\xa9
+TABLE
+  pass "cd-guard: prefilter early-allows or delegates exactly as before for plain, quote-split, escape-split, newline-split, marker and UTF-8 commands"
+}
+
 # --- policy CLI contract ----------------------------------------------------
 
 test_policy_cli_direct() {
@@ -424,5 +492,7 @@ test_fail_open_unparseable_json
 test_fail_open_missing_node
 test_fail_open_missing_jq_on_stdin
 test_prefilter_skips_node_without_cd_substring
+test_prefilter_cost_is_linear
+test_prefilter_decisions_table
 test_policy_cli_direct
 test_scripts_are_shellcheck_clean
