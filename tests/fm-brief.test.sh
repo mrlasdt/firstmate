@@ -1865,6 +1865,26 @@ test_crewmate_scaffolds_forbid_pool_administration() {
   pass "fm-brief.sh: every crewmate scaffold forbids administering the shared worktree pool"
 }
 
+test_crewmate_briefs_name_a_runnable_capacity_report() {
+  local home kind cmd out
+  home="$TMP_ROOT/capacity-report-home"
+  mkdir -p "$home/data"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-busy-ship alpha --mode no-mistakes >/dev/null 2>&1 \
+    || fail "fm-brief.sh --mode no-mistakes exited non-zero"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-busy-scout alpha --scout >/dev/null 2>&1 \
+    || fail "fm-brief.sh --scout exited non-zero"
+  for kind in ship scout; do
+    # shellcheck disable=SC2016 # Literal backticks delimit the command in the brief.
+    cmd=$(sed -n 's/.*`\(FM_HOME=[^`]*fm-capacity\.sh[^`]*\)`.*/\1/p' "$home/data/brief-busy-$kind/brief.md")
+    [ -n "$cmd" ] || fail "$kind brief named no capacity report command"
+    out=$(cd "$TMP_ROOT" && bash -c "$cmd" 2>&1) || fail "$kind brief's capacity command failed: $out"
+    assert_contains "$out" 'capacity: free_lanes=unknown reason=no-target lanes=0 ' \
+      "$kind brief's capacity command must report on this home from outside firstmate"
+  done
+  pass "fm-brief.sh: crewmate briefs name a capacity report that runs from any directory"
+}
+
+test_crewmate_briefs_name_a_runnable_capacity_report
 test_script_parses
 test_no_heredoc_in_command_substitution
 test_help_includes_entire_header

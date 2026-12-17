@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# fm-lane-vitals-lib.sh - the host vitals and per-lane process measurements
-# that bin/fm-capacity.sh's auto budget reads, beyond its own base probes.
+# fm-lane-vitals-lib.sh - the CPU contention readings, host vitals, and per-lane
+# process measurements that bin/fm-capacity.sh reads, beyond its own base probes.
 #
 # bin/fm-capacity.sh owns every threshold, the verdict, and the published
 # documents; this library only measures and prints. Every function is
@@ -10,26 +10,39 @@
 #
 # Test seams: FM_PROC_ROOT_OVERRIDE replaces /proc and FM_SYS_ROOT_OVERRIDE
 # replaces /sys for every Linux read; every other source is a command found on
-# PATH (uname, sysctl, vm_stat, pmset, ioreg, ps, lsof, df, du, nvidia-smi,
-# powershell.exe), so a fake bin directory drives the macOS, WSL, and native
-# Windows (Git Bash/MSYS, where uname -s is MINGW*/MSYS*) paths.
+# PATH (uname, sysctl, iostat, notifyutil, sleep, vm_stat, pmset, ioreg, ps,
+# lsof, df, du, nvidia-smi, powershell.exe), so a fake bin directory drives the
+# macOS, WSL, and native Windows (Git Bash/MSYS, where uname -s is
+# MINGW*/MSYS*) paths.
+#
+# fm_lane_vitals_cpu_idle <os> <seconds>
+#   Prints the whole-percent share of CPU time that was idle over a <seconds>
+#   window, or nothing when it cannot be read. macOS reads the second row of
+#   iostat -n 0 -c 2 (the first row is the average since boot); other systems
+#   read the cpu row of /proc/stat twice, <seconds> apart, counting iowait as
+#   idle.
+#
+# fm_lane_vitals_thermal <os>
+#   macOS only: prints the thermal pressure level as limited (heavy or worse,
+#   notifyutil com.apple.system.thermalpressurelevel >= 2) or ok, or nothing
+#   when unreadable.
 #
 # fm_lane_vitals_probe <os> [gpu]
-#   Sets LV_LOAD5, LV_PSI_CPU10, LV_PSI_MEM10, LV_PSI_MEM60, LV_PSI_MEMFULL10,
+#   Sets LV_PSI_CPU10, LV_PSI_MEM10, LV_PSI_MEM60, LV_PSI_MEMFULL10,
 #   LV_PSI_IO10, LV_PSI_IO60 (Linux pressure-stall averages, percent),
 #   LV_SWAPIN (cumulative pages swapped in), LV_VMPRESS (macOS
 #   kern.memorystatus_vm_pressure_level: 1 normal, 2 warn, 4 critical),
 #   LV_ON_AC (true|false), LV_BATT_PCT, LV_THERMAL (ok|limited), LV_WSL (1 inside
 #   WSL, else 0), LV_WINDOWS (1 on native Windows, else 0), and LV_GPU (one "name<TAB>util_pct<TAB>used_gb<TAB>total_gb"
 #   line per GPU; macOS unified memory leaves the two memory fields empty).
-#   Linux reads /proc/loadavg, /proc/pressure/{cpu,memory,io}, /proc/vmstat
-#   pswpin, /sys/class/power_supply/*/{type,scope,online,capacity,status}, and
-#   /proc/version for WSL; macOS reads sysctl vm.loadavg and
+#   Linux reads /proc/pressure/{cpu,memory,io}, /proc/vmstat pswpin,
+#   /sys/class/power_supply/*/{type,scope,online,capacity,status}, and
+#   /proc/version for WSL; macOS reads sysctl
 #   kern.memorystatus_vm_pressure_level, vm_stat Swapins, pmset -g batt and
 #   -g therm (a CPU_Speed_Limit under 100 or a recorded warning is limited), and
 #   ioreg -c IOAccelerator. Native Windows reads the same MSYS /proc files
-#   where they exist (loadavg, vmstat) and nothing else; the host view below
-#   supplies its memory, cores, load, and power. The GPU probe tries nvidia-smi
+#   where they exist (vmstat) and nothing else; the host view below supplies
+#   its memory, cores, CPU share, and power. The GPU probe tries nvidia-smi
 #   on PATH, then inside WSL /usr/lib/wsl/lib/nvidia-smi, then nvidia-smi.exe,
 #   bounded to 3 s; a gpu argument of 0 skips every GPU probe and leaves LV_GPU
 #   empty. A Linux power_supply whose scope is Device (a wireless mouse,
@@ -90,16 +103,46 @@ _fm_lv_psi() {  # <file> <some|full> <avg10|avg60>
   awk -v kind="$2" -v key="$3" '$1 == kind { for (i = 2; i <= NF; i++) { split($i, kv, "="); if (kv[1] == key) { print kv[2]; exit } } }' "$1" 2>/dev/null
 }
 
+_fm_lv_cpu_ticks() {  # -> "total idle" from the cpu row of /proc/stat
+  awk '$1 == "cpu" { total = 0; for (i = 2; i <= 9; i++) total += $i; printf "%.0f %.0f\n", total, $5 + $6; exit }' \
+    "$FM_LANE_VITALS_PROC/stat" 2>/dev/null
+}
+
+fm_lane_vitals_cpu_idle() {  # <os> <seconds>
+  local os=$1 seconds=$2 before after
+  if [ "$os" = Darwin ]; then
+    iostat -n 0 -c 2 -w "$seconds" 2>/dev/null |
+      awk '$3 ~ /^[0-9]+$/ { rows++; idle = $3 } END { if (rows == 2) print idle }'
+    return 0
+  fi
+  before=$(_fm_lv_cpu_ticks)
+  [ -n "$before" ] || return 0
+  sleep "$seconds"
+  after=$(_fm_lv_cpu_ticks)
+  [ -n "$after" ] || return 0
+  printf '%s %s\n' "$before" "$after" |
+    awk '$3 > $1 && $4 >= $2 && $4 - $2 <= $3 - $1 { printf "%d\n", ($4 - $2) * 100 / ($3 - $1) }'
+}
+
+fm_lane_vitals_thermal() {  # <os>
+  local out level
+  [ "$1" = Darwin ] || return 0
+  out=$(notifyutil -g com.apple.system.thermalpressurelevel 2>/dev/null) || return 0
+  level=${out##* }
+  case "$level" in
+    ''|*[!0-9]*) ;;
+    *) if [ "$level" -ge 2 ]; then echo limited; else echo ok; fi ;;
+  esac
+}
+
 # shellcheck disable=SC2034 # LV_* are output globals read by bin/fm-capacity.sh after sourcing.
 fm_lane_vitals_probe() {  # <os> [gpu]
   local os=$1 want_gpu=${2:-1} v line dir type online status scope any_mains=0 mains_on=0
-  LV_LOAD5='' LV_PSI_CPU10='' LV_PSI_MEM10='' LV_PSI_MEM60='' LV_PSI_MEMFULL10=''
+  LV_PSI_CPU10='' LV_PSI_MEM10='' LV_PSI_MEM60='' LV_PSI_MEMFULL10=''
   LV_PSI_IO10='' LV_PSI_IO60='' LV_SWAPIN='' LV_VMPRESS='' LV_ON_AC='' LV_BATT_PCT=''
   LV_THERMAL='' LV_WSL=0 LV_WINDOWS=0 LV_GPU=''
   case "$os" in MINGW*|MSYS*) LV_WINDOWS=1 ;; esac
   if [ "$os" = Darwin ]; then
-    v=$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{print $2}')
-    _fm_lv_num "$v" && LV_LOAD5=$v
     v=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)
     case "$v" in ''|*[!0-9]*) ;; *) LV_VMPRESS=$v ;; esac
     v=$(vm_stat 2>/dev/null | awk '/^Swapins:/ {gsub(/\./, "", $2); print $2; exit}')
@@ -130,8 +173,6 @@ fm_lane_vitals_probe() {  # <os> [gpu]
       END { if (m != "" || u != "") printf "%s\t%s\t\t\n", (m == "" ? "gpu" : m), u }')
     return 0
   fi
-  v=$(awk '{print $2}' "$FM_LANE_VITALS_PROC/loadavg" 2>/dev/null)
-  _fm_lv_num "$v" && LV_LOAD5=$v
   LV_PSI_CPU10=$(_fm_lv_psi "$FM_LANE_VITALS_PROC/pressure/cpu" some avg10)
   LV_PSI_MEM10=$(_fm_lv_psi "$FM_LANE_VITALS_PROC/pressure/memory" some avg10)
   LV_PSI_MEM60=$(_fm_lv_psi "$FM_LANE_VITALS_PROC/pressure/memory" some avg60)

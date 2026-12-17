@@ -27,8 +27,18 @@
 #   capacity: free_lanes=<N|unknown> reason=<reason> lanes=<N> target=<N|none|invalid>
 #     secondmates=<N> load1=<X|unknown> cores=<N|unknown>
 #     mem_free_pct=<N|unknown> disk_free_mb=<N|unknown>
+#     cpu_idle_pct=<N|unknown> thermal_pressure=<ok|limited|unknown>
 # (one physical line). A short human summary follows it. load1, cores,
-# mem_free_pct and disk_free_mb are always this host's own probes.
+# mem_free_pct, disk_free_mb, cpu_idle_pct and thermal_pressure are always this
+# host's own probes.
+#
+# Busy CPU is judged from cpu_idle_pct (idle share of all cores over a 2 s
+# window), never from the load average: load counts queued threads, so it stays
+# high while background work waits for some cores and others are free. load1 is
+# printed for reference and judged only by the opt-in max-load1 rule.
+# thermal_pressure is the macOS thermal pressure level, printed for reference and
+# judged by nothing.
+# fm-lane-vitals-lib.sh owns how both are read.
 #
 # lanes counts task metadata records whose kind is not secondmate (ship and
 # scout work, including records not yet reconciled after an endpoint died).
@@ -42,7 +52,7 @@
 # With a target, free_lanes is target minus lanes (never below 0), unless a
 # constraint holds, in which case free_lanes=0 and reason names every
 # constraint, comma-separated, in this order:
-#   cpu       probe basis: 1-minute load average >= logical cores
+#   cpu       probe basis: cpu_idle_pct < 10
 #   memory    probe basis: free-memory percentage < 10; or, with min-avail-gb
 #             set, available memory minus min-avail-gb is under the 1 GB a
 #             default lane needs
@@ -72,10 +82,11 @@
 #
 # Probes degrade gracefully: an unavailable probe prints unknown and its
 # constraint is not evaluated. Darwin reads sysctl (vm.loadavg,
-# kern.memorystatus_level, hw.logicalcpu, hw.memsize, kern.boottime); other
-# systems read /proc/loadavg, /proc/meminfo (MemAvailable/MemTotal),
-# /proc/uptime, /proc/stat btime and /proc/sys/kernel/random/boot_id; cores
-# come from getconf with a sysctl fallback; disk comes from df -Pk.
+# kern.memorystatus_level, hw.logicalcpu, hw.memsize, kern.boottime), iostat,
+# notifyutil, and pmset -g therm; other systems read /proc/loadavg,
+# /proc/meminfo (MemAvailable/MemTotal), /proc/uptime, /proc/stat (cpu twice,
+# and btime) and /proc/sys/kernel/random/boot_id; cores come from getconf with
+# a sysctl fallback; disk comes from df -Pk.
 #
 # --json prints one fm-lane-capacity.v1 object (needs jq):
 #   schema, generated_epoch (this host's clock), home ("main", or the id in
@@ -152,8 +163,10 @@
 #             min-avail-gb, else the larger of 10% of RAM and 2 GB, and
 #             available is the live probe, or the lower of it and a fresh
 #             pressure-file beat when both report, so a beat never adds room
-#     cpu     floor((cores x 0.85 - max(load1, load5) - young x F_cpu) / F_cpu);
-#             inside WSL the load is at least the Windows host CPU share
+#     cpu     floor((cores x 0.85 - busy - young x F_cpu) / F_cpu), where busy
+#             is cores x (100 - cpu_idle_pct) / 100; inside WSL busy is at
+#             least the Windows host CPU share, and on native Windows that
+#             share is the reading
 #     disk    per filesystem (the home's, then each one holding a worktree),
 #             floor((free - kept - young x F_disk) / F_disk), kept min-disk-gb
 #             else 10 GB
@@ -162,8 +175,8 @@
 #   no memory reading it never admits on cpu alone, the budget is the static
 #   max-lanes ceiling alone (or 0 without one), and the verdict's reasons say
 #   so. On native Windows (Git Bash/MSYS, uname MINGW*/MSYS*) the
-#   Windows host view below is the memory, cores, load, and power probe, since
-#   the MSYS /proc carries none of them.
+#   Windows host view below is the memory, cores, load, CPU, and power probe,
+#   replacing the MSYS /proc/stat CPU reading.
 #   Free lanes grow by at most 2 per publish over the previously published
 #   verdict, less the lanes started on this machine since that publish; between
 #   publishes --admit, --spawn-gate, --json, and the report allow no growth at
@@ -177,7 +190,7 @@
 #   it was closed at the previous publish: then an unknown reading never counts
 #   as clean, and the gate stays closed with its clean count held until a real
 #   reading clears it.
-#     cpu             load1/cores >= 1; reopens < 0.8 with load5/cores < 0.85
+#     cpu             cpu_idle_pct < 10; reopens >= 20
 #     load            load1 >= max-load1; reopens < 0.9 x max-load1
 #     memory-pressure Linux PSI memory some avg10 >= 10 or full avg10 >= 5,
 #                     reopens some avg60 < 5 and full avg10 < 1; macOS vm
@@ -205,7 +218,7 @@
 #   The document adds cap.mode "auto", budget {lanes, open, raw,
 #   machine_lanes, by {memory, cpu, disk, ceiling}, binding, young, damped,
 #   notes[]}, footprint {mem_gb, cpu_cores, disk_gb, source
-#   default|learned, samples}, vitals {load5, psi {cpu_some10,
+#   default|learned, samples}, vitals {cpu_idle_pct, psi {cpu_some10,
 #   mem_some10, mem_some60, mem_full10, io_full10, io_full60}, swapin_total,
 #   swap_in_pps, vm_pressure_level, thermal, battery_pct, on_ac, wsl, windows,
 #   host {avail_gb, total_gb, commit_pct, cpu_pct, cores, on_ac, age_s} | null
@@ -242,6 +255,9 @@ LANE_CONFIG="$CONFIG/lane-capacity"
 PUBLISHED="$STATE/lane-capacity.json"
 PROC_ROOT=${FM_PROC_ROOT_OVERRIDE:-/proc}
 
+CPU_SAMPLE_S=2
+CPU_IDLE_MIN_PCT=10
+CPU_IDLE_REOPEN_PCT=20
 MEM_FREE_MIN_PCT=10
 DISK_FREE_MIN_MB=5120
 LANE_FOOTPRINT_GB=1
@@ -469,6 +485,17 @@ else
 fi
 case "$v" in [0-9]*) load1=$v ;; esac
 
+# CPU contention is judged from idle CPU time, never from the load average: load counts queued threads, so background work waiting for
+# the efficiency cores raises it while other cores are free.
+# shellcheck source=bin/fm-timeout-lib.sh
+. "$SCRIPT_DIR/fm-timeout-lib.sh"
+# shellcheck source=bin/fm-lane-vitals-lib.sh
+. "$SCRIPT_DIR/fm-lane-vitals-lib.sh"
+cpu_idle_pct=$(fm_lane_vitals_cpu_idle "$os" "$CPU_SAMPLE_S")
+is_uint "$cpu_idle_pct" || cpu_idle_pct=unknown
+cpu_thermal=$(fm_lane_vitals_thermal "$os")
+[ -n "$cpu_thermal" ] || cpu_thermal=unknown
+
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cores=
 is_uint "$cores" || cores=$(sysctl -n hw.logicalcpu 2>/dev/null) || cores=
 is_uint "$cores" && [ "$cores" -gt 0 ] || cores=unknown
@@ -608,16 +635,14 @@ $pressure_files
 EOF
 
 probe_cpu=0 probe_mem=0 probe_disk=0
-if [ "$load1" != unknown ] && [ "$cores" != unknown ] &&
-  awk -v l="$load1" -v c="$cores" 'BEGIN{exit !(l >= c)}'; then
-  probe_cpu=1
-fi
+[ "$cpu_idle_pct" != unknown ] && [ "$cpu_idle_pct" -lt "$CPU_IDLE_MIN_PCT" ] && probe_cpu=1
 [ "$mem_free_pct" != unknown ] && [ "$mem_free_pct" -lt "$MEM_FREE_MIN_PCT" ] && probe_mem=1
 [ "$disk_free_mb" != unknown ] && [ "$disk_free_mb" -lt "$DISK_FREE_MIN_MB" ] && probe_disk=1
 
 if [ "$basis" = beat ]; then
   case "$worst" in 0) level=ok ;; 1) level=warn ;; 2) level=critical ;; esac
-elif [ "$load1" != unknown ] || [ "$mem_free_pct" != unknown ] || [ "$disk_free_mb" != unknown ]; then
+elif [ "$load1" != unknown ] || [ "$cpu_idle_pct" != unknown ] || [ "$mem_free_pct" != unknown ] ||
+  [ "$disk_free_mb" != unknown ]; then
   basis=probe level=ok
   [ "$load1" = unknown ] || p_load1=$load1
   avail_gb=$probe_avail_gb total_gb=$probe_total_gb
@@ -625,7 +650,7 @@ elif [ "$load1" != unknown ] || [ "$mem_free_pct" != unknown ] || [ "$disk_free_
     runq_per_core=$(awk -v l="$load1" -v c="$cores" 'BEGIN{printf "%.2f", l / c}')
   fi
   disks=$probe_disks
-  [ "$probe_cpu" -eq 0 ] || { level=warn; add_why "load $load1 on $cores cores"; }
+  [ "$probe_cpu" -eq 0 ] || { level=warn; add_why "cpu $cpu_idle_pct% idle"; }
   [ "$probe_mem" -eq 0 ] || { level=warn; add_why "memory $mem_free_pct% free"; }
   [ "$probe_disk" -eq 0 ] || { level=warn; add_why "disk $disk_free_mb MB free"; }
 fi
@@ -781,11 +806,11 @@ def dur: if . == null then "?" elif . >= 86400 then "\(. / 86400 | floor)d" elif
 | ($avail != null) as $measurable
 | (if $cfg.min_avail != null then $cfg.min_avail elif $total != null then ([$total * 0.10, 2] | max) else 2 end) as $min_avail
 | (if $avail == null then null else (($avail - $min_avail - $young * $fp.mem_gb) / $fp.mem_gb | floor) end) as $mem_open
-| ([$load1, $vit.load5] | nn | max) as $loadavg
+| (if $cores == null or $vit.cpu_idle_pct == null then null else $cores * (100 - $vit.cpu_idle_pct) / 100 end) as $own_busy
 | (if $vit.wsl and $h != null and $h.cpu_pct != null and $cores != null
-   then ([$loadavg, ($h.cpu_pct / 100 * $cores)] | nn | max) else $loadavg end) as $cpu_load
-| (if $cores == null or $cpu_load == null then null
-   else (($cores * 0.85 - $cpu_load - $young * $fp.cpu_cores) / $fp.cpu_cores | floor) end) as $cpu_open
+   then ([$own_busy, ($h.cpu_pct / 100 * $cores)] | nn | max) else $own_busy end) as $busy_cores
+| (if $cores == null or $busy_cores == null then null
+   else (($cores * 0.85 - $busy_cores - $young * $fp.cpu_cores) / $fp.cpu_cores | floor) end) as $cpu_open
 | ($cfg.min_disk // 10) as $min_disk
 | ($disks | map(. + {open: ((.free_gb - $min_disk - $young * $fp.disk_gb) / $fp.disk_gb | floor)})) as $dopen
 | (if ($dopen | length) == 0 then null else ($dopen | min_by(.open)) end) as $dbind
@@ -814,9 +839,8 @@ def dur: if . == null then "?" elif . >= 86400 then "\(. / 86400 | floor)d" elif
           else {name: $name, state: "closed", since_epoch: $g.since_epoch, clear_count: $n, what: $what} end
       else {name: $name, state: "open", since_epoch: ($g.since_epoch // null), clear_count: 0, what: $what} end;
   def held($name; $what): gate($name; null; false; $what) | select(.state == "closed");
-  [ gate("cpu"; (if $load1 == null or $cores == null then null else ($load1 / $cores >= 1) end);
-      ($load1 != null and $cores != null and ($load1 / $cores) < 0.8 and ($vit.load5 == null or ($vit.load5 / $cores) < 0.85));
-      "load \($load1 | n2) on \($cores) cores"),
+  [ gate("cpu"; (if $vit.cpu_idle_pct == null then null else $vit.cpu_idle_pct < $idle_min end);
+      ($vit.cpu_idle_pct != null and $vit.cpu_idle_pct >= $idle_reopen); "\($vit.cpu_idle_pct // "unknown")% CPU idle"),
     (if $cfg.max_load1 == null then empty else
       gate("load"; (if $load1 == null then null else $load1 >= $cfg.max_load1 end);
         ($load1 != null and $load1 < 0.9 * $cfg.max_load1); "load \($load1 | n2), max-load1 \($cfg.max_load1)") end),
@@ -851,7 +875,7 @@ def dur: if . == null then "?" elif . >= 86400 then "\(. / 86400 | floor)d" elif
 | (if ($closed | length) > 0 or $open > 0 or ($measurable | not) then []
    elif $damped_out then ["damped: \($since_publish) lanes started since the last publish against a published budget of \($prev_free)"]
    else [ (if $bind.key == "memory" then "memory: \($avail | n2) GB available, \($min_avail | r2) GB kept, \($young) starting, a lane needs \($fp.mem_gb) GB"
-      elif $bind.key == "cpu" then "cpu: load \($cpu_load | n2) of \($cores * 0.85 | r2) usable on \($cores) cores, \($young) starting, a lane needs \($fp.cpu_cores) core"
+      elif $bind.key == "cpu" then "cpu: \($busy_cores | n2) of \($cores * 0.85 | r2) usable cores busy on \($cores) cores, \($young) starting, a lane needs \($fp.cpu_cores) core"
       elif $bind.key == "disk" then "disk: \($dbind.label) \($dbind.free_gb | n2) GB free, \($min_disk) GB kept, \($young) starting, a lane needs \($fp.disk_gb) GB"
       else "ceiling: \($mlanes) of \($cfg.max_lanes) lanes on this machine (max-lanes)" end) ] end) as $budget_reasons
 | ($unmeasured_reasons + (if $measurable or ($closed | length) > 0 or $open > 0 or $bind == null then []
@@ -889,7 +913,7 @@ def dur: if . == null then "?" elif . >= 86400 then "\(. / 86400 | floor)d" elif
              + (if $attr_ok and ($own | length) > 0 and ([ $own[] | select($ll[.id].procs == 0) ] | length) * 2 > ($own | length)
                 then ["\([ $own[] | select($ll[.id].procs == 0) ] | length) of \($own | length) lanes have no attributed process"] else [] end))},
          footprint: $fp,
-         vitals: {load5: $vit.load5, psi: {cpu_some10: $vit.psi_cpu10, mem_some10: $vit.psi_mem10, mem_some60: $vit.psi_mem60,
+         vitals: {cpu_idle_pct: $vit.cpu_idle_pct, psi: {cpu_some10: $vit.psi_cpu10, mem_some10:$vit.psi_mem10, mem_some60: $vit.psi_mem60,
              mem_full10: $vit.psi_memfull10, io_full10: $vit.psi_io10, io_full60: $vit.psi_io60},
            swapin_total: $vit.swapin, swap_in_pps: $swap_rate, vm_pressure_level: $vit.vmpress, thermal: $vit.thermal,
            battery_pct: $vit.battery_pct, on_ac: $on_ac, wsl: $vit.wsl, windows: $vit.windows,
@@ -910,10 +934,6 @@ auto_budget() {
 "
     return 0
   fi
-  # shellcheck source=bin/fm-timeout-lib.sh
-  . "$SCRIPT_DIR/fm-timeout-lib.sh"
-  # shellcheck source=bin/fm-lane-vitals-lib.sh
-  . "$SCRIPT_DIR/fm-lane-vitals-lib.sh"
   # shellcheck source=bin/fm-classify-lib.sh
   . "$SCRIPT_DIR/fm-classify-lib.sh"
   [ "$mode" != admit ] || [ -n "$min_gpu_free_gb" ] || want_gpu=0
@@ -999,7 +1019,7 @@ auto_budget() {
     lim_avail=$probe_avail_gb
   fi
   if [ "$windows" = 1 ] && [ -n "$host" ]; then
-    # Native Windows: the host view is the memory, cores, load, and power probe.
+    # Native Windows: the host view is the memory, cores, load, CPU, and power probe.
     # shellcheck disable=SC2086
     set -- $host
     [ -n "$lim_avail" ] || lim_avail=$1
@@ -1009,6 +1029,8 @@ auto_budget() {
       v=$(awk -v p="$4" -v c="$cores" -v l="$load1" 'BEGIN { x = p / 100 * c; if (l != "unknown" && l + 0 > x) x = l; printf "%.2f", x }')
       load1=$v
     fi
+    # The host view is the native CPU reading, so it replaces the /proc/stat one.
+    ! is_num "$4" || cpu_idle_pct=$(awk -v p="$4" 'BEGIN { x = 100 - p; if (x < 0) x = 0; printf "%d", x }')
     case "$6" in ac) LV_ON_AC=true ;; battery) LV_ON_AC=false ;; esac
   elif [ "$LV_WSL" = 1 ] && [ -n "$host" ] && [ -z "$LV_ON_AC" ]; then
     # WSL2 has no power_supply of its own: the Windows host's power is the fallback.
@@ -1040,12 +1062,12 @@ auto_budget() {
     def num: if . == "" then null else tonumber end;
     {max_lanes: ($max_lanes | num), min_avail: ($min_avail | num), min_disk: ($min_disk | num), max_load1: ($max_load1 | num),
      gpu_min: ($gpu_min | num)}')
-  vit=$(jq -cn --arg load5 "$LV_LOAD5" --arg c10 "$LV_PSI_CPU10" --arg m10 "$LV_PSI_MEM10" --arg m60 "$LV_PSI_MEM60" \
+  vit=$(jq -cn --arg idle "$cpu_idle_pct" --arg c10 "$LV_PSI_CPU10" --arg m10 "$LV_PSI_MEM10" --arg m60 "$LV_PSI_MEM60" \
     --arg mf10 "$LV_PSI_MEMFULL10" --arg io10 "$LV_PSI_IO10" --arg io60 "$LV_PSI_IO60" --arg swapin "$LV_SWAPIN" \
     --arg vmpress "$LV_VMPRESS" --arg ac "$LV_ON_AC" --arg batt "$LV_BATT_PCT" --arg thermal "$LV_THERMAL" --arg wsl "$LV_WSL" \
     --arg windows "$windows" '
-    def num: if . == "" then null else (tonumber * 100 + 0.5 | floor) / 100 end;
-    {load5: ($load5 | num), psi_cpu10: ($c10 | num), psi_mem10: ($m10 | num), psi_mem60: ($m60 | num),
+    def num: if . == "" or . == "unknown" then null else (tonumber * 100 + 0.5 | floor) / 100 end;
+    {cpu_idle_pct: ($idle | num), psi_cpu10: ($c10 | num), psi_mem10: ($m10 | num), psi_mem60: ($m60 | num),
      psi_memfull10: ($mf10 | num), psi_io10: ($io10 | num), psi_io60: ($io60 | num), swapin: ($swapin | num),
      vmpress: ($vmpress | num), on_ac: (if $ac == "" then null else $ac == "true" end), battery_pct: ($batt | num),
      thermal: (if $thermal == "" then null else $thermal end), wsl: ($wsl == "1"), windows: ($windows == "1")}')
@@ -1055,6 +1077,7 @@ auto_budget() {
     --argjson prev_ledger "$prev_ledger" --argjson prev_doc "$prev_doc" --argjson disk_sample "$disk_sample" \
     --argjson cfg "$cfg" --argjson vit "$vit" --argjson young_s "$YOUNG_S" --argjson reopen "$GATE_REOPEN_SAMPLES" \
     --argjson grow "$( [ "$mode" = publish ] && echo 2 || echo 0)" \
+    --argjson idle_min "$CPU_IDLE_MIN_PCT" --argjson idle_reopen "$CPU_IDLE_REOPEN_PCT" \
     --argjson cores "$( [ "$cores" = unknown ] && echo null || echo "$cores")" \
     --argjson load1 "$( [ "$load1" = unknown ] && echo null || echo "$load1")" \
     --argjson avail "${lim_avail:-null}" --argjson total "${total_gb:-${probe_total_gb:-null}}" \
@@ -1103,7 +1126,8 @@ add_constraint() {  # <name> <reason> [published reason, default the reason]
 }
 if [ "$basis" = probe ]; then
   # In auto mode the gates own cpu, with hysteresis, and the budget owns memory and disk.
-  [ "$probe_cpu" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint cpu "cpu: load $load1 on $cores cores"
+  [ "$probe_cpu" -eq 0 ] || [ "$cap_mode" = auto ] ||
+    add_constraint cpu "cpu: $cpu_idle_pct% idle, under $CPU_IDLE_MIN_PCT%"
   [ "$probe_mem" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint memory "memory: $mem_free_pct% free"
   [ "$probe_disk" -eq 0 ] || [ "$cap_mode" = auto ] || add_constraint disk "disk: $disk_free_mb MB free"
 fi
@@ -1182,8 +1206,9 @@ if [ "$mode" = report ]; then
   elif [ "$cap_mode" = auto ]; then
     auto_tail=" mode=auto budget=unknown"
   fi
-  printf 'capacity: free_lanes=%s reason=%s lanes=%s target=%s secondmates=%s load1=%s cores=%s mem_free_pct=%s disk_free_mb=%s%s\n' \
-    "$free_lanes" "$reason" "$lanes" "$target" "$secondmates" "$load1" "$cores" "$mem_free_pct" "$disk_free_mb" "$auto_tail"
+  printf 'capacity: free_lanes=%s reason=%s lanes=%s target=%s secondmates=%s load1=%s cores=%s mem_free_pct=%s disk_free_mb=%s cpu_idle_pct=%s thermal_pressure=%s%s\n' \
+    "$free_lanes" "$reason" "$lanes" "$target" "$secondmates" "$load1" "$cores" "$mem_free_pct" "$disk_free_mb" \
+    "$cpu_idle_pct" "$cpu_thermal" "$auto_tail"
 
   if [ -n "$auto_doc" ]; then
     printf '%s' "$auto_doc" | jq -r --arg lanes "$lanes" '
@@ -1207,7 +1232,8 @@ if [ "$mode" = report ]; then
   [ "$secondmates" -eq 0 ] || echo "Secondmates: $secondmates (hold no lane)."
   mem_text="${mem_free_pct}%"; [ "$mem_free_pct" != unknown ] || mem_text=unknown
   disk_text="$disk_free_mb MB"; [ "$disk_free_mb" != unknown ] || disk_text=unknown
-  echo "Host: load $load1 on $cores cores, memory free $mem_text, disk free $disk_text."
+  idle_text="${cpu_idle_pct}%"; [ "$cpu_idle_pct" != unknown ] || idle_text=unknown
+  echo "Host: CPU idle $idle_text on $cores cores, thermal pressure $cpu_thermal, memory free $mem_text, disk free $disk_text, load average $load1."
   if [ -n "$pressure_files" ]; then
     why_text=$(printf '%s' "$why" | paste -sd ';' - | sed 's/;/; /g')
     echo "Pressure: $level from $basis${why_text:+ ($why_text)}."
@@ -1292,8 +1318,6 @@ quota_json=null
 if [ -n "$quota_provider" ]; then
   runway=unknown
   if command -v quota-axi >/dev/null 2>&1; then
-    # shellcheck source=bin/fm-timeout-lib.sh
-    . "$SCRIPT_DIR/fm-timeout-lib.sh"
     qout=$(fm_run_timed "$QUOTA_TIMEOUT" quota-axi --json --provider "$quota_provider" --max-age 15m 2>/dev/null) || qout=
     v=$(printf '%s' "$qout" | jq -r --arg p "$quota_provider" '
       [.providers[]? | select(.provider == $p) | .quotaSemantics.effectiveAvailability[]?
