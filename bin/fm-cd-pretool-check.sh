@@ -134,12 +134,10 @@ fi
 # form the classifier decodes REQUIRES extending it here in the same change, or
 # the prefilter stops being a strict superset. Deliberate deeper obfuscation is
 # out of scope by the same agent-mistake threat model the policy uses.
-PREFILTER=$CMD
-PREFILTER=${PREFILTER//\\/}
-PREFILTER=${PREFILTER//\"/}
-PREFILTER=${PREFILTER//\'/}
-PREFILTER=${PREFILTER//$'\n'/}
-PREFILTER=${PREFILTER//$'\r'/}
+# One tr pass deletes the five bytes (backslash, double quote, single quote, LF,
+# CR). Bash 3.2 pattern substitution (${var//x/}) grows far faster than the text
+# on code-like commands, and this check runs before every shell command.
+PREFILTER=$(printf '%s' "$CMD" | LC_ALL=C tr -d '\\"\047\n\r')
 case "$CMD" in
   *"\$'"*|*'$"'*) ;;
   *)

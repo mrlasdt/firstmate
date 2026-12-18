@@ -362,6 +362,67 @@ test_prefilter_is_strict_superset() {
 
 # --- fail-open ----------------------------------------------------------------
 
+# A code-like command (quotes, backslashes, newlines) of N characters with no
+# cd, pushd, popd or fm-watch in it, so every check must take its early allow.
+pretool_cost_command() {  # <chars>
+  yes "print(\"a\\\\n\", 'b') # x" | head -c "$1"
+}
+
+# Cost: a check that runs before every shell command must stay fast on a long
+# command. Named /bin/bash (3.2 on macOS) so a newer bash on PATH cannot hide a
+# quadratic byte-strip.
+test_prefilter_cost_is_linear() {
+  local cmd rc payload
+  cmd=$(pretool_cost_command 64000)
+  fm_test_timed 10 env -u FM_TASK_ID /bin/bash "$CHECK" --command "$cmd" >/dev/null 2>&1; rc=$?
+  expect_code 0 "$rc" "arm check: 64000-char --command must early-allow inside 10 s"
+  payload=$(jq -n --arg c "$cmd" '{tool_input:{command:$c}}')
+  printf '%s' "$payload" | fm_test_timed 10 env -u FM_TASK_ID /bin/bash "$CHECK" --claude >/dev/null 2>&1; rc=$?
+  expect_code 0 "$rc" "arm check: 64000-char stdin payload must early-allow inside 10 s"
+  pass "arm check: prefilter cost stays linear on a 64000-char code-like command"
+}
+
+# Decisions: early allow (policy owner never called) or hand-off to it.
+test_prefilter_decisions_table() {
+  local fakebin marker row want cmd got
+  local tmp
+  tmp=$(fm_test_tmproot fm-arm-prefilter)
+  fakebin=$(fm_fakebin "$tmp")
+  marker="$tmp/called"
+  cat > "$fakebin/node" <<EOF
+#!/usr/bin/env bash
+: > "$marker"
+exit 0
+EOF
+  chmod +x "$fakebin/node"
+  while IFS= read -r row; do
+    want=${row%%:*}
+    cmd=$(printf '%b' "${row#*:}")
+    rm -f "$marker"
+    env -u FM_TASK_ID PATH="$fakebin:$PATH" /bin/bash "$CHECK" --command "$cmd" >/dev/null 2>&1
+    if [ -e "$marker" ]; then got=delegate; else got=early; fi
+    [ "$got" = "$want" ] || fail "arm check prefilter: expected $want, got $got for: ${row#*:}"
+  done <<'TABLE'
+early:git status
+early:echo hello world
+early:echo \xc3\xbcn\xc3\xaf\xc3\xa7\xc3\xb6d\xc3\xa9 \xe1\xba\xa1 \xc3\xaa
+early:git status\n\n\n
+early:print("a\\n", 'b') # x
+delegate:$'\\143d' x
+delegate:$"cd" x
+delegate:bin/fm-watch-arm.sh
+delegate:fm-watch\n\n\n
+delegate:bin/fm-"watch"-arm.sh
+delegate:bin/fm-'wa'tch-arm.sh
+delegate:bin/fm-w\\atch-arm.sh
+delegate:bin/fm-watc\\\nh-arm.sh
+delegate:bin/fm-\nwatch-arm.sh
+delegate:\xe1\xba\xa1 fm-watch \xc3\xaa
+delegate:fm-"wat"ch\xc3\xa9
+TABLE
+  pass "arm check: prefilter early-allows or delegates exactly as before for plain, quote-split, escape-split, newline-split, marker and UTF-8 commands"
+}
+
 test_failopen_empty_stdin() {
   local rc
   printf '' | "$CHECK" >/dev/null 2>&1
@@ -488,6 +549,8 @@ test_stdin_claude_codex_schema_allow
 test_stdin_claude_codex_schema_deny
 test_stdin_unrelated_command_allowed
 test_prefilter_is_strict_superset
+test_prefilter_cost_is_linear
+test_prefilter_decisions_table
 test_failopen_empty_stdin
 test_failopen_garbage_stdin
 test_failopen_missing_jq

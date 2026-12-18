@@ -160,12 +160,10 @@ fi
 # delegates to the classifier - the single owner of every decision. Any deeper
 # decode-required obfuscation stays the classifier's and the post-arm liveness
 # guards' responsibility.
-PREFILTER=$CMD
-PREFILTER=${PREFILTER//\\/}
-PREFILTER=${PREFILTER//\"/}
-PREFILTER=${PREFILTER//\'/}
-PREFILTER=${PREFILTER//$'\n'/}
-PREFILTER=${PREFILTER//$'\r'/}
+# One tr pass deletes the five bytes (backslash, double quote, single quote, LF,
+# CR). Bash 3.2 pattern substitution (${var//x/}) grows far faster than the text
+# on code-like commands, and this check runs before every shell command.
+PREFILTER=$(printf '%s' "$CMD" | LC_ALL=C tr -d '\\"\047\n\r')
 case "$CMD" in
   *"\$'"*|*'$"'*) ;;
   *)
