@@ -1,0 +1,3 @@
+ok - teardown leaves opencode's busy plugin in the returned pool worktree as on main
+ok - untracked project file under .claude/ is refused and survives
+ok - firstmate-generated untracked files alone do not block teardown

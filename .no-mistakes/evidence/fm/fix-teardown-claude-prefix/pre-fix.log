@@ -1,0 +1,2 @@
+ok - teardown leaves opencode's busy plugin in the returned pool worktree as on main
+not ok - claude-command: teardown must refuse an untracked project file under .claude/: expected exit 1, got 0
