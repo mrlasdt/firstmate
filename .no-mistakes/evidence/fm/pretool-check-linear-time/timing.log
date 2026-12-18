@@ -1,0 +1,10 @@
+chars=4000 old cd rc=0 secs=2
+chars=4000 old arm rc=0 secs=1
+chars=4000 new cd rc=0 secs=0
+chars=4000 new arm rc=0 secs=0
+chars=16000 old cd rc=0 secs=83
+chars=16000 old arm rc=0 secs=85
+chars=16000 new cd rc=0 secs=0
+chars=16000 new arm rc=0 secs=0
+chars=64000 old: aborted after >500s (quadratic); new: see test (cost test, 10s limit passes)
+new cd 64000 rc=0 secs=0
