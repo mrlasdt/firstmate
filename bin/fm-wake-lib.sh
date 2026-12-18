@@ -3561,7 +3561,9 @@ fm_wake_print_annotations() {  # <deduped-raw-rows> [<presentation-snapshot>]
     if [ "$mode" = historical ] && fm_wake_signal_reported_current "$STATE" "$path"; then
       continue
     fi
-    offset=$(fm_wake_status_cursor_offset "$path") || return 1
+    # Same best-effort rule as the unread-events lookup below: a status key
+    # that is missing, symlinked, or has an unreadable cursor skips only itself.
+    offset=$(fm_wake_status_cursor_offset "$path") || continue
     endpoint=
     if [ -n "$snapshot" ]; then
       task=${status_key%.status}
