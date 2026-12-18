@@ -449,6 +449,49 @@ test_routine_working_and_covered_done_stay_silent_on_the_empty_queue() {
   pass "routine working and branch-covered done lines print nothing on an empty-queue drain"
 }
 
+# Queue rows for status keys that cannot be read ahead of a task holding a
+# needs-decision line; <kind> shapes the unreadable first key.
+run_unreadable_first_case() {  # <case-name> <kind: missing|symlink|directory>
+  local name=$1 kind=$2 dir state out
+  dir=$(make_case "$name")
+  state="$dir/state"
+  out="$dir/drain.out"
+  case "$kind" in
+    missing) ;;
+    symlink) ln -s "$dir/nowhere" "$state/aaa-bad.status" ;;
+    directory) mkdir "$state/aaa-bad.status" ;;
+  esac
+  printf 'note: bootstrap cursor line\n' > "$state/zzz-good.status"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" >/dev/null 2>&1 \
+    || fail "bootstrap drain failed while priming the cursor"
+  printf 'needs-decision [key=pick-api]: pick REST or RPC\n' >> "$state/zzz-good.status"
+  append_wake "$state" signal aaa-bad.status "signal: aaa-bad.status" \
+    || fail "queueing the unreadable-status signal failed"
+  append_wake "$state" signal zzz-good.status "signal: zzz-good.status" \
+    || fail "queueing the readable-status signal failed"
+
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$out" 2>&1 \
+    || fail "drain failed with an unreadable status key first: $(cat "$out")"
+
+  grep -F 'zzz-good.status: needs-decision [key=pick-api]: pick REST or RPC' "$out" >/dev/null \
+    || fail "the later annotation vanished behind an unreadable status key ($kind): $(cat "$out")"
+  grep -F 'OPEN DECISIONS' "$out" >/dev/null \
+    || fail "OPEN DECISIONS vanished behind an unreadable status key ($kind): $(cat "$out")"
+  grep -F 'zzz-good [key=pick-api] needs-decision: pick REST or RPC' "$out" >/dev/null \
+    || fail "the open decision was not listed ($kind): $(cat "$out")"
+}
+
+test_case_missing_status_file_first_in_queue_does_not_skip_later_annotations() {
+  run_unreadable_first_case missing-status-first missing
+  pass "a missing status file first in the queue does not skip later annotations or OPEN DECISIONS"
+}
+
+test_case_symlinked_status_key_is_skipped_not_fatal() {
+  run_unreadable_first_case symlink-status-first symlink
+  run_unreadable_first_case directory-status-first directory
+  pass "a symlinked or directory status key is skipped, not fatal"
+}
+
 test_incident_note_answer_buried_under_routine_note_surfaces_both
 test_already_presented_notes_are_not_replayed
 test_brand_new_note_after_presentation_is_surfaced
@@ -463,3 +506,5 @@ test_snapshot_failure_is_visible
 test_open_decisions_fold_is_unchanged
 test_empty_queue_does_not_swallow_later_signal_annotation
 test_routine_working_and_covered_done_stay_silent_on_the_empty_queue
+test_case_missing_status_file_first_in_queue_does_not_skip_later_annotations
+test_case_symlinked_status_key_is_skipped_not_fatal

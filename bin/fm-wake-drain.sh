@@ -846,10 +846,14 @@ print_status_presentation() {  # [<deduped-raw-rows>]
     rc=1
   }
   if [ "$rc" -eq 0 ] && [ -n "$rows" ]; then
-    fm_wake_print_annotations "$rows" "$snapshot" || rc=1
-    if [ "$rc" -eq 0 ]; then
+    # Annotations are best-effort enrichment: a stdout failure there must not
+    # silently gate the OPEN DECISIONS and UNREAD STATUS sections below, so say
+    # so and still print them (nothing is marked fully presented in that case).
+    if fm_wake_print_annotations "$rows" "$snapshot"; then
       annotation_manifest=$(fm_wake_annotation_manifest "$rows") || rc=1
       fully_presented=$(printf '%s\n' "$annotation_manifest" | awk -F '\t' '$2 == "direct" { sub(/\.status$/, "", $1); print $1 }') || rc=1
+    else
+      printf 'STATUS PRESENTATION INCOMPLETE: wake annotations could not be fully printed.\n'
     fi
   fi
   if [ "$rc" -eq 0 ] && [ -n "$snapshot" ]; then print_status_sections "$snapshot" "$fully_presented" || rc=1; fi
