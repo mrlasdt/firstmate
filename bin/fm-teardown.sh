@@ -2236,7 +2236,7 @@ read_worktree_dirt() {
     echo "Restore the git index state, or get the captain's explicit OK to discard, then --force." >&2
     return 1
   fi
-  dirty=$(printf '%s\n' "$dirty_raw" | grep -vE '^\?\? (\.claude/|\.fm-(grok|kimi)-turnend$)' || true)
+  dirty=$(printf '%s\n' "$dirty_raw" | grep -vE '^\?\? (\.claude/settings\.local\.json$|\.fm-(grok|kimi)-turnend$)' || true)
 }
 
 validate_worktree_teardown_safety() {

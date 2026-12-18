@@ -2009,6 +2009,42 @@ SH
   pass "hidden untracked work is refused before return while a clean control returns"
 }
 
+test_new_untracked_claude_command_file_refuses_teardown() {
+  local case_dir rc
+  case_dir=$(make_case "untracked-claude-command")
+  write_meta "$case_dir" no-mistakes ship
+  cat > "$case_dir/fakebin/treehouse" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = return ]; then
+  printf '%s\n' return >> "$FM_STATE_OVERRIDE/returned"
+fi
+exit 0
+SH
+  mkdir -p "$case_dir/wt/.claude/commands"
+  printf '%s\n' 'new project command' > "$case_dir/wt/.claude/commands/new.md"
+  rc=0
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 1 "$rc" "claude-command: teardown must refuse an untracked project file under .claude/"
+  assert_grep 'uncommitted changes' "$case_dir/stderr" "claude-command: no dirty-state diagnostic"
+  assert_grep '.claude/commands/new.md' "$case_dir/stderr" "claude-command: file not named"
+  assert_absent "$case_dir/state/returned" "claude-command: pool return ran before refusal"
+  [ "$(cat "$case_dir/wt/.claude/commands/new.md")" = 'new project command' ] \
+    || fail "claude-command: refusal changed or erased the file"
+  pass "untracked project file under .claude/ is refused and survives"
+}
+
+test_generated_settings_local_json_still_ignored() {
+  local case_dir rc
+  case_dir=$(make_case "generated-settings-local")
+  write_meta "$case_dir" no-mistakes ship
+  mkdir -p "$case_dir/wt/.claude"
+  touch "$case_dir/wt/.claude/settings.local.json" "$case_dir/wt/.fm-grok-turnend" "$case_dir/wt/.fm-kimi-turnend"
+  rc=0
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 0 "$rc" "settings-local: only generated files untracked means clean"
+  pass "firstmate-generated untracked files alone do not block teardown"
+}
+
 assert_dirty_diagnostic() {
   local kind=$1 mode=$2 case_dir rc before n
   case_dir=$(make_case "dirty-$kind-$mode")
@@ -6762,6 +6798,8 @@ SH
 }
 
 test_hidden_untracked_work_refuses_before_return
+test_new_untracked_claude_command_file_refuses_teardown
+test_generated_settings_local_json_still_ignored
 test_content_fallback_git_capability_boundary
 test_work_written_at_reap_boundary_is_preserved
 test_status_archive_opt_in
