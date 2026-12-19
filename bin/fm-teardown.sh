@@ -2427,8 +2427,8 @@ validate_worktree_teardown_safety() {
         [ -z "${CONTENT_LANDED_PROOF_ERROR:-}" ] || echo "Content check unavailable: $CONTENT_LANDED_PROOF_ERROR." >&2
         echo "Could not verify the forge state, so this verdict did not read the work as landed; retry once the forge is reachable, or get the captain's explicit OK to discard, then --force." >&2
       elif [ "$PR_READ_STATE" = merged ]; then
-        echo "REFUSED: worktree $WT is pushed, but its merged PR does not contain the branch's current commits: ${shown}." >&2
-        echo "Land the later commits, or get the captain's explicit OK to discard, then --force." >&2
+        echo "REFUSED: worktree $WT is pushed, and its PR is merged, but the branch's current commits could not be shown to be in it: ${shown}." >&2
+        echo "Either the branch has commits the merged PR lacks, or the PR's head could not be fetched to check. Land any later commits or retry once the forge is reachable, or get the captain's explicit OK to discard, then --force." >&2
       else
         echo "REFUSED: worktree $WT is pushed, but its PR is not merged: ${shown}." >&2
         echo "A commit on a remote branch is not landed work. Merge the PR, or get the captain's explicit OK to discard, then --force." >&2
