@@ -1,0 +1,4 @@
+session:
+  file: /bearings-board.html
+  status: ended
+  session_ended: true
