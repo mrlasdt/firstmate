@@ -1110,6 +1110,8 @@ cmd_needs_reply() {
         next;
       }
       exit 0 if $prompt =~ /\S/;
+      my $text = defined $f->{text} ? $f->{text} : "";
+      exit 0 if $tag eq "" && !defined $f->{prompt} && $text =~ /\S/;
     }
     exit 1;
   ' "$file"

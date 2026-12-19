@@ -198,6 +198,16 @@ FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 9 >/dev/null
 [ ! -e "$H_REPLAY/state/procevent-inbox/$board_id.9.handled" ] || fail "an unchecked capture was marked handled"
 pass "handled refuses a capture whose reply need cannot be determined"
 
+# 2f. Live session captured in the feedback{text} form: a message there needs its reply too
+seed_capture "$H_REPLAY" "$board_id" 12 "$FIXTURES/feedback-text.result"
+refuse_rc=0
+FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 12 >/dev/null 2>&1 || refuse_rc=$?
+[ "$refuse_rc" -ne 0 ] || fail "a live feedback{text} message was closed with no reply"
+PATH="$REPLAY_BIN:$PATH" FM_HOME="$H_REPLAY" \
+  "$ROOT/bin/fm-procevent-lavish.sh" reply "$BOARD" --agent-reply-file "$REPLY_FILE" --for-result "$board_id" 12 >/dev/null
+ok_out=$(FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 12)
+assert_contains "$ok_out" "handled: $board_id 12" "feedback{text} capture did not close after reply"
+
 # A note captured on a live page cannot be replied to once a later capture shows the session ended
 seed_capture "$H_REPLAY" "$board_id" 10 "$FIXTURES/captain-message.result"
 refuse_rc=0
@@ -219,3 +229,20 @@ worker_arm_out=$(PATH="$REPLAY_BIN:$PATH" FM_HOME="$H_WORKER" \
   "$ROOT/bin/fm-procevent-lavish.sh" arm "$BOARD" --for worker-1 --agent-reply-file "$REPLY_FILE")
 assert_contains "$worker_arm_out" "armed: $board_id" "worker --for arm with --agent-reply-file regressed"
 pass "existing --for <task> worker reply path remains unchanged"
+
+# A worker-owned board's stuck unreplied message blocks `retire` until a later capture shows the session ended
+seed_capture "$H_WORKER" "$board_id" 1 "$FIXTURES/captain-message.result"
+retire_rc=0
+retire_err=$(PATH="$REPLAY_BIN:$PATH" FM_HOME="$H_WORKER" \
+  "$ROOT/bin/fm-procevent-lavish.sh" retire "$BOARD" 2>&1) || retire_rc=$?
+[ "$retire_rc" -ne 0 ] || fail "retire removed a board whose live message was still unacknowledged"
+assert_contains "$retire_err" "unacknowledged" "refused retire did not name the unacknowledged round"
+seed_capture "$H_WORKER" "$board_id" 2 "$FIXTURES/ended-empty.result"
+FM_HOME="$H_WORKER" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 1 >/dev/null \
+  || fail "the stuck message did not close once the session ended"
+FM_HOME="$H_WORKER" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 2 >/dev/null \
+  || fail "the ended capture did not close"
+PATH="$REPLAY_BIN:$PATH" FM_HOME="$H_WORKER" \
+  "$ROOT/bin/fm-procevent-lavish.sh" retire "$BOARD" >/dev/null 2>&1 \
+  || fail "retire stayed blocked after every captured round was handled"
+pass "a message stuck before the session ended no longer blocks retiring the worker-owned board"
