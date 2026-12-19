@@ -1,0 +1,8 @@
+ok - a pushed branch whose PR is open or closed unmerged is refused, and --force still discards it
+ok - a pushed branch whose PR is merged is torn down
+ok - a commit pushed after its PR merged is refused
+ok - a pushed branch whose content is in the default branch is torn down without a PR proof
+ok - a pushed branch whose PR state cannot be read is refused
+ok - fork-pushed and upstream-contribution branches stay teardown-eligible with an open PR
+ok - a local-only ship pushed to a remote is unaffected by the PR check
+bash tests/zz-pushed-only.test.sh  31.70s user 50.09s system 34% cpu 3:59.88 total

@@ -1,0 +1,1 @@
+not ok - pushed-unmerged-OPEN-recorded: teardown must refuse a pushed branch whose PR is not merged: expected exit 1, got 0
