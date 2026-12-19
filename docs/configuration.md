@@ -3408,6 +3408,7 @@ A long-polling external process is registered as a *source* through its adapter,
 `bin/fm-procevent.sh` owns the generic contract; built-in adapters retain their tracked `bin/fm-procevent-<adapter>.sh` commands, while an explicitly bound external adapter routes through the trusted host contract above.
 
 `bin/fm-procevent-lavish.sh` is the first built-in adapter and wraps the published `lavish-axi poll` interface plus `lavish-axi reply` when the installed version supports synchronous reply acceptance.
+For a firstmate-owned Lavish page, `bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> [--for-result <source-id> <seq>]` posts the reply through `lavish-axi reply` and durably records which captured result(s) it answered; `bin/fm-procevent.sh handled <source-id> <sequence>` refuses any Lavish capture carrying a captain message or annotation prompt/note until that reply is recorded or `--no-reply <reason>` is passed, while choice-only and empty/ended captures remain unaffected.
 
 **Open the Lavish artifact first**
 

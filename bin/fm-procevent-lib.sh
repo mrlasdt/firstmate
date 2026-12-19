@@ -1329,6 +1329,61 @@ fm_procevent_is_handled() {
   [ -f "$marker" ] && [ ! -L "$marker" ]
 }
 
+# fm_procevent_replied_marker <state> <source-id> <sequence>
+fm_procevent_replied_marker() {
+  if [ "${FM_PROCEVENT_CAPTURE_PINNED_INBOX:-}" = 1 ]; then
+    printf './%s.%s.replied\n' "$2" "$3"
+    return
+  fi
+  printf '%s/%s.%s.replied\n' "$(fm_procevent_inbox_dir "$1")" "$2" "$3"
+}
+
+# fm_procevent_is_replied <state> <source-id> <sequence>
+fm_procevent_is_replied() {
+  local marker; marker=$(fm_procevent_replied_marker "$1" "$2" "$3")
+  [ -f "$marker" ] && [ ! -L "$marker" ]
+}
+
+# fm_procevent_mark_replied <state> <source-id> <sequence> <mode> [detail]
+# Durably record that a captured result received a page reply (`replied`) or
+# an explicit operator escape (`no-reply`). Atomic temp-file + chmod 0600 + mv.
+fm_procevent_mark_replied() {
+  local state=$1 id=$2 seq=$3 mode=$4 detail=${5-} inbox result adapter_file marker tmp at
+  fm_procevent_source_id_valid "$id" || return 2
+  case "$seq" in ''|*[!0-9]*) return 2 ;; esac
+  case "$mode" in replied|no-reply) ;; *) return 2 ;; esac
+  if [ "${FM_PROCEVENT_CAPTURE_PINNED_INBOX:-}" = 1 ]; then
+    inbox=.
+  else
+    inbox=$(fm_procevent_inbox_dir "$state")
+  fi
+  result="$inbox/$id.$seq.result"
+  adapter_file="$inbox/$id.$seq.adapter"
+  [ -f "$result" ] && [ ! -L "$result" ] || return 2
+  [ -f "$adapter_file" ] && [ ! -L "$adapter_file" ] || return 2
+  marker=$(fm_procevent_replied_marker "$state" "$id" "$seq")
+  [ ! -L "$marker" ] || return 2
+  detail=${detail//$'\r'/ }
+  detail=${detail//$'\n'/ }
+  at=$(date +%s)
+  tmp=$(umask 077; mktemp "$inbox/.replied.XXXXXX") || return 2
+  if ! {
+    printf 'mode=%s\n' "$mode"
+    printf 'source_id=%s\n' "$id"
+    printf 'sequence=%s\n' "$seq"
+    if [ "$mode" = replied ]; then
+      [ -z "$detail" ] || printf 'artifact=%s\n' "$detail"
+    else
+      printf 'reason=%s\n' "$detail"
+    fi
+    printf 'at=%s\n' "$at"
+  } > "$tmp" || ! chmod 0600 "$tmp" || ! mv -f -- "$tmp" "$marker"; then
+    rm -f -- "$tmp"
+    return 2
+  fi
+  return 0
+}
+
 # fm_procevent_mark_handled <state> <source-id> <sequence>
 # The one durable handled acknowledgement per captured generation: keyed by the
 # exact source id and sequence, private at mode 0600, and path-safe through the

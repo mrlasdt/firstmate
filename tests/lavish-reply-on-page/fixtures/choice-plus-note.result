@@ -1,0 +1,6 @@
+session:
+  file: /bearings-board.html
+  status: feedback
+  session_ended: false
+prompts[1]{uid,prompt,selector,tag,text}:
+  "2","Membership: gold-only - check edge cases\n\nContext data:\n{\n  \"schema\": \"fm-bearings-answer.v1\",\n  \"question\": \"sample-membership-call\",\n  \"selection\": \"gold-only\",\n  \"note\": \"check edge cases\"\n}","section#call > form:nth-of-type(1)",choice,"Membership: gold-only - check edge cases"

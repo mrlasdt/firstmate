@@ -1383,7 +1383,7 @@ out=$(pe "$HSTRAND" release-task worker-7) \
 assert_contains "$out" "handed-back: $strand_id" "release-task did not hand the open board back"
 assert_not_contains "$(pe "$HSTRAND" list)" "task:worker-7" \
   "the handed-back board still lists the cleaned-up task as its owner"
-pe "$HSTRAND" handled "$strand_id" 1 >/dev/null \
+pe "$HSTRAND" handled "$strand_id" 1 --no-reply "test fixture" >/dev/null \
   || fail "firstmate could not acknowledge the handed-back round"
 PATH="$STRAND_BIN:$PATH" pe "$HSTRAND" retire "$strand_id" >/dev/null 2>&1 || true
 pass "a round stranded by an earlier cleanup reaches firstmate, and its board is handed back"

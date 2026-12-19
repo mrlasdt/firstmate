@@ -3,9 +3,11 @@
 #
 # Usage:
 #   fm-procevent-lavish.sh arm <artifact.html> [--for <task-id>] [--agent-reply-file <path>]
+#   fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> [--for-result <source-id> <seq>]...
 #   fm-procevent-lavish.sh classify <result-file>
 #   fm-procevent-lavish.sh terminal <result-file>
 #   fm-procevent-lavish.sh silent <result-file>
+#   fm-procevent-lavish.sh needs-reply <result-file>
 #   fm-procevent-lavish.sh answers <result-file>
 #   fm-procevent-lavish.sh reconciles <result-file>
 #   fm-procevent-lavish.sh read <result-file>
@@ -155,6 +157,7 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
+STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 
 # shellcheck source=bin/fm-pr-lib.sh
 . "$SCRIPT_DIR/fm-pr-lib.sh"
@@ -164,6 +167,7 @@ FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 . "$SCRIPT_DIR/fm-procevent-lib.sh"
 
 die() { printf 'error: %s\n' "$1" >&2; exit 1; }
+arg_error() { printf 'error: %s\n' "$1" >&2; exit 2; }
 usage() { sed -n '2,/^set -u$/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 
 apply_session_host() {  # <artifact>
@@ -240,25 +244,29 @@ cmd_arm() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --for)
-        [ "$#" -ge 2 ] || usage
+        [ "$#" -ge 2 ] || arg_error "arm --for requires <task-id>; usage: bin/fm-procevent-lavish.sh arm <artifact.html> [--for <task-id>] [--agent-reply-file <path>]"
         task=$2
         shift 2
         ;;
       --agent-reply-file)
-        [ "$#" -ge 2 ] || usage
+        [ "$#" -ge 2 ] || arg_error "arm --agent-reply-file requires <path>; usage: bin/fm-procevent-lavish.sh arm <artifact.html> --for <task-id> --agent-reply-file <path>"
         reply_file=$2
         shift 2
         ;;
-      --*) usage ;;
+      --*)
+        arg_error "unknown option for arm: $1; usage: bin/fm-procevent-lavish.sh arm <artifact.html> [--for <task-id>] [--agent-reply-file <path>]"
+        ;;
       *)
-        [ -z "$artifact" ] || usage
+        [ -z "$artifact" ] || arg_error "unexpected extra argument for arm: $1; usage: bin/fm-procevent-lavish.sh arm <artifact.html> [--for <task-id>] [--agent-reply-file <path>]"
         artifact=$1
         shift
         ;;
     esac
   done
-  [ -n "$artifact" ] || usage
-  [ -z "$reply_file" ] || [ -n "$task" ] || usage
+  [ -n "$artifact" ] || arg_error "arm requires <artifact.html>; usage: bin/fm-procevent-lavish.sh arm <artifact.html> [--for <task-id>] [--agent-reply-file <path>]"
+  if [ -n "$reply_file" ] && [ -z "$task" ]; then
+    arg_error "arm --agent-reply-file requires --for <task-id>; for a firstmate-owned page, use: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path>"
+  fi
   command -v lavish-axi >/dev/null 2>&1 || die "lavish-axi is not installed"
   poll_retry_delay >/dev/null
   id=$(cmd_source_id "$artifact") || exit 1
@@ -300,6 +308,94 @@ cmd_arm() {
   printf 'armed: %s\n' "$id"
   printf 'artifact: %s\n' "$real"
   [ -z "$task" ] || printf 'owner-task: %s\n' "$task"
+}
+
+cmd_reply() {
+  local artifact='' reply_file='' id real state_resolved inbox result seq src_id
+  local -a for_results=() recorded=()
+  local reply_usage="usage: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> [--for-result <source-id> <seq>]"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --agent-reply-file)
+        [ "$#" -ge 2 ] || arg_error "reply --agent-reply-file requires <path>; $reply_usage"
+        reply_file=$2
+        shift 2
+        ;;
+      --for-result)
+        [ "$#" -ge 3 ] || arg_error "reply --for-result requires <source-id> <seq>; $reply_usage"
+        for_results+=("$2:$3")
+        shift 3
+        ;;
+      --*)
+        arg_error "unknown option for reply: $1; $reply_usage"
+        ;;
+      *)
+        [ -z "$artifact" ] || arg_error "unexpected extra argument for reply: $1; $reply_usage"
+        artifact=$1
+        shift
+        ;;
+    esac
+  done
+  [ -n "$artifact" ] || arg_error "reply requires <artifact.html>; $reply_usage"
+  [ -n "$reply_file" ] || arg_error "reply requires --agent-reply-file <path>; $reply_usage"
+  [ -f "$reply_file" ] && [ ! -L "$reply_file" ] && [ -r "$reply_file" ] \
+    || die "agent reply file is not a readable regular file: $reply_file"
+  command -v lavish-axi >/dev/null 2>&1 || die "lavish-axi is not installed"
+  lavish_reply_compatible \
+    || die "installed lavish-axi does not support \`lavish-axi reply\`; upgrade lavish-axi to post a reply on the page"
+  id=$(cmd_source_id "$artifact") || exit 1
+  real=$(perl -MCwd=realpath -e '$p = realpath($ARGV[0]); defined($p) or exit 1; print "$p\n"' "$artifact" 2>/dev/null) \
+    || die "cannot resolve the artifact path: $artifact"
+  if [ -e "$STATE" ] || [ -L "$STATE" ]; then
+    state_resolved=$(fm_procevent_state_root_resolve "$STATE") \
+      || die "process-event state root is not a private directory"
+    STATE=$state_resolved
+  fi
+  inbox=$(fm_procevent_inbox_dir "$STATE")
+  local pair
+  for pair in "${for_results[@]+"${for_results[@]}"}"; do
+    src_id=${pair%%:*}
+    seq=${pair#*:}
+    fm_procevent_source_id_valid "$src_id" || arg_error "invalid source id in --for-result: $src_id; $reply_usage"
+    case "$seq" in
+      ''|*[!0-9]*) arg_error "invalid sequence in --for-result: $seq; $reply_usage" ;;
+    esac
+    [ "$src_id" = "$id" ] || die "--for-result source id $src_id does not match $artifact ($id)"
+    [ -f "$inbox/$src_id.$seq.result" ] && [ ! -L "$inbox/$src_id.$seq.result" ] \
+      || die "captured result does not exist: $src_id $seq"
+  done
+  apply_session_host "$artifact"
+  post_lavish_reply "$artifact" "$reply_file"
+  fm_procevent_source_lock_acquire "$id" || die "cannot lock source: $id"
+  if [ "${#for_results[@]}" -gt 0 ]; then
+    for pair in "${for_results[@]}"; do
+      seq=${pair#*:}
+      if ! fm_procevent_mark_replied "$STATE" "$id" "$seq" replied "$real"; then
+        fm_procevent_source_lock_release "$id"
+        die "reply was posted to the page, but failed to record .replied marker for $id $seq"
+      fi
+      recorded+=("$seq")
+    done
+  elif [ -d "$inbox" ]; then
+    for result in "$inbox"/"$id".*.result; do
+      [ -f "$result" ] && [ ! -L "$result" ] || continue
+      seq=${result%.result}
+      seq=${seq##*.}
+      case "$seq" in ''|*[!0-9]*) continue ;; esac
+      fm_procevent_is_handled "$STATE" "$id" "$seq" && continue
+      if ! fm_procevent_mark_replied "$STATE" "$id" "$seq" replied "$real"; then
+        fm_procevent_source_lock_release "$id"
+        die "reply was posted to the page, but failed to record .replied marker for $id $seq"
+      fi
+      recorded+=("$seq")
+    done
+  fi
+  fm_procevent_source_lock_release "$id"
+  printf 'replied: %s\n' "$id"
+  printf 'artifact: %s\n' "$real"
+  for seq in "${recorded[@]+"${recorded[@]}"}"; do
+    printf 'recorded-result: %s %s\n' "$id" "$seq"
+  done
 }
 
 cmd_deliver_reply() {
@@ -988,8 +1084,49 @@ cmd_read() {
   ' "$file" "$lifecycle" "$session_ended"
 }
 
+# Exit 0 when the captured result carries a captain message or an annotation
+# with a prompt/note (including a choice row whose fm-bearings-answer.v1 note
+# is non-empty), and exit 1 for choice-only, empty, ended, or non-feedback
+# results.
+cmd_needs_reply() {
+  local file=${1-} content_rc=0
+  [ -n "$file" ] || arg_error "needs-reply requires <result-file>; usage: bin/fm-procevent-lavish.sh needs-reply <result-file>"
+  [ -f "$file" ] && [ ! -L "$file" ] || die "result file does not exist: $file"
+  result_has_queued_content "$file" || content_rc=$?
+  case "$content_rc" in
+    1) return 1 ;;
+    2) return 0 ;;
+  esac
+  perl -MJSON::PP -e "$(lavish_result_parser)"'
+    use strict; use warnings;
+    my ($path) = @ARGV;
+    my ($form, $want, $items, $malformed) = lavish_result($path, "prompts|feedback");
+    exit 0 if !defined($form) || $malformed || @$items != $want;
+    for my $f (@$items) {
+      my $tag = defined $f->{tag} ? $f->{tag} : "";
+      exit 0 if $tag eq "message";
+      my $prompt = defined $f->{prompt} ? $f->{prompt} : "";
+      if ($tag eq "choice") {
+        if ($prompt =~ /Context data:\s*(\{.*\})/s) {
+          my $data = eval { decode_json($1) };
+          if (ref($data) eq "HASH" && defined($data->{schema}) && !ref($data->{schema})
+              && $data->{schema} eq "fm-bearings-answer.v1"
+              && defined($data->{note}) && !ref($data->{note})
+              && $data->{note} =~ /\S/) {
+            exit 0;
+          }
+        }
+        next;
+      }
+      exit 0 if $prompt =~ /\S/;
+    }
+    exit 1;
+  ' "$file"
+}
+
 case "${1-}" in
   arm)       shift; cmd_arm "$@" ;;
+  reply)     shift; cmd_reply "$@" ;;
   retire)    shift; cmd_retire "$@" ;;
   poll)      shift; cmd_poll "$@" ;;
   deliver-reply) shift; cmd_deliver_reply "$@" ;;
@@ -997,9 +1134,10 @@ case "${1-}" in
   classify)  shift; cmd_classify "$@" ;;
   terminal)  shift; cmd_terminal "$@" ;;
   silent)    shift; cmd_silent "$@" ;;
+  needs-reply) shift; cmd_needs_reply "$@" ;;
   answers)   shift; cmd_answers "$@" ;;
   reconciles) shift; cmd_reconciles "$@" ;;
   read)      shift; cmd_read "$@" ;;
   ''|-h|--help|help) usage ;;
-  *) die "unknown command: $1" ;;
+  *) arg_error "unknown command: $1; run bin/fm-procevent-lavish.sh --help for usage" ;;
 esac
