@@ -5981,7 +5981,10 @@ case "${1-}" in
           ;;
       esac
     fi
-    exec sleep 30
+    # Blocks like a real poll with no event; the bound only keeps an escaped
+    # stub from living forever. It must outlast a slow host, because a poll that
+    # returns empty is a later non-closed result that restarts the closed clock.
+    exec sleep 600
     ;;
 esac
 EOF
