@@ -187,6 +187,14 @@
 # condition. For built-ins, silence remains independent of the keyed-answer feed
 # below: suppressing an announcement never suppresses the captain's own answer.
 #
+# Idle-retirement knowledge is adapter-owned through the same kind of seam.
+# On `reconcile`, when a built-in source is neither blocked on an unacknowledged
+# task-owned round nor stranded under an undisplaceable/uncertain claim, this
+# runner asks `bin/fm-procevent-<adapter>.sh should-retire <source-id>`. Exit 0
+# is the only retire verdict (retiring the registration and stopping any live
+# runner this home owns); a missing command, an error, or any other exit keeps
+# the registration armed.
+#
 # Applying a built-in result is adapter-owned through the same kind of seam. Some results
 # carry no judgement at all - they must simply be applied idempotently to the
 # home's own durable state - and leaving that to an agent that has to remember
@@ -445,6 +453,17 @@ adapter_self_announcing() {  # <adapter>
   script=$(adapter_script "$1")
   [ -f "$script" ] && [ ! -L "$script" ] || return 1
   "$script" self-announcing >/dev/null 2>&1
+}
+
+# Ask the source's own adapter whether a registered source has gone idle and
+# should be retired on reconcile. Exit 0 is the only retire verdict; everything
+# else - including a missing adapter or an unimplemented command - keeps the
+# registration armed. No adapter-specific condition may appear in this runner.
+adapter_should_retire() {  # <adapter> <source-id>
+  local script
+  script=$(adapter_script "$1")
+  [ -f "$script" ] && [ ! -L "$script" ] || return 1
+  FM_HOME="$FM_HOME" "$script" should-retire "$2" >/dev/null 2>&1
 }
 
 source_file()  { printf '%s/%s.source\n' "$REG" "$1"; }
@@ -1980,7 +1999,7 @@ stranded_leaderless_detail() {  # <source-id>
 }
 
 cmd_reconcile() {
-  local rec id published started=0 stopped=0 uncertain=0 failed=0 claim owner pid token identity claim_state stop_state task_pending
+  local rec id adapter published started=0 stopped=0 uncertain=0 failed=0 claim owner pid token identity claim_state stop_state task_pending
   local launch_identity launch_stamp launch_mark unconfirmed entry run_lock="$STATE/.procevent-reconcile.lock"
   local -a launched=()
   # Rejected before anything is launched, and by name. A window this command
@@ -2071,6 +2090,20 @@ cmd_reconcile() {
           task_pending=$(source_pending "$id" | head -1)
           if [ -n "$task_pending" ]; then
             fm_procevent_source_lock_release "$id"
+            continue
+          fi
+        fi
+        if [ "$claim_state" -eq 0 ] \
+          || { [ "$claim_state" -eq 1 ] && ! fm_procevent_claim_undisplaceable_locked "$id"; }; then
+          adapter=$(read_adapter "$id" 2>/dev/null || true)
+          if [ -n "$adapter" ] && ! source_retirement_blocked_locked "$id" \
+            && adapter_should_retire "$adapter" "$id"; then
+            fm_procevent_source_lock_release "$id"
+            if cmd_retire "$id" >/dev/null 2>&1; then
+              stopped=$((stopped + 1))
+            else
+              uncertain=$((uncertain + 1))
+            fi
             continue
           fi
         fi

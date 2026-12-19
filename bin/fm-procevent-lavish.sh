@@ -13,6 +13,7 @@
 #   fm-procevent-lavish.sh read <result-file>
 #   fm-procevent-lavish.sh source-id <artifact.html>
 #   fm-procevent-lavish.sh retire <artifact.html>
+#   fm-procevent-lavish.sh should-retire <source-id>
 #   fm-procevent-lavish.sh poll <artifact.html> [--agent-reply-file <path>]
 #   fm-procevent-lavish.sh deliver-reply poll <artifact.html> --agent-reply-file <path>
 #
@@ -66,6 +67,16 @@
 #            only place Lavish's notion of "nothing was said" is decided.
 #            Task-owned terminal rounds bypass generic silence so their owner
 #            receives the stop-and-conclude instruction.
+# should-retire
+#            Exit 0 when a registered non-bearings-board page has been observed
+#            closed (`disconnected` or `ended` in its latest captured results
+#            since the current registration) for at least 1 day (86400s) and
+#            no open captain-held task's hold write-up or `tasks-axi show`
+#            output names the page path, source id, or Lavish session id.
+#            Always keeps the bearings board (`$FM_HOME/.lavish/bearings-board.html`)
+#            and fails closed (exits 1) if the backlog cannot be read.
+#            `FM_LAVISH_IDLE_NOW_EPOCH` overrides the current Unix epoch for
+#            deterministic testing.
 #
 # AN EMPTY BOARD CLOSE IS NOT NEWS, and that is what `silent` exists to say.
 # Closing a review surface that carried nothing is the single most common Lavish
@@ -158,6 +169,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
+DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 
 # shellcheck source=bin/fm-pr-lib.sh
 . "$SCRIPT_DIR/fm-pr-lib.sh"
@@ -396,6 +408,198 @@ cmd_retire() {
   [ -n "$artifact" ] || usage
   id=$(cmd_source_id "$artifact") || exit 1
   "$SCRIPT_DIR/fm-procevent.sh" retire "$id"
+}
+
+LAVISH_IDLE_STOP_SECONDS=86400
+
+# Extract the artifact path from a registered Lavish `.source` file.
+source_artifact_path() {  # <source-file>
+  perl -ne '
+    chomp;
+    if (/^adapter=(.*)$/) { $adapter = $1; next }
+    if ($_ eq "argv:") { $in_argv = 1; next }
+    push @argv, $_ if $in_argv;
+    END {
+      exit 1 unless defined($adapter) && $adapter eq "lavish";
+      for (my $i = 0; $i < @argv - 1; $i++) {
+        if ($argv[$i] eq "poll" && length($argv[$i + 1])) {
+          print "$argv[$i + 1]\n";
+          exit 0;
+        }
+      }
+      exit 1;
+    }
+  ' "$1"
+}
+
+# List `<mtime>\t<path>` for captured results of <source-id> at or after <reg-mtime>,
+# sorted numerically by sequence number.
+source_results_since_registration() {  # <inbox-dir> <source-id> <reg-mtime>
+  perl -e '
+    use strict;
+    use warnings;
+    my ($inbox, $id, $reg_mtime) = @ARGV;
+    opendir my $dh, $inbox or exit 0;
+    my @entries;
+    while (my $name = readdir $dh) {
+      next unless $name =~ /\A\Q$id\E\.([0-9]+)\.result\z/;
+      my $seq = $1;
+      my $path = "$inbox/$name";
+      next if -l $path || !-f $path;
+      my @st = stat($path) or next;
+      next if $st[9] < $reg_mtime;
+      push @entries, [$seq, $st[9], $path];
+    }
+    closedir $dh;
+    for my $e (sort { $a->[0] <=> $b->[0] } @entries) {
+      print "$e->[1]\t$e->[2]\n";
+    }
+  ' "$1" "$2" "$3"
+}
+
+# Collect Lavish session ids (both store keys and /session/<id> URL tokens) for <artifact>.
+lavish_session_ids_for_artifact() {  # <artifact-realpath>
+  local state_file="${LAVISH_AXI_STATE_DIR:-$HOME/.lavish-axi}/state.json"
+  [ -f "$state_file" ] && [ ! -L "$state_file" ] || return 0
+  perl -MJSON::PP -e '
+    use strict;
+    use warnings;
+    my ($path, $artifact) = @ARGV;
+    open my $fh, "<", $path or exit 0;
+    local $/;
+    my $state = eval { decode_json(<$fh>) };
+    exit 0 if $@ || ref($state) ne "HASH" || ref($state->{sessions}) ne "HASH";
+    my %seen;
+    for my $key (keys %{$state->{sessions}}) {
+      my $s = $state->{sessions}{$key};
+      next unless ref($s) eq "HASH" && defined($s->{file}) && $s->{file} eq $artifact;
+      if ($key =~ /\A[0-9a-f]{16}\z/ && !$seen{$key}++) {
+        print "$key\n";
+      }
+      my $url = $s->{url} // "";
+      if ($url =~ m{/session/([0-9a-f]{16})(?:[?#\s]|\z)} && !$seen{$1}++) {
+        print "$1\n";
+      }
+    }
+  ' "$state_file" "$1" 2>/dev/null || true
+}
+
+# Exit 0 if stdin text (or decoded JSON file when --json-file <path> is given)
+# names the page path or any of its source/session ids with token boundaries.
+text_mentions_lavish_page() {  # <artifact> <source-id> <session-ids-nl> [--json-file <path>]
+  perl -MJSON::PP -e '
+    use strict;
+    use warnings;
+    my ($artifact, $source_id, $session_ids_nl, $mode, $json_path) = @ARGV;
+    my @ids = grep { length } ($source_id, split /\n/, ($session_ids_nl // ""));
+    my @texts;
+    if (defined($mode) && $mode eq "--json-file") {
+      open my $fh, "<", $json_path or exit 1;
+      local $/;
+      my $raw = <$fh>;
+      close $fh;
+      my $data = eval { decode_json($raw) };
+      if (!$@ && defined $data) {
+        my @stack = ($data);
+        while (@stack) {
+          my $cur = pop @stack;
+          if (ref($cur) eq "HASH") { push @stack, values %$cur }
+          elsif (ref($cur) eq "ARRAY") { push @stack, @$cur }
+          elsif (defined $cur && !ref($cur)) { push @texts, "$cur" }
+        }
+      } else {
+        push @texts, $raw;
+      }
+    } else {
+      local $/;
+      my $raw = <STDIN>;
+      push @texts, $raw if defined $raw;
+    }
+    for my $t (@texts) {
+      if (length($artifact) && $t =~ /(?<![A-Za-z0-9_.-])\Q$artifact\E(?![A-Za-z0-9_\/-]|\.[A-Za-z0-9_-])/) {
+        exit 0;
+      }
+      for my $tok (@ids) {
+        if ($t =~ /(?<![A-Za-z0-9_-])\Q$tok\E(?![A-Za-z0-9_-])/) {
+          exit 0;
+        }
+      }
+    }
+    exit 1;
+  ' "$@"
+}
+
+cmd_should_retire() {
+  local id=${1-} source_path artifact reg_mtime now_epoch bearings_board bearings_real
+  local inbox_dir closed_since='' file_mtime result_file session_ids held_list held_ids
+  local task_id brief_path show_out
+  [ -n "$id" ] || usage
+  fm_procevent_source_id_valid "$id" || return 1
+  now_epoch=${FM_LAVISH_IDLE_NOW_EPOCH-}
+  if [ -n "$now_epoch" ]; then
+    case "$now_epoch" in
+      *[!0-9]*) die "FM_LAVISH_IDLE_NOW_EPOCH must be a non-negative integer epoch: $now_epoch" ;;
+    esac
+  else
+    now_epoch=$(date +%s)
+  fi
+  source_path="$STATE/procevent/$id.source"
+  [ -f "$source_path" ] && [ ! -L "$source_path" ] || return 1
+  artifact=$(source_artifact_path "$source_path") || return 1
+  reg_mtime=$(perl -e 'my @st = stat($ARGV[0]) or exit 1; print "$st[9]\n"' "$source_path" 2>/dev/null) || return 1
+
+  bearings_board="$FM_HOME/.lavish/bearings-board.html"
+  if [ -e "$bearings_board" ]; then
+    bearings_real=$(perl -MCwd=realpath -e '$p = realpath($ARGV[0]); defined($p) or exit 1; print "$p\n"' "$bearings_board" 2>/dev/null || true)
+  else
+    bearings_real=$(perl -MCwd=realpath -e '
+      my $dir = $ARGV[0]; $dir =~ s{/[^/]*$}{};
+      my $p = realpath($dir); defined($p) or exit 1;
+      print "$p/bearings-board.html\n";
+    ' "$bearings_board" 2>/dev/null || true)
+  fi
+  if [ "$artifact" = "$bearings_board" ] || { [ -n "$bearings_real" ] && [ "$artifact" = "$bearings_real" ]; }; then
+    return 1
+  fi
+
+  inbox_dir=$(fm_procevent_inbox_dir "$STATE")
+  while IFS=$'\t' read -r file_mtime result_file; do
+    [ -n "$result_file" ] || continue
+    case "$(cmd_classify "$result_file" 2>/dev/null || true)" in
+      disconnected|ended)
+        [ -n "$closed_since" ] || closed_since=$file_mtime
+        ;;
+      *)
+        closed_since=''
+        ;;
+    esac
+  done < <(source_results_since_registration "$inbox_dir" "$id" "$reg_mtime")
+  [ -n "$closed_since" ] || return 1
+  [ $((now_epoch - closed_since)) -ge "$LAVISH_IDLE_STOP_SECONDS" ] || return 1
+
+  session_ids=$(lavish_session_ids_for_artifact "$artifact")
+  held_list=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-tasks-axi.sh" list --state held --fields hold_kind 2>/dev/null) || return 1
+  held_ids=$(printf '%s\n' "$held_list" | awk -F, '
+    /^  [A-Za-z0-9._-]+,/ {
+      tid = $1; sub(/^ +/, "", tid)
+      kind = $NF; sub(/[[:space:]]+$/, "", kind)
+      if ($2 != "done" && kind == "captain") print tid
+    }
+  ')
+  while IFS= read -r task_id; do
+    [ -n "$task_id" ] || continue
+    brief_path="$DATA/captain-briefs/$task_id.json"
+    if [ -f "$brief_path" ] && [ ! -L "$brief_path" ]; then
+      if text_mentions_lavish_page "$artifact" "$id" "$session_ids" --json-file "$brief_path"; then
+        return 1
+      fi
+    fi
+    show_out=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-tasks-axi.sh" show "$task_id" 2>/dev/null) || return 1
+    if printf '%s\n' "$show_out" | text_mentions_lavish_page "$artifact" "$id" "$session_ids"; then
+      return 1
+    fi
+  done <<< "$held_ids"
+  return 0
 }
 
 # The bounded quiet retry described in the header. The bound is a constant
@@ -1124,6 +1328,7 @@ case "${1-}" in
   poll)      shift; cmd_poll "$@" ;;
   deliver-reply) shift; cmd_deliver_reply "$@" ;;
   source-id) shift; cmd_source_id "$@" ;;
+  should-retire) shift; cmd_should_retire "$@" ;;
   classify)  shift; cmd_classify "$@" ;;
   terminal)  shift; cmd_terminal "$@" ;;
   silent)    shift; cmd_silent "$@" ;;

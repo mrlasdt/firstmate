@@ -3523,6 +3523,7 @@ On every cycle, the watcher's `reconcile`:
 - Republishes every captured result without a durable handled acknowledgement, regardless of earlier publication; with [`config/procevent-publish-once`](#process-event-publish-once-configprocevent-publish-once), it skips a result whose identical `check` wake is still queued.
 - Restarts a source whose owner is gone, which is repair for a crashed or stopped runner rather than the way a source keeps listening between rounds.
 - Stops this home's runner if its registration disappeared unexpectedly.
+- Retires a source its own adapter reports idle, through the adapter's `should-retire <source-id>` command (exit 0 is the only retire verdict; a missing command, an error, or any other exit keeps the source armed). A source blocked on an unacknowledged task-owned round or stranded under an undisplaceable claim is never asked. The Lavish adapter reports a page idle once its window has been closed (`disconnected` or `ended`) for 1 day since the current registration and no open captain-held task's write-up or `tasks-axi show` output names the page path, source id, or Lavish session id; the bearings board is never retired this way, and an unreadable backlog keeps the page armed. `bin/fm-procevent-lavish.sh --help` owns the exact rule.
 
 In supported steady state, a home with no registered source runs nothing, generates no state, and keeps its ordinary cadence.
 
