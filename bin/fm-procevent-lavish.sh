@@ -435,7 +435,7 @@ text_mentions_lavish_page() {  # <artifact> <source-id> <session-ids-nl> [--json
       push @texts, $raw if defined $raw;
     }
     for my $t (@texts) {
-      if (length($artifact) && $t =~ /(?<![A-Za-z0-9_.-])\Q$artifact\E(?![A-Za-z0-9_.\/-])/) {
+      if (length($artifact) && $t =~ /(?<![A-Za-z0-9_.-])\Q$artifact\E(?![A-Za-z0-9_\/-]|\.[A-Za-z0-9_-])/) {
         exit 0;
       }
       for my $tok (@ids) {

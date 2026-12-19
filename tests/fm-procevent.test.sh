@@ -6038,9 +6038,9 @@ mkdir -p "$IDLE_HOME/data/captain-briefs"
 cat > "$IDLE_HOME/data/captain-briefs/idle-hold-brief.json" <<EOF
 {
   "schema": "fm-captain-brief.v1",
-  "question": "Review $idle_brief_real?",
+  "question": "Review the page?",
   "why_it_matters": "Important",
-  "background": "See $idle_brief_real",
+  "background": "See $idle_brief_real.",
   "options": [{"value": "a", "label": "A", "consequence": "Do A"}],
   "recommend_value": "a",
   "recommend_reason": "Best"
