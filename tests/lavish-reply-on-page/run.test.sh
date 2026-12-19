@@ -90,11 +90,19 @@ assert_contains "$reply_err" "--agent-reply-file" "reply error did not name the 
 
 handled_err=''
 handled_rc=0
-handled_err=$(FM_HOME="$H_ARG" "$ROOT/bin/fm-procevent.sh" handled src-1 1 --no-reply 2>&1) || handled_rc=$?
-[ "$handled_rc" -eq 2 ] || fail "handled --no-reply without reason exited $handled_rc instead of 2"
+handled_err=$(FM_HOME="$H_ARG" "$ROOT/bin/fm-procevent.sh" handled src-1 1 --no-reply "answered in terminal" 2>&1) || handled_rc=$?
+[ "$handled_rc" -eq 2 ] || fail "handled --no-reply exited $handled_rc instead of 2"
 line_count=$(printf '%s\n' "$handled_err" | wc -l | tr -d ' ')
-[ "$line_count" -eq 1 ] || fail "handled --no-reply without reason dumped $line_count lines instead of one error line: $handled_err"
-assert_contains "$handled_err" "--no-reply" "handled error did not name --no-reply"
+[ "$line_count" -eq 1 ] || fail "handled --no-reply dumped $line_count lines instead of one error line: $handled_err"
+assert_contains "$handled_err" "--no-reply" "handled error did not name the unknown --no-reply option"
+
+noforres_err=''
+noforres_rc=0
+noforres_err=$(FM_HOME="$H_ARG" "$ROOT/bin/fm-procevent-lavish.sh" reply "$BOARD" --agent-reply-file "$REPLY_FILE" 2>&1) || noforres_rc=$?
+[ "$noforres_rc" -eq 2 ] || fail "reply without --for-result exited $noforres_rc instead of 2"
+line_count=$(printf '%s\n' "$noforres_err" | wc -l | tr -d ' ')
+[ "$line_count" -eq 1 ] || fail "reply without --for-result dumped $line_count lines instead of one error line: $noforres_err"
+assert_contains "$noforres_err" "--for-result" "reply error did not name the missing --for-result"
 pass "invalid argument combinations print one plain error line naming the problem and right command"
 
 # --- 2. Fixture replay of the four bearings-board captures (+ mix & ended) ---
@@ -124,17 +132,22 @@ assert_contains "$(cat "$REPLAY_LOG")" "reply $BOARD --agent-reply-file $REPLY_F
 ok_out=$(FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 1)
 assert_contains "$ok_out" "handled: $board_id 1" "note-only capture did not close after reply"
 
-# 2b. Captain message: refuses handled until reply (auto-targeting pending result), then succeeds
+# 2b. Captain message: a reply names its result; a second unanswered result stays refused
 seed_capture "$H_REPLAY" "$board_id" 2 "$FIXTURES/captain-message.result"
 refuse_rc=0
 FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 2 >/dev/null 2>&1 || refuse_rc=$?
 [ "$refuse_rc" -ne 0 ] || fail "captain-message capture allowed handled without a reply"
 
+seed_capture "$H_REPLAY" "$board_id" 8 "$FIXTURES/captain-message.result"
 PATH="$REPLAY_BIN:$PATH" FM_HOME="$H_REPLAY" \
-  "$ROOT/bin/fm-procevent-lavish.sh" reply "$BOARD" --agent-reply-file "$REPLY_FILE" >/dev/null
-[ -f "$H_REPLAY/state/procevent-inbox/$board_id.2.replied" ] || fail "reply without --for-result did not record pending result"
+  "$ROOT/bin/fm-procevent-lavish.sh" reply "$BOARD" --agent-reply-file "$REPLY_FILE" --for-result "$board_id" 2 >/dev/null
+[ -f "$H_REPLAY/state/procevent-inbox/$board_id.2.replied" ] || fail "reply did not record the named result"
+[ ! -e "$H_REPLAY/state/procevent-inbox/$board_id.8.replied" ] || fail "reply recorded a result it was not asked to answer"
 ok_out=$(FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 2)
 assert_contains "$ok_out" "handled: $board_id 2" "captain-message capture did not close after reply"
+refuse_rc=0
+FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 8 >/dev/null 2>&1 || refuse_rc=$?
+[ "$refuse_rc" -ne 0 ] || fail "a result the reply did not name was closed without its own reply"
 
 # 2c. Choice-plus-note (choice with non-empty note in Context data): refuses until reply, then succeeds
 seed_capture "$H_REPLAY" "$board_id" 3 "$FIXTURES/choice-plus-note.result"
@@ -167,17 +180,23 @@ ok_out=$(FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 6)
 assert_contains "$ok_out" "handled: $board_id 6" "ended-empty capture was blocked from closing"
 pass "four bearings-board capture shapes enforce reply-before-handled while choice-only and ended-empty close directly"
 
-# --- 3. Explicit --no-reply <reason> escape ---
-seed_capture "$H_REPLAY" "$board_id" 7 "$FIXTURES/captain-message.result"
-escape_out=$(FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 7 --no-reply "answered directly in person")
-assert_contains "$escape_out" "handled: $board_id 7" "--no-reply escape did not mark handled"
-replied_file="$H_REPLAY/state/procevent-inbox/$board_id.7.replied"
-[ -f "$replied_file" ] || fail "--no-reply did not record .replied marker"
-assert_contains "$(cat "$replied_file")" "mode=no-reply" "--no-reply did not record mode=no-reply"
-assert_contains "$(cat "$replied_file")" "reason=answered directly in person" "--no-reply did not record reason"
-repeat_out=$(FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 7)
-assert_contains "$repeat_out" "already-handled: $board_id 7" "repeat handled after --no-reply did not return already-handled"
-pass "explicit --no-reply escape records reason and closes the result"
+# --- 3. Ended session: a message closes with plain handled; failed checks refuse ---
+sed 's/status: feedback/status: ended/; s/session_ended: false/session_ended: true/' \
+  "$FIXTURES/captain-message.result" > "$TMP_ROOT/ended-message.result"
+seed_capture "$H_REPLAY" "$board_id" 7 "$TMP_ROOT/ended-message.result"
+ended_out=$(FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 7) \
+  || fail "an ended session's message could not be closed with plain handled"
+assert_contains "$ended_out" "handled: $board_id 7" "ended-session message did not close"
+[ ! -e "$H_REPLAY/state/procevent-inbox/$board_id.7.replied" ] || fail "closing an ended session recorded a reply"
+pass "an ended session's message closes with plain handled and no reply"
+
+seed_capture "$H_REPLAY" "$board_id" 9 "$FIXTURES/captain-message.result"
+rm -f -- "$H_REPLAY/state/procevent-inbox/$board_id.9.adapter"
+refuse_rc=0
+FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 9 >/dev/null 2>&1 || refuse_rc=$?
+[ "$refuse_rc" -ne 0 ] || fail "a capture with no readable adapter identity was closed unchecked"
+[ ! -e "$H_REPLAY/state/procevent-inbox/$board_id.9.handled" ] || fail "an unchecked capture was marked handled"
+pass "handled refuses a capture whose reply need cannot be determined"
 
 # --- 4. Existing --for <task> worker path remains unchanged ---
 H_WORKER="$TMP_ROOT/h-worker"

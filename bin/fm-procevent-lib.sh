@@ -1345,13 +1345,13 @@ fm_procevent_is_replied() {
 }
 
 # fm_procevent_mark_replied <state> <source-id> <sequence> <mode> [detail]
-# Durably record that a captured result received a page reply (`replied`) or
-# an explicit operator escape (`no-reply`). Atomic temp-file + chmod 0600 + mv.
+# Durably record that a captured result received a page reply (`replied`).
+# Atomic temp-file + chmod 0600 + mv.
 fm_procevent_mark_replied() {
   local state=$1 id=$2 seq=$3 mode=$4 detail=${5-} inbox result adapter_file marker tmp at
   fm_procevent_source_id_valid "$id" || return 2
   case "$seq" in ''|*[!0-9]*) return 2 ;; esac
-  case "$mode" in replied|no-reply) ;; *) return 2 ;; esac
+  case "$mode" in replied) ;; *) return 2 ;; esac
   if [ "${FM_PROCEVENT_CAPTURE_PINNED_INBOX:-}" = 1 ]; then
     inbox=.
   else
@@ -1371,11 +1371,7 @@ fm_procevent_mark_replied() {
     printf 'mode=%s\n' "$mode"
     printf 'source_id=%s\n' "$id"
     printf 'sequence=%s\n' "$seq"
-    if [ "$mode" = replied ]; then
-      [ -z "$detail" ] || printf 'artifact=%s\n' "$detail"
-    else
-      printf 'reason=%s\n' "$detail"
-    fi
+    [ -z "$detail" ] || printf 'artifact=%s\n' "$detail"
     printf 'at=%s\n' "$at"
   } > "$tmp" || ! chmod 0600 "$tmp" || ! mv -f -- "$tmp" "$marker"; then
     rm -f -- "$tmp"

@@ -3,7 +3,7 @@
 #
 # Usage:
 #   fm-procevent-lavish.sh arm <artifact.html> [--for <task-id>] [--agent-reply-file <path>]
-#   fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> [--for-result <source-id> <seq>]...
+#   fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result <source-id> <seq> [--for-result <source-id> <seq>]...
 #   fm-procevent-lavish.sh classify <result-file>
 #   fm-procevent-lavish.sh terminal <result-file>
 #   fm-procevent-lavish.sh silent <result-file>
@@ -311,9 +311,9 @@ cmd_arm() {
 }
 
 cmd_reply() {
-  local artifact='' reply_file='' id real state_resolved inbox result seq src_id
+  local artifact='' reply_file='' id real state_resolved inbox seq src_id
   local -a for_results=() recorded=()
-  local reply_usage="usage: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> [--for-result <source-id> <seq>]"
+  local reply_usage="usage: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result <source-id> <seq> [--for-result <source-id> <seq>]..."
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --agent-reply-file)
@@ -338,6 +338,7 @@ cmd_reply() {
   done
   [ -n "$artifact" ] || arg_error "reply requires <artifact.html>; $reply_usage"
   [ -n "$reply_file" ] || arg_error "reply requires --agent-reply-file <path>; $reply_usage"
+  [ "${#for_results[@]}" -gt 0 ] || arg_error "reply requires at least one --for-result <source-id> <seq>; $reply_usage"
   [ -f "$reply_file" ] && [ ! -L "$reply_file" ] && [ -r "$reply_file" ] \
     || die "agent reply file is not a readable regular file: $reply_file"
   command -v lavish-axi >/dev/null 2>&1 || die "lavish-axi is not installed"
@@ -367,29 +368,14 @@ cmd_reply() {
   apply_session_host "$artifact"
   post_lavish_reply "$artifact" "$reply_file"
   fm_procevent_source_lock_acquire "$id" || die "cannot lock source: $id"
-  if [ "${#for_results[@]}" -gt 0 ]; then
-    for pair in "${for_results[@]}"; do
-      seq=${pair#*:}
-      if ! fm_procevent_mark_replied "$STATE" "$id" "$seq" replied "$real"; then
-        fm_procevent_source_lock_release "$id"
-        die "reply was posted to the page, but failed to record .replied marker for $id $seq"
-      fi
-      recorded+=("$seq")
-    done
-  elif [ -d "$inbox" ]; then
-    for result in "$inbox"/"$id".*.result; do
-      [ -f "$result" ] && [ ! -L "$result" ] || continue
-      seq=${result%.result}
-      seq=${seq##*.}
-      case "$seq" in ''|*[!0-9]*) continue ;; esac
-      fm_procevent_is_handled "$STATE" "$id" "$seq" && continue
-      if ! fm_procevent_mark_replied "$STATE" "$id" "$seq" replied "$real"; then
-        fm_procevent_source_lock_release "$id"
-        die "reply was posted to the page, but failed to record .replied marker for $id $seq"
-      fi
-      recorded+=("$seq")
-    done
-  fi
+  for pair in "${for_results[@]}"; do
+    seq=${pair#*:}
+    if ! fm_procevent_mark_replied "$STATE" "$id" "$seq" replied "$real"; then
+      fm_procevent_source_lock_release "$id"
+      die "reply was posted to the page, but failed to record .replied marker for $id $seq"
+    fi
+    recorded+=("$seq")
+  done
   fm_procevent_source_lock_release "$id"
   printf 'replied: %s\n' "$id"
   printf 'artifact: %s\n' "$real"
@@ -1086,12 +1072,17 @@ cmd_read() {
 
 # Exit 0 when the captured result carries a captain message or an annotation
 # with a prompt/note (including a choice row whose fm-bearings-answer.v1 note
-# is non-empty), and exit 1 for choice-only, empty, ended, or non-feedback
-# results.
+# is non-empty) on a session that is still live, and exit 1 for choice-only,
+# empty, or non-feedback results and for any result of an ended session, where
+# `lavish-axi reply` cannot post. Every other status means the check failed.
 cmd_needs_reply() {
   local file=${1-} content_rc=0
   [ -n "$file" ] || arg_error "needs-reply requires <result-file>; usage: bin/fm-procevent-lavish.sh needs-reply <result-file>"
-  [ -f "$file" ] && [ ! -L "$file" ] || die "result file does not exist: $file"
+  if ! [ -f "$file" ] || [ -L "$file" ]; then
+    printf 'error: result file does not exist: %s\n' "$file" >&2
+    exit 3
+  fi
+  cmd_terminal "$file" && return 1
   result_has_queued_content "$file" || content_rc=$?
   case "$content_rc" in
     1) return 1 ;;
