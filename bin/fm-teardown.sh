@@ -47,7 +47,18 @@
 # mirror (a fork counts as a remote, so upstream-contribution PRs pushed to a
 # fork satisfy this in any mode; the mirror is not a forge), after
 # refresh_remote_refs has updated those refs from each remote when the local ones
-# do not show the work, OR - for a
+# do not show the work - EXCEPT that a normal ship task whose work is on one of
+# ORIGIN's branches has not landed until its PR is merged, because a pushed
+# branch whose PR was never merged is not in the default branch
+# (pushed_branch_pr_unmerged owns the rule). It needs the recorded pr=, or the PR
+# found for the branch, to be merged with the current work in its head, or the
+# content to be in the default branch already; an open, closed, or later-extended
+# PR refuses naming the PR, and a forge that cannot be read refuses as "could not
+# verify" rather than passing. It does not apply to a local-only task, a branch
+# on no origin branch (a fork or backup remote), a task recording
+# upstream_consent= (its upstream PR is the maintainers' to merge), forge=external,
+# a branch with no PR, or a Gerrit change - and --force skips it as it skips every
+# landed-work check. OR - for a
 # normal ship task whose commits are not so reachable - when its PR is merged and
 # the forge (GitHub, Forgejo, or - only when config/park-on-review or
 # config/auto-land opts this home in - a GitLab merge request) reports a PR head
@@ -1844,6 +1855,101 @@ work_is_landed() {
   content_in_default
 }
 
+# Reads whether the PR named by <target> is merged, for the pushed-branch
+# refusal's wording only. Sets PR_READ_STATE to merged, unmerged, or unknown (any
+# forge read error) and PR_READ_URL to the forge's own URL when it gave one, else
+# <target>. Reads the same forges pr_is_merged reads.
+PR_READ_STATE=
+PR_READ_URL=
+pr_read_state() {  # <target>
+  local target=$1 view state
+  PR_READ_STATE=unknown
+  PR_READ_URL=$target
+  if fm_pr_url_parse "$target" && [ "$FM_PR_PROVIDER" = forgejo ]; then
+    fm_pr_forgejo_read_record "$FM_PR_HOST" "$FM_PR_PATH" "$FM_PR_NUMBER" || return 0
+  elif gitlab_mr_landing_opted_in && fm_pr_url_parse "$target" && [ "$FM_PR_PROVIDER" = gitlab ]; then
+    fm_pr_gitlab_read_record "$FM_PR_HOST" "$FM_PR_PATH" "$FM_PR_NUMBER" || return 0
+  else
+    view=$(cd "$WT" && gh pr view "$target" --json state,url -q '.state + "\t" + .url' 2>/dev/null) || return 0
+    state=${view%%$'\t'*}
+    [ "$state" != "$view" ] || return 0
+    [ -z "${view#*$'\t'}" ] || PR_READ_URL=${view#*$'\t'}
+    case "$state" in
+      MERGED|merged) PR_READ_STATE=merged ;;
+      OPEN|CLOSED|open|closed) PR_READ_STATE=unmerged ;;
+    esac
+    return 0
+  fi
+  PR_READ_URL=$FM_PR_URL
+  case "$FM_PR_RECORD_MERGED" in
+    true) PR_READ_STATE=merged ;;
+    false) PR_READ_STATE=unmerged ;;
+  esac
+  return 0
+}
+
+# A commit on a remote branch is not a landed commit: a worker's pushed branch
+# whose PR was never merged is still only a proposal. For a ship task whose HEAD
+# is on one of origin's branches, this requires the task's PR (the recorded pr=,
+# or the one found for its branch) to be merged with the current work in its head,
+# or the content to be in the default branch already (pr_is_merged, then
+# content_in_default). Returns 0 when that holds or the check does not apply, and 1
+# with PUSHED_PR_REFUSAL naming why: unmerged (the PR is open, closed, or lacks the
+# current work) or unverified (the forge could not be read, or the git proof is
+# unavailable). PUSHED_PR_TARGET and PR_READ_URL carry what the refusal names.
+# Not applicable, so no forge call: HEAD is on no origin branch (only a fork or
+# backup remote holds it, whose PR is another repository's to merge), the task
+# records upstream_consent= (an upstream contribution whose PR the maintainers
+# merge), forge=external, no PR exists for the branch, or the recorded PR is on a
+# forge this home has no merged-read for (Gerrit, or GitLab without the opt-in).
+PUSHED_PR_REFUSAL=
+PUSHED_PR_TARGET=
+pushed_branch_pr_unmerged() {  # <branch>
+  local branch=$1 refs default lookup_rc target
+  PUSHED_PR_REFUSAL=
+  PUSHED_PR_TARGET=
+  PR_READ_STATE=
+  PR_READ_URL=
+  CONTENT_LANDED_PROOF_ERROR=
+  [ -z "$(fm_meta_get "$META" upstream_consent)" ] || return 0
+  [ "$(fm_meta_get "$META" forge)" != external ] || return 0
+  if ! refs=$(git -C "$WT" for-each-ref --format='%(refname)' --contains HEAD refs/remotes/origin/ 2>/dev/null); then
+    PUSHED_PR_REFUSAL=unverified
+    return 1
+  fi
+  refs=$(printf '%s\n' "$refs" | grep -vxF -e refs/remotes/origin/HEAD -e '' || true)
+  [ -n "$refs" ] || return 0
+  default=${BASE_BRANCH:-$(default_branch || true)}
+  if [ -n "$default" ] && printf '%s\n' "$refs" | grep -qxF "refs/remotes/origin/$default"; then
+    return 0
+  fi
+  if [ -n "$PR_URL" ]; then
+    target=$PR_URL
+  else
+    lookup_rc=0
+    target=$(fm_pr_number_from_branch "$WT" "$branch") || lookup_rc=$?
+    case "$lookup_rc" in
+      0) ;;
+      1) return 0 ;;
+      *) PUSHED_PR_REFUSAL=unverified; return 1 ;;
+    esac
+  fi
+  if fm_pr_url_parse "$target"; then
+    case "$FM_PR_PROVIDER" in
+      gerrit) return 0 ;;
+      gitlab) gitlab_mr_landing_opted_in || return 0 ;;
+    esac
+  fi
+  PUSHED_PR_TARGET=$target
+  work_is_landed "$branch" && return 0
+  pr_read_state "$target"
+  case "$PR_READ_STATE" in
+    unknown) PUSHED_PR_REFUSAL=unverified ;;
+    *) PUSHED_PR_REFUSAL=unmerged ;;
+  esac
+  return 1
+}
+
 # The completion links this teardown already holds locally. A retained scout
 # keeps its report as the held deliverable, while a force-closed scout is
 # recorded as discarded with no report. A local-only ship lands on local main,
@@ -2226,7 +2332,7 @@ read_worktree_dirt() {
 }
 
 validate_worktree_teardown_safety() {
-  local dirty unpushed_raw unpushed DEFAULT unmerged_raw unmerged branch
+  local dirty unpushed_raw unpushed DEFAULT unmerged_raw unmerged branch shown
   [ -d "$WT" ] || return 0
   [ "$FORCE" != "--force" ] || return 0
   case "$KIND" in
@@ -2300,6 +2406,33 @@ validate_worktree_teardown_safety() {
       printf 'unpushed commits:\n%s\n' "$unpushed" >&2
       report_remote_refresh_failure
       echo "Push the branch, land its PR, or get the captain's explicit OK to discard, then --force." >&2
+      return 1
+    fi
+  elif [ "$MODE" != local-only ]; then
+    # Everything is committed and on a remote, which still is not landed until
+    # the PR is merged (pushed_branch_pr_unmerged owns the rule and its carve-outs).
+    branch=${TEARDOWN_WORKTREE_BRANCH_FOR_SAFETY:-}
+    if [ -z "$branch" ]; then
+      branch=$(git -C "$WT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)
+      TEARDOWN_WORKTREE_BRANCH_FOR_SAFETY=$branch
+    fi
+    if ! pushed_branch_pr_unmerged "$branch"; then
+      shown=${PR_READ_URL:-$PUSHED_PR_TARGET}
+      case "$PUSHED_PR_TARGET" in
+        ''|*[!0-9]*) ;;
+        *) shown="PR #$PUSHED_PR_TARGET for branch $branch ($shown)" ;;
+      esac
+      if [ "$PUSHED_PR_REFUSAL" = unverified ]; then
+        echo "REFUSED: could not verify that the PR for pushed worktree $WT is merged${PUSHED_PR_TARGET:+: ${shown:-$PUSHED_PR_TARGET}}." >&2
+        [ -z "${CONTENT_LANDED_PROOF_ERROR:-}" ] || echo "Content check unavailable: $CONTENT_LANDED_PROOF_ERROR." >&2
+        echo "Could not verify the forge state, so this verdict did not read the work as landed; retry once the forge is reachable, or get the captain's explicit OK to discard, then --force." >&2
+      elif [ "$PR_READ_STATE" = merged ]; then
+        echo "REFUSED: worktree $WT is pushed, but its merged PR does not contain the branch's current commits: ${shown}." >&2
+        echo "Land the later commits, or get the captain's explicit OK to discard, then --force." >&2
+      else
+        echo "REFUSED: worktree $WT is pushed, but its PR is not merged: ${shown}." >&2
+        echo "A commit on a remote branch is not landed work. Merge the PR, or get the captain's explicit OK to discard, then --force." >&2
+      fi
       return 1
     fi
   fi
