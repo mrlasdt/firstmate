@@ -246,3 +246,24 @@ PATH="$REPLAY_BIN:$PATH" FM_HOME="$H_WORKER" \
   "$ROOT/bin/fm-procevent-lavish.sh" retire "$BOARD" >/dev/null 2>&1 \
   || fail "retire stayed blocked after every captured round was handled"
 pass "a message stuck before the session ended no longer blocks retiring the worker-owned board"
+
+# Re-arming a worker-owned board acknowledges its open round, so it owes the same page reply as `handled`
+BOARD2="$TMP_ROOT/board2.html"
+printf '<h1>Worker board</h1>\n' > "$BOARD2"
+board2_id=$("$ROOT/bin/fm-procevent-lavish.sh" source-id "$BOARD2")
+lavish_session "$BOARD2"
+rearm() {  # [extra listener args...]
+  PATH="$REPLAY_BIN:$PATH" FM_HOME="$H_WORKER" "$ROOT/bin/fm-procevent.sh" \
+    register-task lavish "$board2_id" worker-1 -- "$ROOT/bin/fm-procevent-lavish.sh" poll "$BOARD2" "$@"
+}
+rearm >/dev/null || fail "worker-owned board could not be registered for the re-arm test"
+seed_capture "$H_WORKER" "$board2_id" 1 "$FIXTURES/captain-message.result"
+rearm_rc=0
+rearm >/dev/null 2>&1 || rearm_rc=$?
+[ "$rearm_rc" -ne 0 ] || fail "re-arm closed a live round carrying a message with no reply"
+[ ! -e "$H_WORKER/state/procevent-inbox/$board2_id.1.handled" ] || fail "refused re-arm still marked the round handled"
+rearm_out=$(rearm --agent-reply-file "$REPLY_FILE") || fail "re-arm with a reply file was refused"
+assert_contains "$rearm_out" "registered: $board2_id" "re-arm with a reply file did not register"
+[ -e "$H_WORKER/state/procevent-inbox/$board2_id.1.handled" ] || fail "re-arm with a reply did not acknowledge the round"
+[ -e "$H_WORKER/state/procevent-inbox/$board2_id.1.replied" ] || fail "re-arm with a reply did not record the reply"
+pass "worker-owned re-arm refuses a live message without a reply and records the reply when given"

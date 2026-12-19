@@ -599,7 +599,7 @@ cmd_register() {
 cmd_register_task() {
   local adapter=${1-} id=${2-} task=${3-} sep=${4-} result pending pending_adapter
   local reply_source='' reply_dest='' stale arg i adopting=0 pending_owner prior_record=''
-  local pending_rounds=0 delivered
+  local pending_rounds=0 delivered has_reply=0 owed_rc seq
   local -a argv=() kept=()
   shift 4 2>/dev/null || usage
   [ "$adapter" = lavish ] || die "register-task is reserved for the Lavish adapter"
@@ -610,7 +610,10 @@ cmd_register_task() {
   [ "$#" -ge 1 ] || die "register-task needs at least one argv element after --"
   argv=("$@")
   for arg in "${argv[@]}"; do
-    case "$arg" in *$'\n'*) die "argv elements cannot contain newlines" ;; esac
+    case "$arg" in
+      *$'\n'*) die "argv elements cannot contain newlines" ;;
+      --agent-reply-file) has_reply=1 ;;
+    esac
   done
   [ -f "$(adapter_script "$adapter")" ] || die "no installed adapter for: $adapter"
   state_root_bind create || die "cannot safely prepare the process-event state root"
@@ -645,6 +648,12 @@ cmd_register_task() {
     if [ -n "$pending_adapter" ] && adapter_result_is_terminal "$pending_adapter" "$pending"; then
       fm_procevent_source_lock_release "$id"
       die "cannot re-arm terminal Lavish result $pending; stop and conclude the review"
+    fi
+    owed_rc=0
+    result_reply_owed "$id" "$(fm_procevent_result_sequence "$pending")" "$adapter" "$pending" || owed_rc=$?
+    if [ "$owed_rc" -ne 1 ] && { [ "$owed_rc" -ne 0 ] || [ "$has_reply" -eq 0 ]; }; then
+      fm_procevent_source_lock_release "$id"
+      die "cannot re-arm source $id: captured round $pending carries a message or note with no recorded reply; re-arm with --agent-reply-file <path> to reply on the page"
     fi
   done < <(source_pending "$id")
   if [ "$adopting" -eq 0 ] && [ "$pending_rounds" -eq 0 ]; then
@@ -726,7 +735,18 @@ cmd_register_task() {
   while IFS= read -r pending; do
     [ -n "$pending" ] || continue
     result=$pending
-    fm_procevent_mark_handled "$STATE" "$id" "$(fm_procevent_result_sequence "$result")" >/dev/null 2>&1 || {
+    seq=$(fm_procevent_result_sequence "$result")
+    owed_rc=0
+    result_reply_owed "$id" "$seq" "$adapter" "$result" || owed_rc=$?
+    if [ "$owed_rc" -eq 0 ]; then
+      fm_procevent_mark_replied "$STATE" "$id" "$seq" replied >/dev/null 2>&1 || {
+        [ -z "$prior_record" ] || mv -f -- "$prior_record" "$(source_file "$id")"
+        [ -z "$reply_dest" ] || rm -f -- "$reply_dest"
+        fm_procevent_source_lock_release "$id"
+        die "cannot record the reply for captured round: $result"
+      }
+    fi
+    fm_procevent_mark_handled "$STATE" "$id" "$seq" >/dev/null 2>&1 || {
       [ -z "$prior_record" ] || mv -f -- "$prior_record" "$(source_file "$id")"
       [ -z "$reply_dest" ] || rm -f -- "$reply_dest"
       fm_procevent_source_lock_release "$id"
@@ -2422,6 +2442,23 @@ later_capture_terminal() {  # <source-id> <sequence>
   return 1
 }
 
+# Exit 0 = the captured result still owes a page reply (it needs one, none is
+# recorded, and its session is not known to have ended), 1 = nothing is owed,
+# 2 = the check could not complete.
+result_reply_owed() {  # <source-id> <sequence> <adapter> <result-file>
+  local id=$1 seq=$2 adapter=$3 result=$4 rc=0
+  adapter_result_needs_reply "$adapter" "$result" || rc=$?
+  case "$rc" in
+    0)
+      fm_procevent_is_replied "$STATE" "$id" "$seq" && return 1
+      later_capture_terminal "$id" "$seq" && return 1
+      return 0
+      ;;
+    1) return 1 ;;
+  esac
+  return 2
+}
+
 cmd_handled() {
   local id='' seq=''
   local status result='' result_adapter='' conclude=0 registration='' retained='' needs_reply_rc
@@ -2456,13 +2493,11 @@ cmd_handled() {
         die "refusing to mark $id $seq handled: the captured result has no readable adapter identity, so whether it needs a page reply cannot be checked"
       fi
       needs_reply_rc=0
-      adapter_result_needs_reply "$result_adapter" "$result" || needs_reply_rc=$?
+      result_reply_owed "$id" "$seq" "$result_adapter" "$result" || needs_reply_rc=$?
       case "$needs_reply_rc" in
         0)
-          if ! fm_procevent_is_replied "$STATE" "$id" "$seq" && ! later_capture_terminal "$id" "$seq"; then
-            fm_procevent_source_lock_release "$id"
-            die "refusing to mark $id $seq handled: $result_adapter result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result $id $seq"
-          fi
+          fm_procevent_source_lock_release "$id"
+          die "refusing to mark $id $seq handled: $result_adapter result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result $id $seq"
           ;;
         1) ;;
         *)
