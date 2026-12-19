@@ -1,0 +1,17 @@
+--- no holds, closed ~0s
+plain +0s => should-retire rc=1 (KEEP)
+--- no holds, 86399s after capture-ish
+plain +86350s => should-retire rc=1 (KEEP)
+--- 1 day + 5s
+plain +86405s => should-retire rc=0 (RETIRE)
+board +86405s => should-retire rc=1 (KEEP)
+fresh +86405s => should-retire rc=0 (RETIRE)
+reconn +86405s => should-retire rc=1 (KEEP)
+--- with 3 open captain holds, +1d5s
+plain +86405s => should-retire rc=0 (RETIRE)
+heldjson +86405s => should-retire rc=1 (KEEP)
+heldsent +86405s => should-retire rc=1 (KEEP)
+heldbody +86405s => should-retire rc=1 (KEEP)
+--- non-captain / done hold does not protect: close h-sent
+heldsent +86405s => should-retire rc=0 (RETIRE)
+/private/tmp/sr.wTVZH7

@@ -1,0 +1,4 @@
+ok - lavish idle stop retires pages closed for 1 day without open decisions while keeping holds and bearings board
+
+all procevent tests passed
+bash $T  16.10s user 20.42s system 36% cpu 1:39.47 total

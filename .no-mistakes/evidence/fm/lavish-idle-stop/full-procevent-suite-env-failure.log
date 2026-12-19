@@ -1,0 +1,2 @@
+not ok - reconcile confirmed a detached start without running the source command
+exit=1
