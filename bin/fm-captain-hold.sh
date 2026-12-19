@@ -68,9 +68,9 @@
 # given, the write-up's `question` field on line 2). Every line break inside
 # the reason or the question is first turned into a single space, so line 1 is
 # always the whole reason and line 2 the whole question. A local-route secondmate
-# writing into the shared task store is governed by its primary home's
-# `config/hold-write-check` while `FM_HOME` still names the secondmate home; a
-# remote-route or legacy secondmate uses its own home's config. Exit 0 proceeds
+# is governed by its primary home's `config/hold-write-check` while `FM_HOME`
+# still names the secondmate home; a remote-route secondmate, or one with no
+# parent record, uses its own home's config. Exit 0 proceeds
 # unchanged; any nonzero exit, missing or non-executable path, malformed config,
 # or timeout (`FM_HOLD_WRITE_CHECK_TIMEOUT_SECS`, default 10s) refuses the hold,
 # prints the checker's stderr, writes nothing, and exits nonzero.
@@ -491,10 +491,8 @@ tasks_axi() {
   root=$(fm_backlog_root "$data") || fail "$FM_BACKLOG_TRANSITION_ERROR"
   backend=$(fm_tasks_axi_backend "$root") || return 2
   if [ "$backend" = markdown ]; then
-    # Every markdown write goes through the one wrapper that owns the shared
-    # list's write lock and a secondmate's owner filter (bin/fm-tasks-axi.sh).
-    # It addresses the same configured data directory, so no --file is passed.
-    FM_DATA_OVERRIDE=$data "$SCRIPT_DIR/fm-tasks-axi.sh" "$@"
+    file=$(fm_backlog_file "$data") || fail "$FM_BACKLOG_TRANSITION_ERROR"
+    (cd "$root" && tasks-axi "$@" --file "$file")
   else
     (cd "$root" && tasks-axi "$@")
   fi
@@ -1225,14 +1223,17 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how> <origi
 }
 
 resolve_hold_write_check_config() {
-  local abs_data
-  abs_data=$(fm_backlog_data_absolute "$DATA") || fail "data directory cannot be resolved: $DATA"
-  fm_shared_backlog_resolve "$abs_data" || fail "$FM_BACKLOG_TRANSITION_ERROR"
-  if [ -n "$FM_SHARED_BACKLOG_OWNER" ]; then
-    printf '%s/config/hold-write-check\n' "${FM_SHARED_BACKLOG_DATA%/data}"
-  else
-    printf '%s/hold-write-check\n' "$CONFIG"
+  local record=$FM_HOME/.fm-secondmate-parent
+  if fm_parent_channel_home_id "$FM_HOME" >/dev/null 2>&1 && { [ -e "$record" ] || [ -L "$record" ]; }; then
+    fm_secondmate_parent_record_parse "$record" || fail "secondmate parent record is unreadable: $record"
+    if [ "$FM_SECONDMATE_PARENT_ROUTE" = local ]; then
+      [ -d "$FM_SECONDMATE_PARENT_HOME" ] \
+        || fail "secondmate parent home is not an existing directory: $FM_SECONDMATE_PARENT_HOME"
+      printf '%s/config/hold-write-check\n' "$FM_SECONDMATE_PARENT_HOME"
+      return 0
+    fi
   fi
+  printf '%s/hold-write-check\n' "$CONFIG"
 }
 
 run_hold_write_check() {  # <task-id> <reason> <has-brief> [brief-question]

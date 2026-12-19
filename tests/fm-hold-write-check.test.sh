@@ -265,8 +265,8 @@ SH
   [ "$rc" -ne 0 ] || fail "local-route secondmate was not refused by primary config"
   assert_contains "$err" "primary checker refused mate hold" \
     "local-route secondmate did not print primary checker stderr"
-  if tasks_in "$parent" show mate-refused >/dev/null 2>&1; then
-    fail "refused local-route secondmate hold wrote to primary backlog"
+  if tasks_in "$local_mate" show mate-refused >/dev/null 2>&1; then
+    fail "refused local-route secondmate hold wrote to the secondmate backlog"
   fi
   assert_contains "$(cat "$log")" "ARG=mate-refused FM_HOME=$local_mate" \
     "checker did not receive local-route secondmate FM_HOME on refusal"
@@ -290,6 +290,21 @@ SH
   pass "local-route secondmate uses primary config with own FM_HOME while remote/legacy use own config"
 }
 
+test_local_secondmate_with_missing_parent_home_refuses() {
+  local mate missing err rc=0
+  missing="$TMP_ROOT/moved-primary"
+  mate=$(make_secondmate_fixture orphan-mate local "$missing")
+
+  err=$(run_captain "$mate" hold mate-orphan --title "Orphan mate" \
+    --reason "Should refuse" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "local-route secondmate held despite a missing parent home"
+  assert_contains "$err" "$missing" "missing parent home refusal did not name the parent home"
+  if tasks_in "$mate" show mate-orphan >/dev/null 2>&1; then
+    fail "hold with a missing parent home created a task"
+  fi
+  pass "local-route secondmate with a missing parent home refuses the hold"
+}
+
 test_absent_config_preserves_default_behavior
 test_allow_passes_contract_inputs_and_runs_on_rehold
 test_multiline_reason_and_question_are_flattened_to_two_lines
@@ -297,3 +312,4 @@ test_refuse_writes_nothing_and_prints_stderr
 test_missing_or_non_executable_checker_refuses
 test_timeout_refuses_and_writes_nothing
 test_local_secondmate_uses_primary_config_with_own_fm_home
+test_local_secondmate_with_missing_parent_home_refuses
