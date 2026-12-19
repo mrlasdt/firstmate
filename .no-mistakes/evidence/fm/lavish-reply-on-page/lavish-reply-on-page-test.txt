@@ -1,0 +1,8 @@
+ok - invalid argument combinations print one plain error line naming the problem and right command
+ok - four bearings-board capture shapes enforce reply-before-handled while choice-only and ended-empty close directly
+ok - an ended session's message closes with plain handled and no reply
+ok - handled refuses a capture whose reply need cannot be determined
+ok - an unreplied message closes once a later capture shows the session ended
+ok - existing --for <task> worker reply path remains unchanged
+ok - a message stuck before the session ended no longer blocks retiring the worker-owned board
+ok - worker-owned re-arm refuses a live message without a reply and records the reply when given

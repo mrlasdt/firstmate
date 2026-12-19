@@ -1,0 +1,71 @@
+== S1: firstmate-owned page; captain message captured
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 1
+error: refusing to mark lavish-af02984b22161af4 1 handled: lavish result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result lavish-af02984b22161af4 1
+[exit=1]
+
+== S2: documented route without --for prints one line, not usage
+$ {run-worktree}/bin/fm-procevent-lavish.sh arm /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/board.html --agent-reply-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/reply.md
+error: arm --agent-reply-file requires --for <task-id>; for a firstmate-owned page, use: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path>
+[exit=2]
+
+== S3: --no-reply escape removed
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 1 --no-reply answered in terminal
+error: unknown option for handled: --no-reply; usage: bin/fm-procevent.sh handled <source-id> <sequence>
+[exit=2]
+
+== S4: reply without --for-result refused
+$ {run-worktree}/bin/fm-procevent-lavish.sh reply /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/board.html --agent-reply-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/reply.md
+error: reply requires at least one --for-result <source-id> <seq>; usage: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result <source-id> <seq> [--for-result <source-id> <seq>]...
+[exit=2]
+
+== S5: reply on page for result 1, then handled closes
+$ {run-worktree}/bin/fm-procevent-lavish.sh reply /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/board.html --agent-reply-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/reply.md --for-result lavish-af02984b22161af4 1
+replied: lavish-af02984b22161af4
+artifact: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/lrp-live.3wtuG5/board.html
+recorded-result: lavish-af02984b22161af4 1
+[exit=0]
+
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 1
+handled: lavish-af02984b22161af4 1
+[exit=0]
+
+== S6: second note not covered by reply to first stays refused
+$ {run-worktree}/bin/fm-procevent-lavish.sh reply /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/board.html --agent-reply-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/reply.md --for-result lavish-af02984b22161af4 2
+replied: lavish-af02984b22161af4
+artifact: /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/lrp-live.3wtuG5/board.html
+recorded-result: lavish-af02984b22161af4 2
+[exit=0]
+
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 3
+error: refusing to mark lavish-af02984b22161af4 3 handled: lavish result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result lavish-af02984b22161af4 3
+[exit=1]
+
+== S7: feedback{text} live capture needs reply
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 4
+error: refusing to mark lavish-af02984b22161af4 4 handled: lavish result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result lavish-af02984b22161af4 4
+[exit=1]
+
+== S8: choice-only closes directly
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 5
+handled: lavish-af02984b22161af4 5
+[exit=0]
+
+== S9: unreadable adapter identity refuses
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 6
+error: refusing to mark lavish-af02984b22161af4 6 handled: the captured result has no readable adapter identity, so whether it needs a page reply cannot be checked
+[exit=1]
+
+== S10: stuck result released after later ended capture
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 7
+error: refusing to mark lavish-af02984b22161af4 7 handled: lavish result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result lavish-af02984b22161af4 7
+[exit=1]
+
+$ {run-worktree}/bin/fm-procevent.sh handled lavish-af02984b22161af4 7
+handled: lavish-af02984b22161af4 7
+[exit=0]
+
+== lavish-axi calls logged:
+--version
+reply /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/board.html --agent-reply-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/reply.md
+--version
+reply /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/board.html --agent-reply-file /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//lrp-live.3wtuG5/reply.md
