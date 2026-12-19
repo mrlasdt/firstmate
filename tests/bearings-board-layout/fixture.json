@@ -1,0 +1,39 @@
+{
+  "schema": "fm-bearings-board.v1",
+  "generated": "2026-12-19T09:00:00Z",
+  "captains_call": [
+    {"key": "d1", "type": "decision", "title": "S101 Pick the retry policy", "repo": "acme/api", "recommend_value": "backoff",
+     "options": [{"value": "backoff", "label": "Exponential backoff", "hint": "h1"}, {"value": "fixed", "label": "Fixed delay", "hint": "h2"}],
+     "brief": {"schema": "fm-captain-brief.v1", "question": "QUESTION-1 Which retry policy ships?", "why_it_matters": "WHY-1 Retries hit the rate limit.", "background": "BG-MARKER-1 Long background paragraph one. It has several sentences. Another one here.",
+       "options": [{"value": "backoff", "label": "Exponential backoff", "consequence": "CONSEQ-1A Gentler on the API."}, {"value": "fixed", "label": "Fixed delay", "consequence": "CONSEQ-1B Simple but bursty."}],
+       "recommend_value": "backoff", "recommend_reason": "REASON-1 Backoff avoids thundering herds.", "asked": "2026-12-18", "report": "/tmp/r1.md"}},
+    {"key": "d2", "type": "decision", "title": "S102 Drop the legacy endpoint?", "repo": "acme/web", "recommend_value": "drop",
+     "options": [{"value": "drop", "label": "Drop it", "hint": "h1"}, {"value": "keep", "label": "Keep it", "hint": "h2"}, {"value": "later", "label": "Revisit later", "hint": "h3"}],
+     "brief": {"schema": "fm-captain-brief.v1", "question": "QUESTION-2 Drop the legacy endpoint?", "why_it_matters": "WHY-2 Costs maintenance.", "background": "BG-MARKER-2 Long background paragraph two. More sentences follow. And more.",
+       "options": [{"value": "drop", "label": "Drop it", "consequence": "CONSEQ-2A Breaks old clients."}, {"value": "keep", "label": "Keep it", "consequence": "CONSEQ-2B Keeps cost."}, {"value": "later", "label": "Revisit later", "consequence": "CONSEQ-2C Defers."}],
+       "recommend_value": "drop", "recommend_reason": "REASON-2 Usage is under one percent.", "asked": "2026-12-17"}},
+    {"key": "d3", "type": "decision", "title": "S103 Rename the config key", "repo": "acme/cli", "recommend_value": "rename",
+     "options": [{"value": "rename", "label": "Rename", "hint": "h1"}, {"value": "alias", "label": "Alias both", "hint": "h2"}],
+     "brief": {"schema": "fm-captain-brief.v1", "question": "QUESTION-3 Rename the config key?", "why_it_matters": "WHY-3 Naming is confusing.", "background": "BG-MARKER-3 Long background paragraph three. Yet more sentences. Final one.",
+       "options": [{"value": "rename", "label": "Rename", "consequence": "CONSEQ-3A Clean but breaking."}, {"value": "alias", "label": "Alias both", "consequence": "CONSEQ-3B Safe, clutter."}],
+       "recommend_value": "alias", "recommend_reason": "REASON-3 Aliasing avoids breakage."}}
+  ],
+  "underway": [
+    {"id": "u1", "name": "Underway one", "state": "working", "doing": "building", "kind": "ship", "repo": "acme/api"},
+    {"id": "u2", "name": "Underway two", "state": "paused", "doing": "waiting", "kind": "scout", "repo": "acme/web"},
+    {"id": "u3", "name": "Underway three", "state": "working", "doing": "testing", "kind": "ship", "repo": "acme/cli"}
+  ],
+  "landed": [
+    {"id": "l1", "what": "Landed one", "owner": "ship", "repo": "acme/api"},
+    {"id": "l2", "what": "Landed two", "owner": "ship", "repo": "acme/web"},
+    {"id": "l3", "what": "Landed three", "owner": "ship", "repo": "acme/cli"},
+    {"id": "l4", "what": "Landed four", "owner": "ship", "repo": "acme/api"}
+  ],
+  "charted": [
+    {"id": "c1", "title": "Charted one", "reason": "", "dispatchable": true, "repo": "acme/api"},
+    {"id": "c2", "title": "Charted two", "reason": "waits on c1", "dispatchable": false, "repo": "acme/web"},
+    {"id": "c3", "title": "Charted three", "reason": "", "dispatchable": true, "repo": "acme/cli"},
+    {"id": "c4", "title": "Charted four", "reason": "", "dispatchable": true, "repo": "acme/cli"},
+    {"id": "c5", "title": "Charted five", "reason": "", "dispatchable": true, "repo": "acme/cli"}
+  ]
+}
