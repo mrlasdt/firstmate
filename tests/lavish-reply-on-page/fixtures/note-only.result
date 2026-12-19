@@ -1,0 +1,6 @@
+session:
+  file: /bearings-board.html
+  status: feedback
+  session_ended: false
+prompts[1]{uid,prompt,selector,tag,text}:
+  "ann-1","Please clarify why this task is still open","section#queue > article:nth-of-type(1)",note,"Task alpha"

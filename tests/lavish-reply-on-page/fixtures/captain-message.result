@@ -1,0 +1,6 @@
+session:
+  file: /bearings-board.html
+  status: feedback
+  session_ended: false
+prompts[1]{uid,prompt,selector,tag,text}:
+  "","why didnt you reply on the board?","",message,Freeform message

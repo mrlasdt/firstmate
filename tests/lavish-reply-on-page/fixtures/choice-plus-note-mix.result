@@ -1,0 +1,7 @@
+session:
+  file: /bearings-board.html
+  status: feedback
+  session_ended: false
+prompts[2]{uid,prompt,selector,tag,text}:
+  "3","Headline: f1-when-fp-gold\n\nContext data:\n{\n  \"schema\": \"fm-bearings-answer.v1\",\n  \"question\": \"sample-headline-call\",\n  \"selection\": \"f1-when-fp-gold\",\n  \"note\": \"\"\n}","section#call > form:nth-of-type(2)",choice,"Headline: f1-when-fp-gold"
+  "ann-2","Also update the summary note","section#summary > p",note,"Summary"

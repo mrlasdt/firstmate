@@ -321,6 +321,7 @@ case "${1-}" in
   poll)      shift; cmd_poll "$@" ;;
   classify)  shift; cmd_classify "$@" ;;
   terminal)  shift; cmd_terminal "$@" ;;
+  needs-reply) exit 1 ;;
   source-id) shift; cmd_source_id "${1-}" ;;
   retire)    shift; cmd_retire "$@" ;;
   ''|-h|--help|help) usage ;;

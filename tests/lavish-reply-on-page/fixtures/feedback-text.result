@@ -1,0 +1,6 @@
+session:
+  file: /bearings-board.html
+  status: feedback
+  session_ended: false
+feedback[1]{text}:
+  "why no reply on the page?"

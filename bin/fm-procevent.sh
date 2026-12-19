@@ -301,6 +301,7 @@ STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 . "$SCRIPT_DIR/fm-backend.sh"
 
 die() { printf 'error: %s\n' "$1" >&2; exit 1; }
+arg_error() { printf 'error: %s\n' "$1" >&2; exit 2; }
 usage() { sed -n '2,/^set -u$/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 
 case "${1-}" in ''|-h|--help|help) usage ;; esac
@@ -617,7 +618,7 @@ cmd_register() {
 cmd_register_task() {
   local adapter=${1-} id=${2-} task=${3-} sep=${4-} result pending pending_adapter
   local reply_source='' reply_dest='' stale arg i adopting=0 pending_owner prior_record=''
-  local pending_rounds=0 delivered
+  local pending_rounds=0 delivered has_reply=0 owed_rc seq
   local -a argv=() kept=()
   shift 4 2>/dev/null || usage
   [ "$adapter" = lavish ] || die "register-task is reserved for the Lavish adapter"
@@ -628,7 +629,10 @@ cmd_register_task() {
   [ "$#" -ge 1 ] || die "register-task needs at least one argv element after --"
   argv=("$@")
   for arg in "${argv[@]}"; do
-    case "$arg" in *$'\n'*) die "argv elements cannot contain newlines" ;; esac
+    case "$arg" in
+      *$'\n'*) die "argv elements cannot contain newlines" ;;
+      --agent-reply-file) has_reply=1 ;;
+    esac
   done
   [ -f "$(adapter_script "$adapter")" ] || die "no installed adapter for: $adapter"
   state_root_bind create || die "cannot safely prepare the process-event state root"
@@ -663,6 +667,12 @@ cmd_register_task() {
     if [ -n "$pending_adapter" ] && adapter_result_is_terminal "$pending_adapter" "$pending"; then
       fm_procevent_source_lock_release "$id"
       die "cannot re-arm terminal Lavish result $pending; stop and conclude the review"
+    fi
+    owed_rc=0
+    result_reply_owed "$id" "$(fm_procevent_result_sequence "$pending")" "$adapter" "$pending" || owed_rc=$?
+    if [ "$owed_rc" -ne 1 ] && { [ "$owed_rc" -ne 0 ] || [ "$has_reply" -eq 0 ]; }; then
+      fm_procevent_source_lock_release "$id"
+      die "cannot re-arm source $id: captured round $pending carries a message or note with no recorded reply; re-arm with --agent-reply-file <path> to reply on the page"
     fi
   done < <(source_pending "$id")
   if [ "$adopting" -eq 0 ] && [ "$pending_rounds" -eq 0 ]; then
@@ -744,7 +754,18 @@ cmd_register_task() {
   while IFS= read -r pending; do
     [ -n "$pending" ] || continue
     result=$pending
-    fm_procevent_mark_handled "$STATE" "$id" "$(fm_procevent_result_sequence "$result")" >/dev/null 2>&1 || {
+    seq=$(fm_procevent_result_sequence "$result")
+    owed_rc=0
+    result_reply_owed "$id" "$seq" "$adapter" "$result" || owed_rc=$?
+    if [ "$owed_rc" -eq 0 ]; then
+      fm_procevent_mark_replied "$STATE" "$id" "$seq" replied >/dev/null 2>&1 || {
+        [ -z "$prior_record" ] || mv -f -- "$prior_record" "$(source_file "$id")"
+        [ -z "$reply_dest" ] || rm -f -- "$reply_dest"
+        fm_procevent_source_lock_release "$id"
+        die "cannot record the reply for captured round: $result"
+      }
+    fi
+    fm_procevent_mark_handled "$STATE" "$id" "$seq" >/dev/null 2>&1 || {
       [ -z "$prior_record" ] || mv -f -- "$prior_record" "$(source_file "$id")"
       [ -z "$reply_dest" ] || rm -f -- "$reply_dest"
       fm_procevent_source_lock_release "$id"
@@ -2419,12 +2440,106 @@ cmd_classify() {
   "$script" classify "$result"
 }
 
+# Exit 0 = the result needs a page reply, 1 = provably none is needed, 2 = the
+# check could not complete. Only 1 lets `handled` close an unreplied result.
+adapter_result_needs_reply() {  # <adapter> <result-file>
+  local adapter=$1 result=$2 script ext_status=0 rc=0
+  fm_procevent_result_extension_load "$result" || ext_status=$?
+  case "$ext_status" in
+    0) return 1 ;;
+    2) return 2 ;;
+  esac
+  script=$(adapter_script "$adapter")
+  [ -f "$script" ] && [ ! -L "$script" ] || return 2
+  "$script" needs-reply "$result" 2>/dev/null || rc=$?
+  case "$rc" in
+    0|1) return "$rc" ;;
+  esac
+  return 2
+}
+
+# Exit 0 when a later captured result of the same source shows its session has
+# ended or gone missing, so a reply to an earlier round can no longer be posted.
+later_capture_terminal() {  # <source-id> <sequence>
+  local id=$1 seq=$2 inbox later base n adapter
+  inbox=$(fm_procevent_inbox_dir "$STATE")
+  for later in "$inbox/$id".*.result; do
+    [ -f "$later" ] && [ ! -L "$later" ] || continue
+    base=${later%.result}
+    n=${base##*.}
+    case "$n" in ''|*[!0-9]*) continue ;; esac
+    [ "$base" = "$inbox/$id.$n" ] && [ "$n" -gt "$seq" ] || continue
+    adapter=$(fm_procevent_result_adapter "$later" 2>/dev/null) || continue
+    adapter_result_is_terminal "$adapter" "$later" && return 0
+  done
+  return 1
+}
+
+# Exit 0 = the captured result still owes a page reply (it needs one, none is
+# recorded, and its session is not known to have ended), 1 = nothing is owed,
+# 2 = the check could not complete.
+result_reply_owed() {  # <source-id> <sequence> <adapter> <result-file>
+  local id=$1 seq=$2 adapter=$3 result=$4 rc=0
+  adapter_result_needs_reply "$adapter" "$result" || rc=$?
+  case "$rc" in
+    0)
+      fm_procevent_is_replied "$STATE" "$id" "$seq" && return 1
+      later_capture_terminal "$id" "$seq" && return 1
+      return 0
+      ;;
+    1) return 1 ;;
+  esac
+  return 2
+}
+
 cmd_handled() {
-  local id=${1-} seq=${2-} status result='' result_adapter='' conclude=0 registration='' retained=''
+  local id='' seq=''
+  local status result='' result_adapter='' conclude=0 registration='' retained='' needs_reply_rc
+  local handled_usage="usage: bin/fm-procevent.sh handled <source-id> <sequence>"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --*)
+        arg_error "unknown option for handled: $1; $handled_usage"
+        ;;
+      *)
+        if [ -z "$id" ]; then
+          id=$1
+        elif [ -z "$seq" ]; then
+          seq=$1
+        else
+          arg_error "unexpected extra argument for handled: $1; $handled_usage"
+        fi
+        shift
+        ;;
+    esac
+  done
+  [ -n "$id" ] && [ -n "$seq" ] || arg_error "handled requires <source-id> <sequence>; $handled_usage"
   fm_procevent_source_id_valid "$id" || die "source id must be path-safe: $id"
   case "$seq" in ''|*[!0-9]*) die "sequence must be a nonnegative integer: $seq" ;; esac
   owner_lease_refresh
   fm_procevent_source_lock_acquire "$id" || die "cannot lock source: $id"
+  if ! fm_procevent_is_handled "$STATE" "$id" "$seq"; then
+    result="$(fm_procevent_inbox_dir "$STATE")/$id.$seq.result"
+    if [ -e "$result" ] || [ -L "$result" ]; then
+      if ! result_adapter=$(fm_procevent_result_adapter "$result" 2>/dev/null); then
+        fm_procevent_source_lock_release "$id"
+        die "refusing to mark $id $seq handled: the captured result has no readable adapter identity, so whether it needs a page reply cannot be checked"
+      fi
+      needs_reply_rc=0
+      result_reply_owed "$id" "$seq" "$result_adapter" "$result" || needs_reply_rc=$?
+      case "$needs_reply_rc" in
+        0)
+          fm_procevent_source_lock_release "$id"
+          die "refusing to mark $id $seq handled: $result_adapter result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result $id $seq"
+          ;;
+        1) ;;
+        *)
+          fm_procevent_source_lock_release "$id"
+          die "refusing to mark $id $seq handled: could not check whether the $result_adapter result needs a page reply"
+          ;;
+      esac
+    fi
+  fi
   if [ "$(source_kind "$id" 2>/dev/null || true)" = task-owned ]; then
     result=$(source_pending "$id" | awk -v want="/$id.$seq.result" 'index($0, want) { print; exit }')
     if [ -n "$result" ] \

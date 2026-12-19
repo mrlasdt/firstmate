@@ -636,12 +636,14 @@ cat > "$ADAPTER_ROOT/bin/fm-procevent-endnow.sh" <<'SH'
 # Fixture adapter: every captured result ends this source.
 case "${1-}" in
   terminal) [ -f "${2-}" ] && exit 0 || exit 1 ;;
+  needs-reply) exit 1 ;;
 esac
 exit 2
 SH
 cat > "$ADAPTER_ROOT/bin/fm-procevent-openended.sh" <<'SH'
 #!/usr/bin/env bash
 # Fixture adapter with no terminal knowledge at all: nothing ever ends it.
+[ "${1-}" != needs-reply ] || exit 1
 exit 2
 SH
 cat > "$ADAPTER_ROOT/bin/fm-procevent-applying.sh" <<'SH'
@@ -651,6 +653,7 @@ case "${1-}" in
     printf '%s %s\n' "$2" "$3" >> "$FM_HOME/state/applied"
     "$FM_PROCEVENT_UNDER_TEST" handled "$2" "$3" >/dev/null
     ;;
+  needs-reply) exit 1 ;;
   *) exit 2 ;;
 esac
 SH
@@ -661,6 +664,7 @@ cat > "$ADAPTER_ROOT/bin/fm-procevent-selfann.sh" <<'SH'
 # publication path stays provable.
 case "${1-}" in
   self-announcing) exit 0 ;;
+  needs-reply) exit 1 ;;
   autohandle)
     [ ! -e "$FM_HOME/state/selfann-fail" ] || exit 1
     printf '%s %s\n' "$2" "$3" >> "$FM_HOME/state/applied"
@@ -702,7 +706,7 @@ out=$(pe_adapter "$HPUBLISH" reconcile)
 assert_contains "$out" "published=1" "the unpublished capture was not announced on later reconciliation"
 assert_contains "$out" "started=0" "reconcile started an always-ready poll that races the recovery assertions"
 assert_contains "$(wake_payloads "$HPUBLISH")" "procevent applying publish-src 1" "later reconciliation did not deliver the capture to a handler"
-FM_HOME="$HPUBLISH" FM_PROCEVENT_UNDER_TEST="$ROOT/bin/fm-procevent.sh" \
+FM_ROOT_OVERRIDE="$ADAPTER_ROOT" FM_HOME="$HPUBLISH" FM_PROCEVENT_UNDER_TEST="$ROOT/bin/fm-procevent.sh" \
   "$ADAPTER_ROOT/bin/fm-procevent-applying.sh" autohandle publish-src 1 \
     "$HPUBLISH/state/procevent-inbox/publish-src.1.result"
 assert_grep 'publish-src 1' "$HPUBLISH/state/applied" "the handler could not apply the later announcement"
@@ -1356,7 +1360,11 @@ HSTRAND="$TMP_ROOT/hstrand"; new_home "$HSTRAND"
 STRAND_BIN=$(fm_fakebin "$TMP_ROOT/lavish-strand-stub")
 cat > "$STRAND_BIN/lavish-axi" <<'SH'
 #!/usr/bin/env bash
-printf 'session:\n  status: feedback\nprompts[1]{uid,prompt,selector,tag,text}:\n  "","pick a","","message",""\n'
+case "${1-}" in
+  --version) printf 'lavish-axi 0.1.80\n' ;;
+  reply) printf 'replied: ok\n' ;;
+  *) printf 'session:\n  status: feedback\nprompts[1]{uid,prompt,selector,tag,text}:\n  "","pick a","","message",""\n' ;;
+esac
 SH
 chmod +x "$STRAND_BIN/lavish-axi"
 STRAND_ART="$TMP_ROOT/strand-board.html"
@@ -1383,6 +1391,15 @@ out=$(pe "$HSTRAND" release-task worker-7) \
 assert_contains "$out" "handed-back: $strand_id" "release-task did not hand the open board back"
 assert_not_contains "$(pe "$HSTRAND" list)" "task:worker-7" \
   "the handed-back board still lists the cleaned-up task as its owner"
+strand_reply="$TMP_ROOT/strand-reply.md"
+printf 'answered on the page\n' > "$strand_reply"
+refuse_out=$(pe "$HSTRAND" handled "$strand_id" 1 2>&1) \
+  && fail "firstmate closed a handed-back round carrying a message with no reply on the page"
+assert_contains "$refuse_out" "no recorded reply" "the refusal did not say the message is unanswered"
+PATH="$STRAND_BIN:$PATH" FM_HOME="$HSTRAND" \
+  "$ROOT/bin/fm-procevent-lavish.sh" reply "$STRAND_ART" --agent-reply-file "$strand_reply" \
+  --for-result "$strand_id" 1 >/dev/null \
+  || fail "firstmate could not reply on the handed-back board"
 pe "$HSTRAND" handled "$strand_id" 1 >/dev/null \
   || fail "firstmate could not acknowledge the handed-back round"
 PATH="$STRAND_BIN:$PATH" pe "$HSTRAND" retire "$strand_id" >/dev/null 2>&1 || true
