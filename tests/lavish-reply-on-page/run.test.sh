@@ -198,6 +198,18 @@ FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 9 >/dev/null
 [ ! -e "$H_REPLAY/state/procevent-inbox/$board_id.9.handled" ] || fail "an unchecked capture was marked handled"
 pass "handled refuses a capture whose reply need cannot be determined"
 
+# A note captured on a live page cannot be replied to once a later capture shows the session ended
+seed_capture "$H_REPLAY" "$board_id" 10 "$FIXTURES/captain-message.result"
+refuse_rc=0
+FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 10 >/dev/null 2>&1 || refuse_rc=$?
+[ "$refuse_rc" -ne 0 ] || fail "a live-session message was closed with no reply and no later ended capture"
+seed_capture "$H_REPLAY" "$board_id" 11 "$FIXTURES/ended-empty.result"
+late_out=$(FM_HOME="$H_REPLAY" "$ROOT/bin/fm-procevent.sh" handled "$board_id" 10) \
+  || fail "an earlier unreplied message stayed stuck after the session ended"
+assert_contains "$late_out" "handled: $board_id 10" "earlier unreplied message did not close after the session ended"
+[ ! -e "$H_REPLAY/state/procevent-inbox/$board_id.10.replied" ] || fail "closing after session end recorded a reply"
+pass "an unreplied message closes once a later capture shows the session ended"
+
 # --- 4. Existing --for <task> worker path remains unchanged ---
 H_WORKER="$TMP_ROOT/h-worker"
 mkdir -p "$H_WORKER/state"

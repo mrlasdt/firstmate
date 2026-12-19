@@ -2405,6 +2405,23 @@ adapter_result_needs_reply() {  # <adapter> <result-file>
   return 2
 }
 
+# Exit 0 when a later captured result of the same source shows its session has
+# ended or gone missing, so a reply to an earlier round can no longer be posted.
+later_capture_terminal() {  # <source-id> <sequence>
+  local id=$1 seq=$2 inbox later base n adapter
+  inbox=$(fm_procevent_inbox_dir "$STATE")
+  for later in "$inbox/$id".*.result; do
+    [ -f "$later" ] && [ ! -L "$later" ] || continue
+    base=${later%.result}
+    n=${base##*.}
+    case "$n" in ''|*[!0-9]*) continue ;; esac
+    [ "$base" = "$inbox/$id.$n" ] && [ "$n" -gt "$seq" ] || continue
+    adapter=$(fm_procevent_result_adapter "$later" 2>/dev/null) || continue
+    adapter_result_is_terminal "$adapter" "$later" && return 0
+  done
+  return 1
+}
+
 cmd_handled() {
   local id='' seq=''
   local status result='' result_adapter='' conclude=0 registration='' retained='' needs_reply_rc
@@ -2442,7 +2459,7 @@ cmd_handled() {
       adapter_result_needs_reply "$result_adapter" "$result" || needs_reply_rc=$?
       case "$needs_reply_rc" in
         0)
-          if ! fm_procevent_is_replied "$STATE" "$id" "$seq"; then
+          if ! fm_procevent_is_replied "$STATE" "$id" "$seq" && ! later_capture_terminal "$id" "$seq"; then
             fm_procevent_source_lock_release "$id"
             die "refusing to mark $id $seq handled: $result_adapter result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result $id $seq"
           fi
