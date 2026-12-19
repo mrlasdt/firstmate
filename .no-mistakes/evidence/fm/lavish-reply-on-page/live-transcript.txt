@@ -1,0 +1,39 @@
+### 1. handled with no reply (expect refusal)
+error: refusing to mark lavish-9c8ce52d2105d0fc 1 handled: lavish result carries a message or note with no recorded reply; reply on the page with bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result lavish-9c8ce52d2105d0fc 1
+exit=1
+lavish-9c8ce52d2105d0fc.1.adapter
+lavish-9c8ce52d2105d0fc.1.result
+### 2. old broken route: arm --agent-reply-file without --for (expect one error line, exit 2)
+error: arm --agent-reply-file requires --for <task-id>; for a firstmate-owned page, use: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path>
+exit=2
+### 3. handled --no-reply (expect rejected)
+error: unknown option for handled: --no-reply; usage: bin/fm-procevent.sh handled <source-id> <sequence>
+exit=2
+### 4. reply without --for-result (expect error)
+error: reply requires at least one --for-result <source-id> <seq>; usage: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result <source-id> <seq> [--for-result <source-id> <seq>]...
+exit=2
+### 5. real reply on page
+replied: lavish-9c8ce52d2105d0fc
+artifact: /private/tmp/fm-live.Gqp7iP/board.html
+recorded-result: lavish-9c8ce52d2105d0fc 1
+exit=0
+lavish-9c8ce52d2105d0fc.1.adapter
+lavish-9c8ce52d2105d0fc.1.replied
+lavish-9c8ce52d2105d0fc.1.result
+### 6. handled after reply
+handled: lavish-9c8ce52d2105d0fc 1
+exit=0
+### 7. real ended session with closing message: reply impossible, plain handled closes
+error: Lavish did not accept the staged reply: error: Lavish Editor session has ended; reply was not sent
+code: SESSION_ENDED
+help[1]: The user ended this Lavish Editor session. Stop polling /private/tmp/fm-live.Gqp7iP/board.html - do not run `lavish-axi /private/tmp/fm-live.Gqp7iP/board.html` to reopen it. Deliver any remaining updates directly in this conversation instead. Only reopen with `lavish-axi /private/tmp/fm-live.Gqp7iP/board.html --reopen` if the user explicitly asks for further review or something genuinely important needs their visual attention.
+reply_exit=1
+handled: lavish-9c8ce52d2105d0fc 2
+exit=0
+lavish-9c8ce52d2105d0fc.1.adapter
+lavish-9c8ce52d2105d0fc.1.handled
+lavish-9c8ce52d2105d0fc.1.replied
+lavish-9c8ce52d2105d0fc.1.result
+lavish-9c8ce52d2105d0fc.2.adapter
+lavish-9c8ce52d2105d0fc.2.handled
+lavish-9c8ce52d2105d0fc.2.result
