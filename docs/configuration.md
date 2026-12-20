@@ -1444,13 +1444,14 @@ The optional local, gitignored `config/quiet-secondmates` file lists persistent 
 Blank lines are ignored, and `#` starts a comment.
 With the file absent, or a mate not listed, every line wakes exactly as it did before.
 
-For a listed secondmate, three kinds of line are routine:
+For a listed secondmate, four kinds of line are routine:
 
 - a `needs-decision` line whose key begins `captain-hold-`, which is the mate relaying its own captain hold;
 - a `resolved` line, which records an answer;
+- a `done` or `failed` line whose key begins `child-outcome-` or `child-pr-`, which relays a child worker's outcome or PR;
 - a `done` line carrying a `corr=` token, which acknowledges a steer, unless its note names a pull request or says the work is ready for review or merge.
 
-Everything else still wakes at once: `blocked`, `failed`, any other `done`, a pull request ready for review or merge, any line the classifier cannot place, and a stuck or dead mate.
+Everything else still wakes at once: `blocked`, the mate's own `failed` or `done`, any other `done`, a pull request ready for review or merge, any line the classifier cannot place, and a stuck or dead mate.
 A reserved pending-reply key is never routine.
 
 A routine line is deferred rather than dropped.

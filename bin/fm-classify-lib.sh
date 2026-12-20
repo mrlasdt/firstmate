@@ -2482,14 +2482,20 @@ EOF
 #                   other needs-decision is a question for the primary;
 #   resolved        an answer record, unless its key is reserved (pending-reply-*,
 #                   an escalation the primary owns) or malformed;
-#   done            a line carrying a correlation token before the first colon
-#                   (the mate's acknowledgement of a firstmate steer), unless its
-#                   note names a pull request or says it is ready for review or
-#                   merge, because that is finished work for the captain.
+#   failed          a child-outcome relay whose key begins child-outcome-
+#                   (bin/fm-inactive-reconcile.sh); the mate's own failed wakes;
+#   done            either a child-outcome or child-PR relay whose key begins
+#                   child-outcome- (bin/fm-inactive-reconcile.sh) or child-pr-
+#                   (bin/fm-pr-check.sh), or a line carrying a correlation token
+#                   before the first colon (the mate's acknowledgement of a
+#                   firstmate steer) unless its note names a pull request or
+#                   says it is ready for review or merge, because that is
+#                   finished work for the captain.
 # Everything else wakes at once, as does anything this classifier cannot place:
-# blocked, failed, a bare done, any other verb, a malformed key, a prefix nobody
-# recognizes, and stuck or dead-mate liveness (a separate wake source). The
-# default is to wake; only a positively matched routine line is deferred.
+# blocked, the mate's own failed or bare done, any other verb, a malformed key,
+# a prefix nobody recognizes, and stuck or dead-mate liveness (a separate wake
+# source). The default is to wake; only a positively matched routine line is
+# deferred.
 #
 # Two callers apply the rule. status_span_first_actionable_record skips routine
 # lines only while FM_SPAN_QUIET=1, which the watcher sets for its signal triage
@@ -2550,7 +2556,14 @@ status_line_is_quiet_routine() {  # <status-line>
       fi
       return 0
       ;;
+    failed)
+      key=$(_fm_decision_key "$line" "") || return 1
+      case "$key" in child-outcome-?*) return 0 ;; esac
+      return 1
+      ;;
     done)
+      key=$(_fm_decision_key "$line" "") || return 1
+      case "$key" in child-outcome-?*|child-pr-?*) return 0 ;; esac
       case "${line%%:*}" in *corr=*) ;; *) return 1 ;; esac
       note=$(status_line_note "$line")
       padded=" $note "
