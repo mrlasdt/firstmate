@@ -1372,7 +1372,7 @@ const bus = {
   },
 };
 bus.on("fm-branch-supervision:dispatch", (offer) => {
-  offers.push({ message: offer.message, eligible: offer.eligible });
+  offers.push({ message: offer.message, eligible: offer.eligible, awayOnly: offer.awayOnly });
   if (offer.eligible) offer.accept();
 });
 const pi = {
@@ -1387,8 +1387,6 @@ const pi = {
   },
 };
 writeFileSync(`${process.env.FM_HOME}/state/.lock`, `${process.pid}\n`);
-// A task-local row the branch would happily take sits in the same queue, so
-// only the check-kind TRIGGER itself can be what keeps this wake on main.
 writeFileSync(
   `${process.env.FM_HOME}/state/.wake-queue`,
   "1\t1\tsignal\ttask-a.status\tsignal: task-a.status\n2\t2\tcheck\tmain-only\t" + process.env.FM_TEST_REASON + "\n",
@@ -1396,29 +1394,32 @@ writeFileSync(
 const mod = await import(pathToFileURL(process.env.PLUGIN).href);
 mod.default(pi);
 await tool.execute("tool-call-main-only-check", {}, undefined, undefined, {});
-for (const end = performance.now() + Number(process.env.FM_PI_TEST_WAIT_MS); !prompt && performance.now() < end;) {
+for (const end = performance.now() + 2000; offers.length === 0 && performance.now() < end;) {
   await new Promise((resolve) => setTimeout(resolve, 10));
 }
-if (offers.length !== 1 || offers[0].eligible !== false) {
-  throw new Error(`a main-only check was offered to the branch: ${JSON.stringify(offers)}`);
+for (let i = 0; i < 25 && !prompt; i += 1) {
+  await new Promise((resolve) => setTimeout(resolve, 10));
 }
-if (!prompt.includes(`FIRSTMATE WATCHER WAKE: ${process.env.FM_TEST_REASON}`)) {
-  throw new Error(`a main-only check did not reach main: ${prompt}`);
+if (offers.length !== 1 || offers[0].eligible !== true || offers[0].awayOnly !== false) {
+  throw new Error(`an attended check was not offered to the branch: ${JSON.stringify(offers)}`);
+}
+if (prompt) {
+  throw new Error(`an attended check reached main instead of the branch: ${prompt}`);
 }
 writeFileSync(process.env.FM_STOP_FILE, "stop\n");
 process.exit(0);
 EOF
     )
     status=$?
-    expect_code 0 "$status" "the $label check class must stay on main: $out"
-    [ -z "$out" ] || fail "Pi main-only check test ($label) printed output: $out"
+    expect_code 0 "$status" "the $label check class must be offered to the branch: $out"
+    [ -z "$out" ] || fail "Pi check offer test ($label) printed output: $out"
   done <<'CLASSES'
 relay-mention|check: x-mention 1234567890
 credential-failure|check: gh auth check failed; re-authenticate before dispatch
 merge-confirmation|check: task-a.check.sh: PR merged
 real-board-answer|check: procevent lavish lavish-abcdef0123456789 1
 CLASSES
-  pass "every main-only check class still reaches main, never the supervision branch"
+  pass "every check class is offered to the supervision branch while attended"
 }
 
 # A surfaced captain-held signal uses the existing decision-owned payload, so a

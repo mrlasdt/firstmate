@@ -96,19 +96,20 @@ A successful row grant transfers ownership of exactly the currently branch-eligi
 
 What is never offered, or falls back to main:
 
-- While attended, a check-kind triggering close is never offered, even when other rows are eligible.
-  Check-kind closes are merge-confirmation polls, Relay mentions, credential/auth failures, and every other legitimately main-only class.
-  The one exception is `check: rearm-resurface`, a generic downtime resurface: the branch takes it when the unread queue holds branch-eligible rows and no attended check or needs-decision row.
-  Any main-owned row in that queue keeps the resurface on main, and a resurface with an empty queue is suppressed, by the supervision host (see [`supervision-host.md`](supervision-host.md)) and by the Pi extension, without waking main.
+- While attended, a decision-owned triggering close is never offered, even when other rows are eligible.
+  `check: rearm-resurface` is a generic downtime resurface: the branch takes it when the unread queue holds branch-eligible rows and no needs-decision row.
+  A needs-decision row in that queue keeps the resurface on main, and a resurface with an empty queue is suppressed, by the supervision host (see [`supervision-host.md`](supervision-host.md)) and by the Pi extension, without waking main.
 - When a triggering close has no acceptor (extension absent, branch broken), it keeps today's wake-to-main path.
 - Watcher-failure alarms always go to main, because only main can repair the watcher cycle.
 
-Under the away-posture record, the check-kind and decision-owned exclusions lift and every actionable row is offered ("Postures" below).
+Check-kind rows and check-kind triggering closes are offered to the branch regardless of captain presence.
+The side session handles routine check notifications and escalates to main when judgment, a decision, or a failure is needed.
+Under the away-posture record, the decision-owned exclusion lifts too and every actionable row is offered ("Postures" below).
 The no-acceptor fallback and the alarms still reach main in that posture.
 
 #### Decision-owned rows
 
-A decision-owned event surfaced by `bin/fm-watch.sh`'s signal path gets the same treatment as a check-kind triggering close, even though it keeps the ordinary `signal` kind.
+A decision-owned event surfaced by `bin/fm-watch.sh`'s signal path stays on main while attended, even though it keeps the ordinary `signal` kind.
 `signal_files_actionable` marks the queued payload `needs-decision:` for any of these:
 
 - A newly surfaced `needs-decision`.
@@ -145,7 +146,7 @@ The wake message itself retains its existing shape, so other harness-arm scripts
 
 Heartbeat handling remains independent.
 A fleet-wide heartbeat keeps its own all-or-nothing rule (see "Heartbeat routing" below): it takes every branch-ownable unread row or none of them.
-A co-present main-owned check row no longer defers that review to main.
+A co-present decision-owned row no longer defers that review to main.
 That row is not fleet context the branch is missing, and main is woken for it on its own triggering close.
 
 ### The branch itself
@@ -481,13 +482,13 @@ The branch accepts it without a project only when every branch-ownable row obser
 
 ### Co-present main-owned rows
 
-A heartbeat is never vetoed or ridden into main by a co-present check row or decision-owned signal/stale row.
+A heartbeat is never vetoed or ridden into main by a co-present decision-owned signal/stale row.
 Those rows are main-owned while attended.
 They are excluded from what the branch may claim and left queued for main.
 Main is woken for each on its own watcher cycle, so nothing starves by being left behind.
 Under the away-posture record the branch claims them too ("Postures" below).
 
-Deferring the fleet review to main merely because some unrelated merge poll or Relay mention happened to be sitting unread put a routine review in the captain's chat for a reason that had nothing to do with the fleet.
+Deferring the fleet review to main merely because some unrelated decision row happened to be sitting unread put a routine review in the captain's chat for a reason that had nothing to do with the fleet.
 That coupling is gone.
 
 What all-or-nothing still guarantees is unchanged: the branch takes every branch-ownable unread row or none of them.
@@ -570,7 +571,7 @@ A leftover `state/.afk` flag declines nothing.
 ### While the record exists
 
 - Every actionable row is branch-eligible.
-  Check rows, decision-owned signal and stale rows, and heartbeat rows are claimed by the branch on whatever wake finds them unread.
+  Decision-owned signal and stale rows, check rows, and heartbeat rows are claimed by the branch on whatever wake finds them unread.
   The trigger class no longer forces a batch to main.
   The fail-closed scope checks in [Decision-owned rows](#decision-owned-rows), including ambiguous metadata ownership, still apply, as does structural queue validation.
   A prompt that claims a check row is not scoped by task, so the branch may report it as `fleet`.
