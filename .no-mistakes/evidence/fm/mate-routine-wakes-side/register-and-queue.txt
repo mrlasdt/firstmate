@@ -1,0 +1,13 @@
+# register monbot-alert --routine, monbot-plain without
+registered: state/monbot-alert.check.sh
+exit=0
+registered: state/monbot-plain.check.sh
+exit=0
+monbot-alert.check-routine
+monbot-alert.check-trust
+monbot-alert.check.sh
+monbot-plain.check-trust
+monbot-plain.check.sh
+append=0
+cat: illegal option -- A
+usage: cat [-belnstuv] [file ...]

@@ -1,0 +1,4 @@
+afk=false eligibleSeqs=1,4 checkSeqs=1,4 mainCheckRows=2 corrupted=false
+afk=true eligibleSeqs=1,2,3,4 checkSeqs=1,2,3,4 mainCheckRows=0 corrupted=false
+trigger /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.EPeYz9/state/monbot-alert.check.sh true
+trigger /var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T//fm-lab.EPeYz9/state/monbot-plain.check.sh false

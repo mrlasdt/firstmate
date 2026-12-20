@@ -1,0 +1,11 @@
+registered: state/monbot-alert.check.sh
+monbot-alert.check-trust
+monbot-alert.check.sh
+afk=false eligibleSeqs= checkSeqs= mainCheckRows=4 corrupted=false
+registered: state/monbot-alert.check.sh
+monbot-alert.check-routine
+monbot-alert.check-trust
+monbot-alert.check.sh
+unregistered: state/monbot-alert.check.sh
+after unregister:
+none
