@@ -129,6 +129,7 @@ It also passes the close through unchanged, with no added line, when any of thes
 A close the engine takes is handled as in [One wake](#one-wake), with the dialog mirror at the head of the wake message.
 A handled wake with only routine outcomes never reaches main.
 A `check: rearm-resurface` close whose wake queue is empty is suppressed without waking main: the host acknowledges the downtime marker, logs `suppressed	empty-rearm-resurface`, and restarts the arm.
+The Pi extension (`.pi/extensions/fm-primary-pi-watch.ts`) applies the same rule off the host: an empty queue acknowledges the marker and opens no main turn.
 With a non-empty queue, the close goes to the engine only when the queue holds no attended check or needs-decision row; otherwise it passes through to main.
 A handled wake that recorded a captain outcome while the captain is still attended exits with one `supervision-host: branch-outcome:` line naming its store rows, without the close it handled; see [Captain outcomes](#captain-outcomes).
 A turn that fails hands its close to main with one `supervision-host:` line, as away.

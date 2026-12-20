@@ -99,7 +99,7 @@ What is never offered, or falls back to main:
 - While attended, a check-kind triggering close is never offered, even when other rows are eligible.
   Check-kind closes are merge-confirmation polls, Relay mentions, credential/auth failures, and every other legitimately main-only class.
   The one exception is `check: rearm-resurface`, a generic downtime resurface: the branch takes it when the unread queue holds branch-eligible rows and no attended check or needs-decision row.
-  Any main-owned row in that queue keeps the resurface on main, and a resurface with an empty queue is suppressed by the supervision host (see [`supervision-host.md`](supervision-host.md)).
+  Any main-owned row in that queue keeps the resurface on main, and a resurface with an empty queue is suppressed, by the supervision host (see [`supervision-host.md`](supervision-host.md)) and by the Pi extension, without waking main.
 - When a triggering close has no acceptor (extension absent, branch broken), it keeps today's wake-to-main path.
 - Watcher-failure alarms always go to main, because only main can repair the watcher cycle.
 

@@ -1063,6 +1063,90 @@ EOF
   pass "Pi dispatcher branch offer owns accepted wakes and falls back to main"
 }
 
+test_pi_empty_rearm_resurface_is_suppressed() {
+  local repo home plugin log stop out status
+  repo="$TMP_ROOT/pi-rearm-root"
+  home="$TMP_ROOT/pi-rearm-home"
+  log="$TMP_ROOT/pi-rearm.log"
+  stop="$TMP_ROOT/pi-rearm.stop"
+  mkdir -p "$repo/bin" "$home/state" "$home/config"
+  install_pi_watch_extension_fixture "$repo"
+  cp "$ROOT/bin/fm-wake-lib.sh" "$ROOT/bin/fm-path-lib.sh" "$repo/bin/"
+  plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
+  cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --handling-delivered ]; then
+  printf 'confirmed generation=%s watcher=%s\n' "$2" "$4" >> "${FM_ARM_LOG:?}"
+  exit 0
+fi
+printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
+count=$(grep -c '^arm=' "$FM_ARM_LOG")
+if [ "$count" -eq 1 ]; then
+  printf 'watcher: started pid=%s (beacon fresh)\n' "$$"
+  printf 'check: rearm-resurface\n'
+  exit 0
+fi
+printf 'watcher: started pid=%s (beacon fresh) recovery-generation=fixture-generation\n' "$$"
+trap 'exit 0' TERM INT
+while [ ! -e "$FM_STOP_FILE" ] && [ -e "$0" ]; do sleep 0.02; done
+SH
+  chmod +x "$repo/bin/fm-watch-arm.sh"
+  out=$(PLUGIN="$plugin" FM_HOME="$home" FM_ROOT_OVERRIDE="$repo" FM_ARM_LOG="$log" FM_STOP_FILE="$stop" node --input-type=module 2>&1 <<'EOF'
+import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+// A generic re-arm notice with nothing queued must open no main turn and must
+// acknowledge the downtime marker; with a queued check row the same notice
+// must still reach main. The two runs share one build, so the case cannot go
+// vacuous.
+async function runScenario(queue) {
+  writeFileSync(process.env.FM_ARM_LOG, "");
+  writeFileSync(`${process.env.FM_HOME}/state/.wake-queue`, queue);
+  writeFileSync(`${process.env.FM_HOME}/state/.watcher-down`, "pending:downtime:rearm-gen-1\n", { mode: 0o600 });
+  let mainPrompt = "";
+  let tool = null;
+  const pi = {
+    on() {},
+    events: { on() { return () => {}; }, emit() {} },
+    registerCommand() {},
+    registerTool(candidate) {
+      if (candidate.name === "fm_watch_arm_pi") tool = candidate;
+    },
+    sendUserMessage: async (message) => {
+      mainPrompt = message;
+    },
+  };
+  const mod = await import(`${pathToFileURL(process.env.PLUGIN).href}?queue=${queue.length}`);
+  mod.default(pi);
+  await tool.execute("tool-call-rearm", {}, undefined, undefined, {});
+  const marker = () => readFileSync(`${process.env.FM_HOME}/state/.watcher-down`, "utf8").trim();
+  for (const end = performance.now() + Number(process.env.FM_PI_TEST_WAIT_MS); performance.now() < end;) {
+    if (mainPrompt !== "" || marker().startsWith("acked:")) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  return { mainPrompt, marker: marker() };
+}
+
+writeFileSync(`${process.env.FM_HOME}/state/.lock`, `${process.pid}\n`);
+const empty = await runScenario("");
+if (empty.mainPrompt !== "") throw new Error(`an empty-queue re-arm notice opened a main turn: ${empty.mainPrompt}`);
+if (empty.marker !== "acked:downtime:rearm-gen-1") throw new Error(`downtime marker was not acknowledged: ${empty.marker}`);
+const queued = await runScenario("1\t1\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1\n");
+if (!queued.mainPrompt.includes("check: rearm-resurface")) {
+  throw new Error(`a re-arm notice with a queued check row did not reach main: ${queued.mainPrompt}`);
+}
+if (queued.marker.startsWith("acked:")) throw new Error(`a delivered re-arm notice acknowledged the marker: ${queued.marker}`);
+writeFileSync(process.env.FM_STOP_FILE, "stop\n");
+process.exit(0);
+EOF
+  )
+  status=$?
+  expect_code 0 "$status" "Pi must drop an empty-queue re-arm notice and still deliver one with queued rows"
+  [ -z "$out" ] || fail "Pi rearm-resurface test printed output: $out"
+  pass "Pi suppresses an empty-queue check: rearm-resurface and still wakes main for queued rows"
+}
+
 test_pi_branch_offer_flags_heartbeat() {
   local repo home plugin log stop out status
   repo="$TMP_ROOT/pi-branch-heartbeat-root"
@@ -6565,6 +6649,7 @@ test_pi_exit_settlement_delivers_each_wake_once split
 test_pi_exit_settlement_delivers_each_wake_once whole
 test_pi_exit_settlement_delivers_each_wake_once drain
 test_pi_branch_offer_owns_actionable_wake
+test_pi_empty_rearm_resurface_is_suppressed
 test_pi_branch_offer_flags_heartbeat
 test_pi_heartbeat_is_not_ridden_into_main_by_a_co_present_check
 test_pi_main_only_check_classes_stay_on_main
