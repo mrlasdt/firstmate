@@ -53,7 +53,7 @@ test_offer_rearm_resurface_delegates_to_queue_contents() {
 }
 
 test_empty_rearm_resurface_suppressed_by_host() {
-  local home watcher_pid
+  local home
   home=$(make_home empty-rearm attended)
   # Seed a pending downtime marker with an empty wake queue before host start.
   printf 'pending:downtime:empty-gen-1\n' > "$home/state/.watcher-down"
