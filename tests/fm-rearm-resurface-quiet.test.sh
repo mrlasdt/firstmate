@@ -33,6 +33,16 @@ test_offer_rearm_resurface_delegates_to_queue_contents() {
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
   assert_contains "$offer" 'eligible=0' "rearm-resurface with a needs-decision row must stay main-only"
 
+  # Check row mixed with a routine signal row -> main must present the check row.
+  printf '1700000005\t5\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1\n1700000006\t6\tsignal\tdemo.status\tworking: step one\n' > "$state/.wake-queue"
+  offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
+  assert_contains "$offer" 'eligible=0' "rearm-resurface with a check row mixed with a signal row must stay main-only"
+
+  # Needs-decision row mixed with a routine signal row -> main-only.
+  printf '1700000007\t7\tsignal\tdemo.status\tneeds-decision: pick A or B\n1700000008\t8\tsignal\tdemo.status\tworking: step one\n' > "$state/.wake-queue"
+  offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
+  assert_contains "$offer" 'eligible=0' "rearm-resurface with a needs-decision row mixed with a signal row must stay main-only"
+
   pass "offer: check: rearm-resurface routes by queue contents"
 }
 
