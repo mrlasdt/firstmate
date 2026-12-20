@@ -40,7 +40,7 @@ The branch then merges each outcome back into the captain conversation's transcr
 
 Some wakes stay on main:
 
-- Main-only check rows (merge-confirmation polls, Relay mentions, credential/auth failures, real-board answers, the supervision host's own relays and hand-backs, overdue open decisions, parked ask-user gates, captain inbox notes, paused or failed second-mate auto-relaunches, inactive terminal outcomes awaiting captain presentation, and failed background wake deliveries) and decision-owned rows remain on main even when eligible task-local rows share their queue.
+- Every check row that is not a registered custom check's (PR and merge polls, process-event sources, contributions, Relay, the supervision host's relays, decision and failure rows, firstmate's own registered checks, and any class added later) and decision-owned rows remain on main even when eligible task-local rows share their queue.
 - A decision-owned signal or stale trigger keeps its entire coalesced trigger batch on main.
 - An unresolvable row makes the scan unsafe and returns the whole wake to main.
 - Every watcher-failure alarm also stays on main.
@@ -96,17 +96,18 @@ A successful row grant transfers ownership of exactly the currently branch-eligi
 
 What is never offered, or falls back to main:
 
-- While attended, a main-only check-kind triggering close is never offered, even when other rows are eligible.
-  Main-only check closes are merge-confirmation polls, Relay mentions, credential/auth failures, real-board (Lavish) answers, the supervision host's own relays and hand-backs addressed to main, overdue open decisions, parked ask-user gates, captain inbox notes, paused or failed second-mate auto-relaunches, inactive terminal outcomes awaiting captain presentation, and failed background wake deliveries. Two of those rows (inactive terminal outcome, failed wake delivery) are queued without a `check:` prefix and are matched on their own text; the inactive-outcome trigger is `check: inactive-outcome`.
+- While attended, a check-kind triggering close that is not a registered custom check's is never offered, even when other rows are eligible.
+  A registered custom check is `state/<id>.check.sh` bound by `state/<id>.check-trust`, which only `bin/fm-check-register.sh` writes, and whose id is not one of firstmate's own registered checks (`contributions`, `mail`, `pr-health`, `startup-growth`, `tool-updates`, `usage-warner`, `x-watch`).
+  The dispatcher decides from the key and trigger path and the trust record on disk, never from the row's text, so PR and merge polls (no trust record), process-event sources, Relay, contributions, the supervision host's relays, decision and failure rows, and any check class added later stay on main.
   A decision-owned triggering close is never offered while attended either.
-  `check: rearm-resurface` is a generic downtime resurface: the branch takes it when the unread queue holds branch-eligible rows and no attended main-only check or needs-decision row.
+  `check: rearm-resurface` is a generic downtime resurface: the branch takes it when the unread queue holds branch-eligible rows and no attended main-owned check or needs-decision row.
   Any such main-owned row in that queue keeps the resurface on main, and a resurface with an empty queue is suppressed, by the supervision host (see [`supervision-host.md`](supervision-host.md)) and by the Pi extension, without waking main.
 - When a triggering close has no acceptor (extension absent, branch broken), it keeps today's wake-to-main path.
 - Watcher-failure alarms always go to main, because only main can repair the watcher cycle.
 
-Every other check-kind row and check-kind triggering close is routine and is offered to the branch regardless of captain presence.
+A registered custom check's row and triggering close is routine and is offered to the branch regardless of captain presence.
 The side session handles routine check notifications and escalates to main when judgment, a decision, or a failure is needed.
-Under the away-posture record, the main-only check and decision-owned exclusions lift too and every actionable row is offered ("Postures" below).
+Under the away-posture record, the main-owned check and decision-owned exclusions lift too and every actionable row is offered ("Postures" below).
 The no-acceptor fallback and the alarms still reach main in that posture.
 
 #### Decision-owned rows
@@ -148,7 +149,7 @@ The wake message itself retains its existing shape, so other harness-arm scripts
 
 Heartbeat handling remains independent.
 A fleet-wide heartbeat keeps its own all-or-nothing rule (see "Heartbeat routing" below): it takes every branch-ownable unread row or none of them.
-A co-present main-only check or decision-owned row no longer defers that review to main.
+A co-present main-owned check or decision-owned row no longer defers that review to main.
 That row is not fleet context the branch is missing, and main is woken for it on its own triggering close.
 
 ### The branch itself
@@ -270,7 +271,7 @@ Local-only landing and second-mate retirement never do ("Postures" below).
 Supervision is default-on for every task once a Pi primary session owns the fleet lock (docs/configuration.md "Pi supervision branch").
 No captain grant file is required.
 
-A fleet-wide heartbeat is separately eligible only when every row other than a main-only check or decision-owned signal/stale row is a heartbeat row or a resolvable task-local row (see "Heartbeat routing" below).
+A fleet-wide heartbeat is separately eligible only when every row other than a main-owned check or decision-owned signal/stale row is a heartbeat row or a resolvable task-local row (see "Heartbeat routing" below).
 Every other fleet-wide or unresolvable wake, and every watcher-failure alarm, stays on main.
 
 #### Pre-drain recheck
@@ -484,7 +485,7 @@ The branch accepts it without a project only when every branch-ownable row obser
 
 ### Co-present main-owned rows
 
-A heartbeat is never vetoed or ridden into main by a co-present main-only check row or decision-owned signal/stale row.
+A heartbeat is never vetoed or ridden into main by a co-present main-owned check row or decision-owned signal/stale row.
 Those rows are main-owned while attended.
 They are excluded from what the branch may claim and left queued for main.
 Main is woken for each on its own watcher cycle, so nothing starves by being left behind.
@@ -684,7 +685,7 @@ The generated prompt includes the [scout-completion](../.agents/skills/scout-com
 
 For the away posture:
 
-- `tests/fm-pi-watch-extension.test.sh` covers the attended main-only check classes staying on main, routine check triggers offered to the branch, and the away eligibility collapse (main-only check-kind and decision-owned triggers offered) with the broken-queue vetoes and the watcher-failure alarm still reaching main.
+- `tests/fm-pi-watch-extension.test.sh` covers the attended non-custom check classes staying on main, registered custom check triggers offered to the branch, and the away eligibility collapse (main-owned check-kind and decision-owned triggers offered) with the broken-queue vetoes and the watcher-failure alarm still reaching main.
 - `tests/fm-pi-branch-extension.test.sh` covers the posture tail with the verbatim read-back, the unscoped claim of check and heartbeat rows, no processing turn under the record, cancellation of a request pending when the record appears, and the re-presentation at the first run boundary after archive.
 
 `tests/fm-wake-drain-outcome-backstop.test.sh` covers keyless resurfacing, causal suppression, same-second ordering, one-shot presentation, first-drain index self-healing under the outcome lock, store-fault fail-closed behavior, bounded history cost and output, and the oversized-line limit.

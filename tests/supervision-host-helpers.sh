@@ -228,6 +228,13 @@ suite_cleanup() {
 }
 trap suite_cleanup EXIT
 
+register_custom_check() {  # <state> <id>: a custom check bound by the real registrar
+  printf '#!/bin/sh\nexit 0\n' > "$1/$2.check.sh"
+  chmod 700 "$1/$2.check.sh"
+  FM_STATE_OVERRIDE="$1" "$ROOT/bin/fm-check-register.sh" "$2" >/dev/null \
+    || fail "fm-check-register.sh could not register the $2 fixture check"
+}
+
 make_home() {  # <name> <attended|away|quiet> [config line]
   local home="$TMP_ROOT/$1"
   mkdir -p "$home/state" "$home/config" "$home/fakebin"

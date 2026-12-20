@@ -23,25 +23,26 @@ test_offer_rearm_resurface_delegates_to_queue_contents() {
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
   assert_contains "$offer" 'eligible=1' "rearm-resurface with a heartbeat row must be offered to the branch"
 
-  # Routine check row only -> branch-eligible.
-  printf '1700000009\t9\tcheck\tmonbot-alert.check.sh\tcheck: monbot-alert.check.sh: night runbook step 3 queued\n' > "$state/.wake-queue"
+  # Registered custom check row only -> branch-eligible.
+  register_custom_check "$state" monbot-alert
+  printf '1700000009\t9\tcheck\t%s/monbot-alert.check.sh\tcheck: %s/monbot-alert.check.sh: night runbook step 3 queued\n' "$state" "$state" > "$state/.wake-queue"
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
-  assert_contains "$offer" 'eligible=1' "rearm-resurface with a routine check row must be offered to the branch"
+  assert_contains "$offer" 'eligible=1' "rearm-resurface with a custom check row must be offered to the branch"
 
-  # Main-only check row (real-board answer) only -> stays main-only.
-  printf '1700000003\t3\tcheck\tprocevent:tg:1\tcheck: procevent lavish lavish-abcdef0123456789 1\n' > "$state/.wake-queue"
+  # Any other check row (an inbound Telegram message) only -> stays main-only.
+  printf '1700000003\t3\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1\n' > "$state/.wake-queue"
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
-  assert_contains "$offer" 'eligible=0' "rearm-resurface with a main-only check row must stay main-only"
+  assert_contains "$offer" 'eligible=0' "rearm-resurface with a check row must stay main-only"
 
   # Needs-decision signal row only -> stays main-only.
   printf '1700000004\t4\tsignal\tdemo.status\tneeds-decision: pick A or B\n' > "$state/.wake-queue"
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
   assert_contains "$offer" 'eligible=0' "rearm-resurface with a needs-decision row must stay main-only"
 
-  # Main-only check row mixed with a routine signal row -> main must present the check row.
-  printf '1700000005\t5\tcheck\tprocevent:tg:1\tcheck: procevent lavish lavish-abcdef0123456789 1\n1700000006\t6\tsignal\tdemo.status\tworking: step one\n' > "$state/.wake-queue"
+  # Check row mixed with a routine signal row -> main must present the check row.
+  printf '1700000005\t5\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1\n1700000006\t6\tsignal\tdemo.status\tworking: step one\n' > "$state/.wake-queue"
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
-  assert_contains "$offer" 'eligible=0' "rearm-resurface with a main-only check row mixed with a signal row must stay main-only"
+  assert_contains "$offer" 'eligible=0' "rearm-resurface with a check row mixed with a signal row must stay main-only"
 
   # Needs-decision row mixed with a routine signal row -> main-only.
   printf '1700000007\t7\tsignal\tdemo.status\tneeds-decision: pick A or B\n1700000008\t8\tsignal\tdemo.status\tworking: step one\n' > "$state/.wake-queue"
@@ -95,7 +96,7 @@ test_signal_rearm_resurface_handled_by_branch_and_deferred_durably() {
 test_check_rearm_resurface_still_wakes_main() {
   local home
   home=$(make_home check-rearm attended)
-  printf '1700000020\t20\tcheck\tsupervision-host-return:9\tcheck: supervision-host outcome 9 for demo [routine] was recorded after the captain returned, so the return brief may not show it; relay it to the captain: built\n' > "$home/state/.wake-queue"
+  printf '1700000020\t20\tcheck\tsupervision-host-return:9\tsupervision-host outcome 9 for demo [routine]\n' > "$home/state/.wake-queue"
   printf '20\n' > "$home/state/.wake-queue.seq"
   printf 'pending:downtime:chk-gen-1\n' > "$home/state/.watcher-down"
   chmod 0600 "$home/state/.watcher-down"

@@ -4795,12 +4795,35 @@ const { activateEligibleRowsOwner, scopeForUnreadWake, writeEligibleRowsSnapshot
 const state = `${process.env.FM_HOME}/state`;
 const project = `${process.env.FM_HOME}/projects/approved`;
 
-// Every legitimately main-only class is a check-kind row under a different
-// key; classification never looks at the key, only the kind, so one
-// representative per named class is sufficient coverage.
+// A registered custom check is state/<id>.check.sh bound by
+// state/<id>.check-trust (bin/fm-check-register.sh, the oracle for the shape);
+// the row's key is the script path. Every other check-kind row stays on main
+// while attended, whatever its key or text says.
+const trustRecord = `fm-custom-check-v1\n${"0".repeat(64)}\n`;
+for (const id of ["monbot-alert", "usage-warner", "mail"]) {
+  writeFileSync(`${state}/${id}.check.sh`, "#!/bin/sh\n");
+  writeFileSync(`${state}/${id}.check-trust`, trustRecord);
+}
+writeFileSync(`${state}/task-a.check.sh`, "#!/bin/sh\n");
+writeFileSync(`${state}/untrusted.check.sh`, "#!/bin/sh\n");
 const mainOnlyRows = [
+  `1\t1\tcheck\t${state}/task-a.check.sh\tcheck: ${state}/task-a.check.sh: merged`,
+  `1\t1\tcheck\t${state}/task-a.check.sh\tcheck: ${state}/task-a.check.sh: PR https://example.test/pull/1 degraded after ready: degraded sha=abc`,
+  `1\t1\tcheck\t${state}/untrusted.check.sh\tcheck: ${state}/untrusted.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${state}/usage-warner.check.sh\tcheck: ${state}/usage-warner.check.sh: usage crossed 90%`,
+  `1\t1\tcheck\t${state}/mail.check.sh\tcheck: ${state}/mail.check.sh: mail 42 - build digest`,
+  `1\t1\tcheck\t${state}/gone.check.sh\tcheck: ${state}/gone.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${process.env.FM_HOME}/elsewhere/monbot-alert.check.sh\tcheck: ${process.env.FM_HOME}/elsewhere/monbot-alert.check.sh: night runbook step 3 queued`,
+  "1\t1\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1",
+  "1\t1\tcheck\tprocevent:lavish:1\tcheck: procevent lavish lavish-abcdef0123456789 1",
+  "1\t1\tcheck\tcontributions\tcheck: contributions unanswered contribution awaiting reply",
+  "1\t1\tcheck\tpr-follow:task-a\tcheck: followed PR needs action for task-a: review requested",
+  "1\t1\tcheck\tsecondmate-stalled-sm1\tcheck: secondmate sm1 wake-loop stalled",
+  "1\t1\tcheck\tinactive-outcome-report:abc\tinactive terminal outcome needs parent report: child=c1",
+  "1\t1\tcheck\tprocevent:src\tcheck: process-event source tg cannot restart",
+  "1\t1\tcheck\tmail:42\tcheck: mail 42 - build digest",
+  "1\t1\tcheck\tmonbot-alert.check.sh\tcheck: monbot-alert.check.sh: night runbook step 3 queued",
   "1\t1\tcheck\tx-inbox\tcheck: pending x mention",
-  "1\t1\tcheck\tsome-poll.check.sh\tcheck: some-poll.check.sh: merged",
   "1\t1\tcheck\tunauthenticated-state-checks\tcheck: rejected unauthenticated state checks",
   "1\t1\tcheck\topen-decision:task-a:scope\tcheck: open decision overdue: task-a key=scope age=900s",
   "1\t1\tcheck\tparked-gate-task-a\tcheck: ask-user gate parked: task=task-a run=r1 step=s1",
@@ -4819,12 +4842,12 @@ for (const row of mainOnlyRows) {
   if (scope.corrupted) throw new Error(`an ordinary main-only row must not read as corrupted: ${row}`);
 }
 
-// Every other check-kind row is routine: the branch claims it, unscoped, while
-// attended, and the claim stays out of mainCheckRows.
+// A registered custom check's row is routine: the branch claims it, unscoped,
+// while attended, and the claim stays out of mainCheckRows. Its text, even one
+// naming auth or a merge, never moves it to main.
 const routineRows = [
-  "1\t1\tcheck\tmonbot-alert.check.sh\tcheck: monbot-alert.check.sh: night runbook step 3 queued",
-  "1\t1\tcheck\tmail:42\tcheck: mail 42 - build digest",
-  "1\t1\tcheck\tsecondmate-relaunch-sm1-1\tcheck: secondmate sm1 auto-relaunched after crash (pane 1)",
+  `1\t1\tcheck\t${state}/monbot-alert.check.sh\tcheck: ${state}/monbot-alert.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${state}/monbot-alert.check.sh\tcheck: ${state}/monbot-alert.check.sh: auth credentials merged: mail subject`,
 ];
 for (const row of routineRows) {
   writeFileSync(`${state}/.wake-queue`, row);

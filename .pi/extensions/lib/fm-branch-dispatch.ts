@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { runCommandAsync } from "./fm-async-exec.ts";
 
@@ -21,10 +21,10 @@ import { runCommandAsync } from "./fm-async-exec.ts";
 // Postures (docs/pi-supervision-branch.md "Postures"). The away-posture record
 // state/.afk-contract (owner: bin/fm-afk-contract.sh) is the posture; it is
 // read as a file at every routing decision, never inferred from chat. While
-// attended, routine check rows go to the branch, but the main-only check
-// classes (isMainOnlyCheck) and decision-owned rows stay on main; while the
-// away-posture record exists the branch takes every row, including those, and
-// heartbeat rows. The two vetoes that
+// attended, only a registered custom check's rows (isRoutineCustomCheck) go
+// to the branch among check rows; every other check row and decision-owned
+// rows stay on main; while the away-posture record exists the branch takes
+// every row, including those, and heartbeat rows. The two vetoes that
 // describe a broken queue stay vetoes in both postures, and such a wake, like
 // every watcher-failure alarm, still falls back to main exactly as attended,
 // because only main can repair supervision itself; parking main is a cost
@@ -138,9 +138,9 @@ export interface UnreadWakeScope {
    */
   checkSeqs: string[];
   /**
-   * The count of main-only check-kind rows (isMainOnlyCheck) left to main
-   * because the scan was attended. Zero away, where those rows are claimed in
-   * checkSeqs instead.
+   * The count of check-kind rows that are not a registered custom check's
+   * (isRoutineCustomCheck), left to main because the scan was attended. Zero
+   * away, where those rows are claimed in checkSeqs instead.
    */
   mainCheckRows: number;
   /**
@@ -179,34 +179,55 @@ const UNSAFE_SCOPE: UnreadWakeScope = {
   taskByWakeKey: {},
 };
 
-// The check classes that need the captain's judgment, a decision, a person's
-// answer, or report a failure, so they stay on main while attended:
-// merge-confirmation polls, Relay mentions, credential/auth failures,
-// real-board (Lavish) answers, the supervision host's own relays and
-// hand-backs, an overdue open decision, a parked ask-user gate, a captain inbox
-// note, a paused or failed second-mate auto-relaunch, an inactive terminal
-// outcome awaiting captain presentation (and its "check: inactive-outcome"
-// trigger), and a failed background wake delivery. `text` is a check row
-// payload or a check trigger message. Two of these rows are queued without the
-// "check:" prefix, so they match on their own text. Every other check is
-// routine and goes to the branch.
-export function isMainOnlyCheck(text: string): boolean {
-  if (
-    /^inactive terminal outcome awaiting captain presentation\b/.test(text)
-    || /^background wake delivery failed\b/.test(text)
-  ) return true;
-  return /^check:/.test(text) && (
-    /\bx[- ]mention\b/i.test(text)
-    || /\bprocevent lavish\b/.test(text)
-    || /^check: supervision-(?:host|handoff)\b/.test(text)
-    || /\b(?:un)?authenticat|\bauth\b|\bcredentials?\b/i.test(text)
-    || /\bPR merged\b|\bmerge landed\b|[:\s]merged\b/i.test(text)
-    || /^check: open decision overdue\b/.test(text)
-    || /^check: ask-user gate parked\b/.test(text)
-    || /^check: captain inbox note\b/.test(text)
-    || /^check: secondmate \S+ auto-relaunch (?:paused|failed)\b/.test(text)
-    || /^check: inactive-outcome$/.test(text)
-  );
+// The one check class a branch may take while attended: a registered custom
+// check script, state/<id>.check.sh bound by state/<id>.check-trust (written
+// only by bin/fm-check-register.sh) - the shell checks an operator or mate
+// registers to read a project log each cycle and wake on new rows. Every other
+// check row (PR and merge polls, which carry no trust record; firstmate's own
+// registered checks named below; process-event sources, contributions, Relay,
+// decisions, failures, and any class added later) stays on main. The
+// producer's key is the check script's path; the check is verified on disk,
+// never inferred from row text.
+const FIRSTMATE_CHECK_IDS = new Set([
+  "contributions",
+  "mail",
+  "pr-health",
+  "startup-growth",
+  "tool-updates",
+  "usage-warner",
+  "x-watch",
+]);
+
+function sameDirectory(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
+// `checkPath` is a check row's key, or the script path a check trigger names.
+export function isRoutineCustomCheck(state: string, checkPath: string): boolean {
+  const slash = checkPath.lastIndexOf("/");
+  const name = checkPath.slice(slash + 1);
+  if (slash < 0 || !name.endsWith(".check.sh")) return false;
+  const id = name.slice(0, -".check.sh".length);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) || FIRSTMATE_CHECK_IDS.has(id)) return false;
+  if (!sameDirectory(checkPath.slice(0, slash), state)) return false;
+  try {
+    return statSync(join(state, `${id}.check-trust`)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// A check trigger message is "check: <script path>: <output>".
+export function isRoutineCustomCheckTrigger(state: string, message: string): boolean {
+  if (!message.startsWith("check: ")) return false;
+  const end = message.indexOf(".check.sh: ");
+  if (end < 0) return false;
+  return isRoutineCustomCheck(state, message.slice("check: ".length, end + ".check.sh".length));
 }
 
 // scopeForUnreadWake is the single owner of branch-eligibility classification
@@ -215,14 +236,12 @@ export function isMainOnlyCheck(text: string): boolean {
 // itself - it only consumes the exact sequence-number snapshot this function
 // (via writeEligibleRowsSnapshot) hands it.
 //
-// A routine check-kind row is eligible for the branch in every posture,
-// regardless of captain presence, so the side session handles it and escalates
-// to main only when judgment or a decision is needed. A main-only check class
-// (isMainOnlyCheck: merge-confirmation polls, Relay mentions, credential/auth
-// failures, real-board answers, supervision-host relays, decision and failure
-// rows) never vetoes a scan while attended: it is
-// excluded from eligibleSeqs and left queued for main, which is woken for it
-// on that check's own triggering close.
+// A registered custom check's row (isRoutineCustomCheck) is eligible for the
+// branch in every posture, regardless of captain presence, so the side session
+// handles it and escalates to main only when judgment or a decision is needed.
+// Every other check row never vetoes a scan while attended: it is excluded
+// from eligibleSeqs and left queued for main, which is woken for it on that
+// check's own triggering close.
 //
 // A signal row marked "needs-decision:" by the watcher, a second-mate signal
 // whose presented span owns a decision (spanIsDecisionOwned), or a stale row
@@ -477,11 +496,12 @@ export function scopeForUnreadWake(state: string, heartbeat: boolean, afk = fals
       continue;
     }
     if (kind === "check") {
-      // A routine check row is claimed by the branch in either posture; a check
-      // row names no task, so a prompt that claims one is unscoped. A main-only
-      // check class is excluded while attended, never a reason to reject the
-      // rest of the queue; away, the branch is the only actor and claims it.
-      if (!afk && isMainOnlyCheck(fields[4] ?? "")) {
+      // A registered custom check's row is claimed by the branch in either
+      // posture; a check row names no task, so a prompt that claims one is
+      // unscoped. Any other check row is excluded while attended, never a
+      // reason to reject the rest of the queue; away, the branch is the only
+      // actor and claims it.
+      if (!afk && !isRoutineCustomCheck(state, key)) {
         mainCheckRows++;
         continue;
       }
@@ -494,7 +514,7 @@ export function scopeForUnreadWake(state: string, heartbeat: boolean, afk = fals
     if (kind === "signal") {
       const payload = fields[4] ?? "";
       if (/^needs-decision:/.test(payload)) {
-        // Main-owned exactly like a main-only check row above while attended: a
+        // Main-owned exactly like a non-custom check row above while attended: a
         // needs-decision status append surfaced through the actionable signal
         // path is excluded from what the branch may claim without vetoing the
         // scan (docs/pi-supervision-branch.md "Autonomy"). Away, the branch
@@ -627,16 +647,14 @@ export interface BranchOfferVerdict {
 // host off Pi (bin/fm-branch-dispatch.mjs offer) both route through this one
 // owner, so a close reaches main off Pi exactly when it would on Pi.
 //
-// A routine check-kind close is offered to the branch regardless of captain
-// presence; the side session handles routine check notifications and escalates
-// to main. A main-only check close (isMainOnlyCheck: merge-confirmation polls,
-// Relay mentions, credential/auth failures, real-board answers, supervision-host
-// relays) is never
-// offered while attended, even when other rows are eligible: this watcher
-// cycle's own triggering event stays on main.
+// A registered custom check's close (isRoutineCustomCheckTrigger) is offered
+// to the branch regardless of captain presence; the side session handles it
+// and escalates to main. Any other check close is never offered while
+// attended, even when other rows are eligible: this watcher cycle's own
+// triggering event stays on main.
 //
 // `check: rearm-resurface` is the one exception: it is a generic downtime
-// resurface rather than a main-only check class, so it delegates to the unread
+// resurface rather than a main-owned check class, so it delegates to the unread
 // queue's actual contents. When the queue holds branch-eligible signal, stale,
 // check, or heartbeat rows and no attended main-owned check or needs-decision
 // row, the branch takes it; any such main-owned row keeps the close on main,
@@ -654,7 +672,8 @@ export interface BranchOfferVerdict {
 export function branchOfferForWake(state: string, message: string, afk: boolean, attendedHost = false): BranchOfferVerdict {
   const isRearmResurface = message === "check: rearm-resurface";
   let heartbeat = /^heartbeat($|:)/.test(message);
-  const isMainOnlyCheckTrigger = !isRearmResurface && isMainOnlyCheck(message);
+  const isMainOnlyCheckTrigger = !isRearmResurface && /^check:/.test(message)
+    && !isRoutineCustomCheckTrigger(state, message);
   let scope = scopeForUnreadWake(state, heartbeat, afk, attendedHost && !afk);
   if (isRearmResurface && !scope.eligible && !afk) {
     const hbScope = scopeForUnreadWake(state, true, afk, attendedHost && !afk);
