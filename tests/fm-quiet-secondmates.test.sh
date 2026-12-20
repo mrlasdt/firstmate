@@ -156,7 +156,9 @@ test_listed_non_routine_lines_still_wake() {
   for line in \
     'blocked [key=need-token]: cannot reach the registry' \
     'failed: build broke on main' \
+    'failed [key=child-outcome-worker-2-failed-89abcdef]: child worker-2 failed: build broke' \
     'done [at=1]: shipped the fix' \
+    'done [key=merged-worker-1]: merged worker-1 https://github.com/o/r/pull/9' \
     "done [corr=$CORR]: PR https://github.com/o/r/pull/9 is ready for review" \
     "done [corr=$CORR]: opened a pull request for review" \
     'needs-decision [key=ask-primary]: should I rebase onto main' \
@@ -255,6 +257,32 @@ test_quiet_lines_surface_at_the_next_heartbeat() {
   pass "a held-back mate hold surfaces at the next heartbeat"
 }
 
+test_listed_child_outcome_waits_as_unread() {
+  setup_case listed-child-done 'mate'
+  assert_quiet_then_unread listed-child-done \
+    'mate done [key=child-outcome-worker-1-done-01234567]: child worker-1 done: PR https://github.com/o/r/pull/9 local CI green pr=https://github.com/o/r/pull/9 mode=no-mistakes yolo=on' \
+    'done [key=child-outcome-worker-1-done-01234567]: child worker-1 done: PR https://github.com/o/r/pull/9 local CI green pr=https://github.com/o/r/pull/9 mode=no-mistakes yolo=on'
+  pass "listed mate: a child done outcome line gives no wake and is read at the next drain"
+}
+
+test_listed_child_pr_ready_waits_as_unread() {
+  setup_case listed-child-pr 'mate'
+  assert_quiet_then_unread listed-child-pr \
+    'mate done [key=child-pr-worker-1]: child worker-1 PR ready: https://github.com/o/r/pull/9 mode=no-mistakes yolo=on' \
+    'done [key=child-pr-worker-1]: child worker-1 PR ready: https://github.com/o/r/pull/9 mode=no-mistakes yolo=on'
+  pass "listed mate: a child PR-ready line gives no wake and is read at the next drain"
+}
+
+test_listed_child_lines_with_own_blocked_wakes() {
+  setup_case listed-child-with-blocker 'mate'
+  run_watcher woke \
+    'done [key=child-pr-worker-1]: child worker-1 PR ready: https://github.com/o/r/pull/9 mode=no-mistakes yolo=on' \
+    'done [key=child-outcome-worker-1-done-01234567]: child worker-1 done: PR https://github.com/o/r/pull/9 local CI green' \
+    'blocked [key=need-token]: cannot reach the registry' \
+    || fail "a mate's own blocked line behind child lines was held back with them"
+  pass "listed mate: child lines sharing a batch with the mate's own blocked line wake"
+}
+
 fm_test_run \
   test_absent_config_keeps_todays_wake \
   test_listed_needs_decision_waits_as_unread \
@@ -262,6 +290,9 @@ fm_test_run \
   test_listed_resolved_waits_as_unread \
   test_listed_steer_acknowledgement_waits_as_unread \
   test_listed_mixed_routine_lines_all_read_once \
+  test_listed_child_outcome_waits_as_unread \
+  test_listed_child_pr_ready_waits_as_unread \
+  test_listed_child_lines_with_own_blocked_wakes \
   test_listed_non_routine_lines_still_wake \
   test_listed_routine_line_mixed_with_a_blocker_wakes \
   test_unlisted_mate_unchanged \
