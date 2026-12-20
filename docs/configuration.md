@@ -1451,7 +1451,7 @@ For a listed secondmate, four kinds of line are routine:
 - a `done` line whose key begins `child-outcome-` or `child-pr-`, which relays a child worker's done or PR-ready report;
 - a `done` line carrying a `corr=` token, which acknowledges a steer, unless its note names a pull request or says the work is ready for review or merge.
 
-Everything else still wakes at once: `blocked`, any `failed` (a child's included), the mate's own `done`, any other `done`, a pull request ready for review or merge, any line the classifier cannot place, and a stuck or dead mate.
+Everything else still wakes at once: `blocked`, any `failed` (a child's included), any other `done` (including the mate's own), a pull request ready for review or merge, any line the classifier cannot place, and a stuck or dead mate.
 A reserved pending-reply key is never routine.
 
 A routine line is deferred rather than dropped.

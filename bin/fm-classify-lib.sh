@@ -2491,9 +2491,9 @@ EOF
 #                   finished work for the captain.
 # Everything else wakes at once, as does anything this classifier cannot place:
 # blocked, any failed (a child's included), the mate's own bare done, any other
-# verb, a malformed key, a prefix nobody recognizes, and stuck or dead-mate liveness (a separate wake
-# source). The default is to wake; only a positively matched routine line is
-# deferred.
+# verb, a malformed key, a prefix nobody recognizes, and stuck or dead-mate
+# liveness (a separate wake source). The default is to wake; only a positively
+# matched routine line is deferred.
 #
 # Two callers apply the rule. status_span_first_actionable_record skips routine
 # lines only while FM_SPAN_QUIET=1, which the watcher sets for its signal triage
