@@ -4802,6 +4802,13 @@ const mainOnlyRows = [
   "1\t1\tcheck\tx-inbox\tcheck: pending x mention",
   "1\t1\tcheck\tsome-poll.check.sh\tcheck: some-poll.check.sh: merged",
   "1\t1\tcheck\tunauthenticated-state-checks\tcheck: rejected unauthenticated state checks",
+  "1\t1\tcheck\topen-decision:task-a:scope\tcheck: open decision overdue: task-a key=scope age=900s",
+  "1\t1\tcheck\tparked-gate-task-a\tcheck: ask-user gate parked: task=task-a run=r1 step=s1",
+  "1\t1\tcheck\tinbox:note-1\tcheck: captain inbox note note-1 - needs an answer",
+  "1\t1\tcheck\tsecondmate-relaunch-bound-sm1\tcheck: secondmate sm1 auto-relaunch paused after 3 attempts in 600s; endpoint still dead",
+  "1\t1\tcheck\tsecondmate-relaunch-failed-sm1-1\tcheck: secondmate sm1 auto-relaunch failed after crash: boom",
+  "1\t1\tcheck\tinactive-outcome:abc\tinactive terminal outcome awaiting captain presentation: child=c1 state=done",
+  "1\t1\tcheck\tagy-rewake-delivery\tbackground wake delivery failed after 3 attempts (last exit 1); wake channel cleared",
 ];
 for (const row of mainOnlyRows) {
   writeFileSync(`${state}/.wake-queue`, row);
@@ -4817,6 +4824,7 @@ for (const row of mainOnlyRows) {
 const routineRows = [
   "1\t1\tcheck\tmonbot-alert.check.sh\tcheck: monbot-alert.check.sh: night runbook step 3 queued",
   "1\t1\tcheck\tmail:42\tcheck: mail 42 - build digest",
+  "1\t1\tcheck\tsecondmate-relaunch-sm1-1\tcheck: secondmate sm1 auto-relaunched after crash (pane 1)",
 ];
 for (const row of routineRows) {
   writeFileSync(`${state}/.wake-queue`, row);

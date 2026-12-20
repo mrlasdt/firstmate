@@ -1417,6 +1417,12 @@ relay-mention|check: x-mention 1234567890
 credential-failure|check: gh auth check failed; re-authenticate before dispatch
 merge-confirmation|check: task-a.check.sh: PR merged
 real-board-answer|check: procevent lavish lavish-abcdef0123456789 1
+open-decision-overdue|check: open decision overdue: task-a key=scope age=900s
+ask-user-gate-parked|check: ask-user gate parked: task=task-a run=r1 step=s1
+captain-inbox-note|check: captain inbox note note-1 - needs an answer
+secondmate-relaunch-paused|check: secondmate sm1 auto-relaunch paused after 3 attempts in 600s; endpoint still dead
+secondmate-relaunch-failed|check: secondmate sm1 auto-relaunch failed after crash: boom
+inactive-outcome-awaiting-presentation|check: inactive-outcome
 CLASSES
   pass "every main-only check class still reaches main, never the supervision branch"
 }

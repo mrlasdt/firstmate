@@ -179,19 +179,33 @@ const UNSAFE_SCOPE: UnreadWakeScope = {
   taskByWakeKey: {},
 };
 
-// The check classes that need the captain's judgment or a person's answer, so
-// they stay on main while attended: merge-confirmation polls, Relay mentions,
-// credential/auth failures, real-board (Lavish) answers, and the supervision
-// host's own relays and hand-backs addressed to main. `text` is a check
-// row payload or a check trigger message ("check: ..."). Every other check is
+// The check classes that need the captain's judgment, a decision, a person's
+// answer, or report a failure, so they stay on main while attended:
+// merge-confirmation polls, Relay mentions, credential/auth failures,
+// real-board (Lavish) answers, the supervision host's own relays and
+// hand-backs, an overdue open decision, a parked ask-user gate, a captain inbox
+// note, a paused or failed second-mate auto-relaunch, an inactive terminal
+// outcome awaiting captain presentation (and its "check: inactive-outcome"
+// trigger), and a failed background wake delivery. `text` is a check row
+// payload or a check trigger message. Two of these rows are queued without the
+// "check:" prefix, so they match on their own text. Every other check is
 // routine and goes to the branch.
 export function isMainOnlyCheck(text: string): boolean {
+  if (
+    /^inactive terminal outcome awaiting captain presentation\b/.test(text)
+    || /^background wake delivery failed\b/.test(text)
+  ) return true;
   return /^check:/.test(text) && (
     /\bx[- ]mention\b/i.test(text)
     || /\bprocevent lavish\b/.test(text)
     || /^check: supervision-(?:host|handoff)\b/.test(text)
     || /\b(?:un)?authenticat|\bauth\b|\bcredentials?\b/i.test(text)
     || /\bPR merged\b|\bmerge landed\b|[:\s]merged\b/i.test(text)
+    || /^check: open decision overdue\b/.test(text)
+    || /^check: ask-user gate parked\b/.test(text)
+    || /^check: captain inbox note\b/.test(text)
+    || /^check: secondmate \S+ auto-relaunch (?:paused|failed)\b/.test(text)
+    || /^check: inactive-outcome$/.test(text)
   );
 }
 
@@ -205,7 +219,8 @@ export function isMainOnlyCheck(text: string): boolean {
 // regardless of captain presence, so the side session handles it and escalates
 // to main only when judgment or a decision is needed. A main-only check class
 // (isMainOnlyCheck: merge-confirmation polls, Relay mentions, credential/auth
-// failures, real-board answers, supervision-host relays) never vetoes a scan while attended: it is
+// failures, real-board answers, supervision-host relays, decision and failure
+// rows) never vetoes a scan while attended: it is
 // excluded from eligibleSeqs and left queued for main, which is woken for it
 // on that check's own triggering close.
 //

@@ -40,7 +40,7 @@ The branch then merges each outcome back into the captain conversation's transcr
 
 Some wakes stay on main:
 
-- Main-only check rows (merge-confirmation polls, Relay mentions, credential/auth failures, real-board answers, and the supervision host's own relays and hand-backs) and decision-owned rows remain on main even when eligible task-local rows share their queue.
+- Main-only check rows (merge-confirmation polls, Relay mentions, credential/auth failures, real-board answers, the supervision host's own relays and hand-backs, overdue open decisions, parked ask-user gates, captain inbox notes, paused or failed second-mate auto-relaunches, inactive terminal outcomes awaiting captain presentation, and failed background wake deliveries) and decision-owned rows remain on main even when eligible task-local rows share their queue.
 - A decision-owned signal or stale trigger keeps its entire coalesced trigger batch on main.
 - An unresolvable row makes the scan unsafe and returns the whole wake to main.
 - Every watcher-failure alarm also stays on main.
@@ -97,7 +97,7 @@ A successful row grant transfers ownership of exactly the currently branch-eligi
 What is never offered, or falls back to main:
 
 - While attended, a main-only check-kind triggering close is never offered, even when other rows are eligible.
-  Main-only check closes are merge-confirmation polls, Relay mentions, credential/auth failures, real-board (Lavish) answers, and the supervision host's own relays and hand-backs addressed to main.
+  Main-only check closes are merge-confirmation polls, Relay mentions, credential/auth failures, real-board (Lavish) answers, the supervision host's own relays and hand-backs addressed to main, overdue open decisions, parked ask-user gates, captain inbox notes, paused or failed second-mate auto-relaunches, inactive terminal outcomes awaiting captain presentation, and failed background wake deliveries. Two of those rows (inactive terminal outcome, failed wake delivery) are queued without a `check:` prefix and are matched on their own text; the inactive-outcome trigger is `check: inactive-outcome`.
   A decision-owned triggering close is never offered while attended either.
   `check: rearm-resurface` is a generic downtime resurface: the branch takes it when the unread queue holds branch-eligible rows and no attended main-only check or needs-decision row.
   Any such main-owned row in that queue keeps the resurface on main, and a resurface with an empty queue is suppressed, by the supervision host (see [`supervision-host.md`](supervision-host.md)) and by the Pi extension, without waking main.
