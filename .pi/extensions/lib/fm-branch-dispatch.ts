@@ -137,6 +137,11 @@ export interface UnreadWakeScope {
    */
   checkSeqs: string[];
   /**
+   * The count of check-kind rows left to main because the scan was attended.
+   * Zero away, where those rows are claimed in checkSeqs instead.
+   */
+  mainCheckRows: number;
+  /**
    * The heartbeat rows included in eligibleSeqs. A heartbeat names no task,
    * so a prompt that claims one is not scoped by task, including when a
    * non-heartbeat wake claims it in the away posture.
@@ -154,6 +159,7 @@ const EMPTY_SCOPE: UnreadWakeScope = {
   corrupted: false,
   needsDecisionKeys: [],
   checkSeqs: [],
+  mainCheckRows: 0,
   heartbeatSeqs: [],
   taskByWakeKey: {},
 };
@@ -166,6 +172,7 @@ const UNSAFE_SCOPE: UnreadWakeScope = {
   corrupted: true,
   needsDecisionKeys: [],
   checkSeqs: [],
+  mainCheckRows: 0,
   heartbeatSeqs: [],
   taskByWakeKey: {},
 };
@@ -417,6 +424,7 @@ export function scopeForUnreadWake(state: string, heartbeat: boolean, afk = fals
   const eligibleTasks = new Set<string>();
   const needsDecisionKeys: string[] = [];
   const checkSeqs: string[] = [];
+  let mainCheckRows = 0;
   const heartbeatSeqs: string[] = [];
   const staleDecisionOwnership = new Map<string, boolean>();
   const resolveVerb = process.env.FM_CLASSIFY_RESOLVE_VERB || "resolved";
@@ -449,6 +457,8 @@ export function scopeForUnreadWake(state: string, heartbeat: boolean, afk = fals
       if (afk) {
         eligibleSeqs.push(seq);
         checkSeqs.push(seq);
+      } else {
+        mainCheckRows++;
       }
       continue;
     }
@@ -568,6 +578,7 @@ export function scopeForUnreadWake(state: string, heartbeat: boolean, afk = fals
     corrupted: false,
     needsDecisionKeys,
     checkSeqs,
+    mainCheckRows,
     heartbeatSeqs,
     taskByWakeKey: Object.fromEntries(taskByKey),
   };
@@ -599,6 +610,13 @@ export interface BranchOfferVerdict {
 // still reach the branch on this cycle; it must never also let a check-kind
 // trigger itself slip past main's delivery.
 //
+// `check: rearm-resurface` is the one exception: it is a generic downtime
+// resurface rather than a main-only check class, so it delegates to the unread
+// queue's actual contents. When the queue holds branch-eligible signal, stale,
+// or heartbeat rows and no attended main-owned check or needs-decision row, the
+// branch takes it; any such main-owned row keeps the close on main, because
+// main's drain is the only path that presents it.
+//
 // A signal close containing a needs-decision status file, or a stale close for
 // a captain-held task, gets the identical main-only treatment as a check-kind
 // trigger. The cross-reference deliberately includes every unread decision
@@ -609,9 +627,17 @@ export interface BranchOfferVerdict {
 // branch-eligible and the trigger class no longer forces anything to main
 // (scopeForUnreadWake owns the per-row rule).
 export function branchOfferForWake(state: string, message: string, afk: boolean, attendedHost = false): BranchOfferVerdict {
-  const heartbeat = /^heartbeat($|:)/.test(message);
-  const isCheckTrigger = /^check:/.test(message);
-  const scope = scopeForUnreadWake(state, heartbeat, afk, attendedHost && !afk);
+  const isRearmResurface = message === "check: rearm-resurface";
+  let heartbeat = /^heartbeat($|:)/.test(message);
+  const isCheckTrigger = /^check:/.test(message) && !isRearmResurface;
+  let scope = scopeForUnreadWake(state, heartbeat, afk, attendedHost && !afk);
+  if (isRearmResurface && !scope.eligible && !afk) {
+    const hbScope = scopeForUnreadWake(state, true, afk, attendedHost && !afk);
+    if (hbScope.eligible) {
+      scope = hbScope;
+      heartbeat = true;
+    }
+  }
   const triggerKeys = /^signal:/.test(message)
     ? message
       .slice("signal:".length)
@@ -625,7 +651,9 @@ export function branchOfferForWake(state: string, message: string, afk: boolean,
     scope.taskByWakeKey[key] ?? scope.taskByWakeKey[key.replace(/^fm-/, "")] ?? key;
   const needsDecisionTasks = new Set(scope.needsDecisionKeys.map(taskIdentity));
   const isNeedsDecisionTrigger = triggerKeys.some((key) => needsDecisionTasks.has(taskIdentity(key)));
-  const attendedEligible = !isCheckTrigger && !isNeedsDecisionTrigger && (
+  const attendedScope = afk && isRearmResurface ? scopeForUnreadWake(state, heartbeat, false) : scope;
+  const rearmMainOwned = isRearmResurface && (attendedScope.mainCheckRows > 0 || attendedScope.needsDecisionKeys.length > 0);
+  const attendedEligible = !isCheckTrigger && !isNeedsDecisionTrigger && !rearmMainOwned && (
     afk ? scopeForUnreadWake(state, heartbeat, false).eligible : scope.eligible
   );
   const eligible = afk ? scope.eligible : attendedEligible;
