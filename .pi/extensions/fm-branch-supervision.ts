@@ -1582,16 +1582,17 @@ ${context.command}
         // rows are store-first and the durable queue keeps them.
         const afk = afkPostureRecordPresent(state);
         const scope = scopeForUnreadWake(state, heartbeat, afk);
-        // A newly-arrived decision-owned row never bounces this whole recheck
-        // back to main - scopeForUnreadWake excludes it from eligibleSeqs
-        // rather than vetoing the scan, in a heartbeat review as in every
-        // other, so it stays queued for main while whatever else is eligible
-        // right now still reaches the branch. A genuinely empty queue, or a queue that simply has nothing (or nothing further)
-        // eligible for the branch right now, is an ordinary quiet no-op - not
-        // a fault, so it is never reported back to main. Only a scan
-        // scopeForUnreadWake itself marks corrupted (the queue or its
-        // metadata could not be read safely, or an unresolvable task-local
-        // row) still falls back to main.
+        // A newly-arrived main-owned row (a decision-owned row or a main-only
+        // check class) never bounces this whole recheck back to main -
+        // scopeForUnreadWake excludes it from eligibleSeqs rather than vetoing
+        // the scan, in a heartbeat review as in every other, so it stays
+        // queued for main while whatever else is eligible right now still
+        // reaches the branch. A genuinely empty queue, or a queue that simply
+        // has nothing (or nothing further) eligible for the branch right now,
+        // is an ordinary quiet no-op - not a fault, so it is never reported
+        // back to main. Only a scan scopeForUnreadWake itself marks corrupted
+        // (the queue or its metadata could not be read safely, or an
+        // unresolvable task-local row) still falls back to main.
         if (scope.status === "empty" || (!scope.corrupted && scope.eligibleSeqs.length === 0)) {
           if (acceptedAwayOnly) {
             throw new Error("accepted away-only wake is no longer branch-eligible");

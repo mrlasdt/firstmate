@@ -2444,11 +2444,11 @@ const contract = (args) => {
 
 await fire("session_start", {});
 contract(["enter"]);
-writeFileSync(`${home}/state/.wake-queue`, "1\t1\tsignal\tbranch-driver.status\tneeds-decision: branch-driver.status\n");
+writeFileSync(`${home}/state/.wake-queue`, "1\t1\tcheck\tmain-only\tcheck: task-d.check.sh: PR merged\n");
 contract(["archive"]);
-const offer = makeOffer("signal: branch-driver.status", [], false, true, true);
+const offer = makeOffer("check: task-d.check.sh: PR merged", [], false, true, true);
 bus.emit("fm-branch-supervision:dispatch", offer);
-if (!offer.accepted) throw new Error("the away decision-only wake was refused at accept");
+if (!offer.accepted) throw new Error("the away check-only wake was refused at accept");
 const failure = await offer.settlement.then(() => null, (error) => error);
 if (!(failure instanceof Error) || !failure.message.includes("no longer branch-eligible")) {
   throw new Error(`an away-only wake archived before accept quiet-no-op'd: ${String(failure)}`);
@@ -2553,9 +2553,8 @@ let releasePrompt;
 globalThis.__fmPromptGate = new Promise((resolve) => { releasePrompt = resolve; });
 const offer = dispatch("heartbeat", [], true, true);
 if (!offer.accepted) throw new Error("eligible heartbeat offer was not accepted");
-// A check notice arrives between offer acceptance and the branch's own
-// drain. It is claimed alongside the heartbeat rather than bouncing the
-// fleet review into the captain's chat.
+// A main-only notice arrives between offer acceptance and the branch's own
+// drain. It must not carry the fleet review into the captain's chat.
 appendFileSync(`${home}/state/.wake-queue`, "2\t2\tcheck\tx-inbox\tcheck: pending x mention\n");
 for (let i = 0; i < 250 && !globalThis.__fmPromptStarted && mainUserMessages.length === 0; i += 1) {
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -2568,7 +2567,7 @@ if (!globalThis.__fmPromptStarted) {
 }
 const snapshot = readFileSync(`${home}/state/.branch-eligible-rows`, "utf8").trim().split("\n");
 if (!snapshot.includes("1")) throw new Error(`eligible-row snapshot omitted the heartbeat row: ${snapshot}`);
-if (!snapshot.includes("2")) throw new Error(`eligible-row snapshot omitted the check row: ${snapshot}`);
+if (snapshot.includes("2")) throw new Error(`eligible-row snapshot granted the main-owned row: ${snapshot}`);
 releasePrompt();
 const queue = readFileSync(`${home}/state/.wake-queue`, "utf8");
 if (!queue.includes("\theartbeat\t") || !queue.includes("\tcheck\t")) {
@@ -2663,8 +2662,8 @@ const scope = lib.scopeForUnreadWake(`${home}/state`, false);
 if (JSON.stringify([...scope.eligibleTasks].sort()) !== JSON.stringify(["branch-driver", "other-task"])) {
   throw new Error(`eligible rows resolved to the wrong tasks: ${JSON.stringify(scope)}`);
 }
-if (JSON.stringify(scope.eligibleSeqs) !== JSON.stringify(["1", "2", "3"])) {
-  throw new Error(`the check row was not included in the branch claim: ${JSON.stringify(scope)}`);
+if (JSON.stringify(scope.eligibleSeqs) !== JSON.stringify(["1", "2"])) {
+  throw new Error(`the main-owned check row leaked into the branch claim: ${JSON.stringify(scope)}`);
 }
 process.exit(0);
 EOF
@@ -2698,10 +2697,10 @@ let releasePrompt;
 globalThis.__fmPromptGate = new Promise((resolve) => { releasePrompt = resolve; });
 const offer = dispatch("signal: task-local wake");
 if (!offer.accepted) throw new Error("eligible task-local offer was not accepted");
-// A main-only decision notice arrives while main is still finishing its own
-// earlier turn - unacked, still sitting in the queue - between offer
-// acceptance and the branch's own drain.
-appendFileSync(`${home}/state/.wake-queue`, "2\t2\tsignal\tbranch-driver.status\tneeds-decision: branch-driver.status\n");
+// A main-only notice arrives while main is still finishing its own earlier
+// turn - unacked, still sitting in the queue - between offer acceptance and
+// the branch's own drain.
+appendFileSync(`${home}/state/.wake-queue`, "2\t2\tcheck\tx-inbox\tcheck: pending x mention\n");
 for (let i = 0; i < 250 && !globalThis.__fmPromptStarted && mainUserMessages.length === 0; i += 1) {
   await new Promise((resolve) => setTimeout(resolve, 10));
 }
@@ -2715,7 +2714,7 @@ const snapshot = readFileSync(`${home}/state/.branch-eligible-rows`, "utf8").tri
 if (!snapshot.includes("1")) throw new Error(`eligible-row snapshot omitted the task-local row: ${snapshot}`);
 if (snapshot.includes("2")) throw new Error(`eligible-row snapshot granted the main-owned row: ${snapshot}`);
 const queue = readFileSync(`${home}/state/.wake-queue`, "utf8");
-if (!queue.includes("\tneeds-decision: branch-driver.status")) {
+if (!queue.includes("\tcheck\tx-inbox\t")) {
   throw new Error(`the main-owned row must remain queued for main, untouched: ${queue}`);
 }
 releasePrompt();
@@ -4796,20 +4795,35 @@ const { activateEligibleRowsOwner, scopeForUnreadWake, writeEligibleRowsSnapshot
 const state = `${process.env.FM_HOME}/state`;
 const project = `${process.env.FM_HOME}/projects/approved`;
 
-// Check-kind rows are offered to the branch regardless of captain presence;
-// classification never looks at the key, only the kind.
-const checkRows = [
+// Every legitimately main-only class is a check-kind row under a different
+// key; classification never looks at the key, only the kind, so one
+// representative per named class is sufficient coverage.
+const mainOnlyRows = [
   "1\t1\tcheck\tx-inbox\tcheck: pending x mention",
   "1\t1\tcheck\tsome-poll.check.sh\tcheck: some-poll.check.sh: merged",
   "1\t1\tcheck\tunauthenticated-state-checks\tcheck: rejected unauthenticated state checks",
 ];
-for (const row of checkRows) {
+for (const row of mainOnlyRows) {
   writeFileSync(`${state}/.wake-queue`, row);
   const scope = scopeForUnreadWake(state, false);
-  if (!scope.eligible || scope.eligibleSeqs.join(",") !== "1" || scope.checkSeqs.join(",") !== "1") {
-    throw new Error(`a check row was not offered to the branch while attended: ${row} -> ${JSON.stringify(scope)}`);
+  if (scope.eligible || scope.eligibleSeqs.length !== 0) {
+    throw new Error(`a main-only class was offered to the branch: ${row} -> ${JSON.stringify(scope)}`);
   }
-  if (scope.corrupted) throw new Error(`an ordinary check row must not read as corrupted: ${row}`);
+  if (scope.corrupted) throw new Error(`an ordinary main-only row must not read as corrupted: ${row}`);
+}
+
+// Every other check-kind row is routine: the branch claims it, unscoped, while
+// attended, and the claim stays out of mainCheckRows.
+const routineRows = [
+  "1\t1\tcheck\tmonbot-alert.check.sh\tcheck: monbot-alert.check.sh: night runbook step 3 queued",
+  "1\t1\tcheck\tmail:42\tcheck: mail 42 - build digest",
+];
+for (const row of routineRows) {
+  writeFileSync(`${state}/.wake-queue`, row);
+  const scope = scopeForUnreadWake(state, false);
+  if (!scope.eligible || scope.eligibleSeqs.join(",") !== "1" || scope.checkSeqs.join(",") !== "1" || scope.mainCheckRows !== 0) {
+    throw new Error(`a routine check row was not offered to the branch while attended: ${row} -> ${JSON.stringify(scope)}`);
+  }
 }
 
 // A needs-decision signal row is a main-only class too, marked by payload
@@ -4980,7 +4994,7 @@ if (!truncated.corrupted || truncated.eligible || truncated.eligibleSeqs.length 
 writeFileSync(
   `${state}/.wake-queue`,
   [
-    "1\t1\tsignal\ttask-a.status\tneeds-decision: task-a.status",
+    "1\t1\tcheck\tx-inbox\tcheck: pending x mention",
     "1\t2\tsignal\ttask-a.status\tsignal: task-a.status",
     "1\t3\tstale\tfm-window\tstale: fm-window",
   ].join("\n"),
@@ -5014,8 +5028,10 @@ if ((await writeEligibleRowsSnapshot(state, ["2"], process.env.GRANT, "fixture")
   throw new Error("a row already claimed by main was not reported as main-owned");
 }
 
-// A heartbeat claims co-present check rows alongside branch-ownable rows
-// without bouncing the review into main.
+// A heartbeat is not vetoed or ridden into main by a co-present check row.
+// The check row is permanently main-owned in every mode, so it is excluded
+// from the claim rather than deferring a fleet review that has nothing to do
+// with it - the captain's reproduction.
 writeFileSync(
   `${state}/.wake-queue`,
   [
@@ -5028,8 +5044,8 @@ const heartbeatMixed = scopeForUnreadWake(state, true);
 if (!heartbeatMixed.eligible || heartbeatMixed.corrupted) {
   throw new Error(`a co-present check row rode a heartbeat into main: ${JSON.stringify(heartbeatMixed)}`);
 }
-if (heartbeatMixed.eligibleSeqs.slice().sort().join(",") !== "1,2,3") {
-  throw new Error(`a heartbeat claim must cover every check and branch-ownable row: ${JSON.stringify(heartbeatMixed)}`);
+if (heartbeatMixed.eligibleSeqs.slice().sort().join(",") !== "2,3") {
+  throw new Error(`a heartbeat claim must cover every branch-ownable row and no check row: ${JSON.stringify(heartbeatMixed)}`);
 }
 
 // All-or-nothing is unchanged in what it actually guarantees: a heartbeat
@@ -5058,9 +5074,9 @@ if (heartbeatUnknownKind.eligible || !heartbeatUnknownKind.corrupted) {
   throw new Error(`an unknown row kind must still defer a heartbeat review: ${JSON.stringify(heartbeatUnknownKind)}`);
 }
 
-// A queue holding nothing but main-only decision rows leaves a heartbeat
-// with nothing to hand over, so it is not offered rather than granted an empty claim.
-writeFileSync(`${state}/.wake-queue`, "1\t1\tsignal\ttask-a.status\tneeds-decision: task-a.status");
+// A queue holding nothing but main-only rows leaves a heartbeat with nothing
+// to hand over, so it is not offered rather than granted an empty claim.
+writeFileSync(`${state}/.wake-queue`, "1\t1\tcheck\tx-inbox\tcheck: pending x mention");
 const heartbeatNothingOwnable = scopeForUnreadWake(state, true);
 if (heartbeatNothingOwnable.eligible || heartbeatNothingOwnable.eligibleSeqs.length !== 0) {
   throw new Error(`a heartbeat was offered with no branch-ownable row: ${JSON.stringify(heartbeatNothingOwnable)}`);

@@ -356,7 +356,9 @@ If a branch offer loses the claim race to main, it rejects its settlement so the
 
 [`pi-supervision-branch.md`](pi-supervision-branch.md#components-and-their-owners) owns branch eligibility, mixed-queue dispatch, the pre-drain recheck, and heartbeat's all-or-nothing rule.
 
-Check-kind rows are branch-eligible in both attended and away postures, so the side session handles routine check notifications and escalates to main only when needed.
+While attended, a routine check-kind row is branch-eligible, so the side session handles it and escalates to main only when needed.
+A main-only check class (merge-confirmation polls, Relay mentions, credential/auth failures, real-board answers, the supervision host's own relays and hand-backs) stays main-owned, is never part of a branch claim, never defers one, and main is woken for it on that check's own triggering close.
+Under the away-posture record the exclusion lifts and every check row is offered to and claimed by the branch.
 
 `fm-wake-drain.sh` never reclassifies a row itself.
 It filters the queue to the current actor's opaque claim before same-key deduplication, then presents and acknowledges only that actor-local view.

@@ -121,16 +121,18 @@ test_dispatch_entry_scopes_rows_and_renders_the_away_tail() {
 
   out=$(FM_HOME="$home" node "$DISPATCH" scope)
   assert_contains "$out" "status=safe" "an attended scan with a resolvable row must be safe"
-  assert_contains "$out" "rows=1 2" "an attended scan must claim the check row too"
+  assert_contains "$out" "rows=1" "an attended scan must leave the check row to main"
   assert_contains "$out" "tasks=demo" "the signal row must resolve to its task"
-  assert_contains "$out" "unscoped=1" "a claimed check row names no task, so the claim is unscoped"
+  assert_contains "$out" "unscoped=0" "a task-local claim must be scoped"
 
   out=$(FM_HOME="$home" node "$DISPATCH" scope --afk)
   assert_contains "$out" "rows=1 2" "an away scan must claim the check row too"
   assert_contains "$out" "unscoped=1" "a claimed check row names no task, so the claim is unscoped"
 
   out=$(printf 'check: merge landed: fixture\n' | FM_HOME="$home" node "$DISPATCH" offer)
-  assert_contains "$out" "eligible=1" "an attended check trigger must be offered to the branch"
+  assert_contains "$out" "eligible=0" "an attended check trigger must stay main's"
+  out=$(printf 'check: monbot-alert.check.sh: night runbook step 3 queued\n' | FM_HOME="$home" node "$DISPATCH" offer)
+  assert_contains "$out" "eligible=1" "an attended routine check trigger must be the branch's"
   out=$(printf 'check: merge landed: fixture\n' | FM_HOME="$home" node "$DISPATCH" offer --afk)
   assert_contains "$out" "eligible=1" "an away check trigger must be the branch's"
   out=$(printf 'signal: %s\n' "$state/demo.status" | FM_HOME="$home" node "$DISPATCH" offer)
