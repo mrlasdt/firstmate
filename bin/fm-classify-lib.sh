@@ -2482,8 +2482,6 @@ EOF
 #                   other needs-decision is a question for the primary;
 #   resolved        an answer record, unless its key is reserved (pending-reply-*,
 #                   an escalation the primary owns) or malformed;
-#   failed          a child-outcome relay whose key begins child-outcome-
-#                   (bin/fm-inactive-reconcile.sh); the mate's own failed wakes;
 #   done            either a child-outcome or child-PR relay whose key begins
 #                   child-outcome- (bin/fm-inactive-reconcile.sh) or child-pr-
 #                   (bin/fm-pr-check.sh), or a line carrying a correlation token
@@ -2492,8 +2490,8 @@ EOF
 #                   says it is ready for review or merge, because that is
 #                   finished work for the captain.
 # Everything else wakes at once, as does anything this classifier cannot place:
-# blocked, the mate's own failed or bare done, any other verb, a malformed key,
-# a prefix nobody recognizes, and stuck or dead-mate liveness (a separate wake
+# blocked, any failed (a child's included), the mate's own bare done, any other
+# verb, a malformed key, a prefix nobody recognizes, and stuck or dead-mate liveness (a separate wake
 # source). The default is to wake; only a positively matched routine line is
 # deferred.
 #
@@ -2555,11 +2553,6 @@ status_line_is_quiet_routine() {  # <status-line>
         case "$key" in captain-hold-?*) ;; *) return 1 ;; esac
       fi
       return 0
-      ;;
-    failed)
-      key=$(_fm_decision_key "$line" "") || return 1
-      case "$key" in child-outcome-?*) return 0 ;; esac
-      return 1
       ;;
     done)
       key=$(_fm_decision_key "$line" "") || return 1

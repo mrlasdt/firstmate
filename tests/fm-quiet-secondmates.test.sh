@@ -156,6 +156,7 @@ test_listed_non_routine_lines_still_wake() {
   for line in \
     'blocked [key=need-token]: cannot reach the registry' \
     'failed: build broke on main' \
+    'failed [key=child-outcome-worker-2-failed-89abcdef]: child worker-2 failed: build broke' \
     'done [at=1]: shipped the fix' \
     'done [key=merged-worker-1]: merged worker-1 https://github.com/o/r/pull/9' \
     "done [corr=$CORR]: PR https://github.com/o/r/pull/9 is ready for review" \
@@ -261,11 +262,7 @@ test_listed_child_outcome_waits_as_unread() {
   assert_quiet_then_unread listed-child-done \
     'mate done [key=child-outcome-worker-1-done-01234567]: child worker-1 done: PR https://github.com/o/r/pull/9 local CI green pr=https://github.com/o/r/pull/9 mode=no-mistakes yolo=on' \
     'done [key=child-outcome-worker-1-done-01234567]: child worker-1 done: PR https://github.com/o/r/pull/9 local CI green pr=https://github.com/o/r/pull/9 mode=no-mistakes yolo=on'
-  setup_case listed-child-failed 'mate'
-  assert_quiet_then_unread listed-child-failed \
-    'mate failed [key=child-outcome-worker-2-failed-89abcdef]: child worker-2 failed: build broke' \
-    'failed [key=child-outcome-worker-2-failed-89abcdef]: child worker-2 failed: build broke'
-  pass "listed mate: child outcome lines (done and failed) give no wake and are read at the next drain"
+  pass "listed mate: a child done outcome line gives no wake and is read at the next drain"
 }
 
 test_listed_child_pr_ready_waits_as_unread() {
