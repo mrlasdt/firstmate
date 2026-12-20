@@ -23,7 +23,13 @@ test_offer_rearm_resurface_delegates_to_queue_contents() {
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
   assert_contains "$offer" 'eligible=1' "rearm-resurface with a heartbeat row must be offered to the branch"
 
-  # Check row only -> stays main-only.
+  # Registered custom check row only -> branch-eligible.
+  register_custom_check "$state" monbot-alert
+  printf '1700000009\t9\tcheck\t%s/monbot-alert.check.sh\tcheck: %s/monbot-alert.check.sh: night runbook step 3 queued\n' "$state" "$state" > "$state/.wake-queue"
+  offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
+  assert_contains "$offer" 'eligible=1' "rearm-resurface with a custom check row must be offered to the branch"
+
+  # Any other check row (an inbound Telegram message) only -> stays main-only.
   printf '1700000003\t3\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1\n' > "$state/.wake-queue"
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
   assert_contains "$offer" 'eligible=0' "rearm-resurface with a check row must stay main-only"
@@ -47,7 +53,7 @@ test_offer_rearm_resurface_delegates_to_queue_contents() {
 }
 
 test_empty_rearm_resurface_suppressed_by_host() {
-  local home watcher_pid
+  local home
   home=$(make_home empty-rearm attended)
   # Seed a pending downtime marker with an empty wake queue before host start.
   printf 'pending:downtime:empty-gen-1\n' > "$home/state/.watcher-down"

@@ -131,6 +131,11 @@ test_dispatch_entry_scopes_rows_and_renders_the_away_tail() {
 
   out=$(printf 'check: merge landed: fixture\n' | FM_HOME="$home" node "$DISPATCH" offer)
   assert_contains "$out" "eligible=0" "an attended check trigger must stay main's"
+  out=$(printf 'check: %s/monbot-alert.check.sh: night runbook step 3 queued\n' "$state" | FM_HOME="$home" node "$DISPATCH" offer)
+  assert_contains "$out" "eligible=0" "a check script with no trust record must stay main's"
+  register_custom_check "$state" monbot-alert
+  out=$(printf 'check: %s/monbot-alert.check.sh: night runbook step 3 queued\n' "$state" | FM_HOME="$home" node "$DISPATCH" offer)
+  assert_contains "$out" "eligible=1" "an attended registered custom check trigger must be the branch's"
   out=$(printf 'check: merge landed: fixture\n' | FM_HOME="$home" node "$DISPATCH" offer --afk)
   assert_contains "$out" "eligible=1" "an away check trigger must be the branch's"
   out=$(printf 'signal: %s\n' "$state/demo.status" | FM_HOME="$home" node "$DISPATCH" offer)

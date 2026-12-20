@@ -4795,13 +4795,51 @@ const { activateEligibleRowsOwner, scopeForUnreadWake, writeEligibleRowsSnapshot
 const state = `${process.env.FM_HOME}/state`;
 const project = `${process.env.FM_HOME}/projects/approved`;
 
-// Every legitimately main-only class is a check-kind row under a different
-// key; classification never looks at the key, only the kind, so one
-// representative per named class is sufficient coverage.
+// A registered custom check is state/<id>.check.sh bound by
+// state/<id>.check-trust and marked by state/<id>.check-routine
+// (bin/fm-check-register.sh --routine, the oracle for the shape); the row's key
+// is the script path. Every other check-kind row, including a registered check
+// without the marker, stays on main while attended, whatever its key or text
+// says.
+const trustRecord = `fm-custom-check-v1\n${"0".repeat(64)}\n`;
+for (const id of ["monbot-alert", "usage-warner", "mail", "pr-follow", "unmarked-alert"]) {
+  writeFileSync(`${state}/${id}.check.sh`, "#!/bin/sh\n");
+  writeFileSync(`${state}/${id}.check-trust`, trustRecord);
+}
+writeFileSync(`${state}/monbot-alert.check-routine`, "");
+writeFileSync(`${state}/marker-only.check.sh`, "#!/bin/sh\n");
+writeFileSync(`${state}/marker-only.check-routine`, "");
+writeFileSync(`${state}/task-a.check.sh`, "#!/bin/sh\n");
+writeFileSync(`${state}/untrusted.check.sh`, "#!/bin/sh\n");
 const mainOnlyRows = [
+  `1\t1\tcheck\t${state}/task-a.check.sh\tcheck: ${state}/task-a.check.sh: merged`,
+  `1\t1\tcheck\t${state}/task-a.check.sh\tcheck: ${state}/task-a.check.sh: PR https://example.test/pull/1 degraded after ready: degraded sha=abc`,
+  `1\t1\tcheck\t${state}/unmarked-alert.check.sh\tcheck: ${state}/unmarked-alert.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${state}/marker-only.check.sh\tcheck: ${state}/marker-only.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${state}/untrusted.check.sh\tcheck: ${state}/untrusted.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${state}/usage-warner.check.sh\tcheck: ${state}/usage-warner.check.sh: usage crossed 90%`,
+  `1\t1\tcheck\t${state}/mail.check.sh\tcheck: ${state}/mail.check.sh: mail 42 - build digest`,
+  `1\t1\tcheck\t${state}/pr-follow.check.sh\tcheck: ${state}/pr-follow.check.sh: PR following paused: no active model-free outcome surface`,
+  `1\t1\tcheck\t${state}/gone.check.sh\tcheck: ${state}/gone.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${process.env.FM_HOME}/elsewhere/monbot-alert.check.sh\tcheck: ${process.env.FM_HOME}/elsewhere/monbot-alert.check.sh: night runbook step 3 queued`,
+  "1\t1\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1",
+  "1\t1\tcheck\tprocevent:lavish:1\tcheck: procevent lavish lavish-abcdef0123456789 1",
+  "1\t1\tcheck\tcontributions\tcheck: contributions unanswered contribution awaiting reply",
+  "1\t1\tcheck\tpr-follow:task-a\tcheck: followed PR needs action for task-a: review requested",
+  "1\t1\tcheck\tsecondmate-stalled-sm1\tcheck: secondmate sm1 wake-loop stalled",
+  "1\t1\tcheck\tinactive-outcome-report:abc\tinactive terminal outcome needs parent report: child=c1",
+  "1\t1\tcheck\tprocevent:src\tcheck: process-event source tg cannot restart",
+  "1\t1\tcheck\tmail:42\tcheck: mail 42 - build digest",
+  "1\t1\tcheck\tmonbot-alert.check.sh\tcheck: monbot-alert.check.sh: night runbook step 3 queued",
   "1\t1\tcheck\tx-inbox\tcheck: pending x mention",
-  "1\t1\tcheck\tsome-poll.check.sh\tcheck: some-poll.check.sh: merged",
   "1\t1\tcheck\tunauthenticated-state-checks\tcheck: rejected unauthenticated state checks",
+  "1\t1\tcheck\topen-decision:task-a:scope\tcheck: open decision overdue: task-a key=scope age=900s",
+  "1\t1\tcheck\tparked-gate-task-a\tcheck: ask-user gate parked: task=task-a run=r1 step=s1",
+  "1\t1\tcheck\tinbox:note-1\tcheck: captain inbox note note-1 - needs an answer",
+  "1\t1\tcheck\tsecondmate-relaunch-bound-sm1\tcheck: secondmate sm1 auto-relaunch paused after 3 attempts in 600s; endpoint still dead",
+  "1\t1\tcheck\tsecondmate-relaunch-failed-sm1-1\tcheck: secondmate sm1 auto-relaunch failed after crash: boom",
+  "1\t1\tcheck\tinactive-outcome:abc\tinactive terminal outcome awaiting captain presentation: child=c1 state=done",
+  "1\t1\tcheck\tagy-rewake-delivery\tbackground wake delivery failed after 3 attempts (last exit 1); wake channel cleared",
 ];
 for (const row of mainOnlyRows) {
   writeFileSync(`${state}/.wake-queue`, row);
@@ -4810,6 +4848,21 @@ for (const row of mainOnlyRows) {
     throw new Error(`a main-only class was offered to the branch: ${row} -> ${JSON.stringify(scope)}`);
   }
   if (scope.corrupted) throw new Error(`an ordinary main-only row must not read as corrupted: ${row}`);
+}
+
+// A registered custom check's row is routine: the branch claims it, unscoped,
+// while attended, and the claim stays out of mainCheckRows. Its text, even one
+// naming auth or a merge, never moves it to main.
+const routineRows = [
+  `1\t1\tcheck\t${state}/monbot-alert.check.sh\tcheck: ${state}/monbot-alert.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${state}/monbot-alert.check.sh\tcheck: ${state}/monbot-alert.check.sh: auth credentials merged: mail subject`,
+];
+for (const row of routineRows) {
+  writeFileSync(`${state}/.wake-queue`, row);
+  const scope = scopeForUnreadWake(state, false);
+  if (!scope.eligible || scope.eligibleSeqs.join(",") !== "1" || scope.checkSeqs.join(",") !== "1" || scope.mainCheckRows !== 0) {
+    throw new Error(`a routine check row was not offered to the branch while attended: ${row} -> ${JSON.stringify(scope)}`);
+  }
 }
 
 // A needs-decision signal row is a main-only class too, marked by payload

@@ -117,6 +117,14 @@ pi_rerun_until_started() {
   done
 }
 
+write_check_trust() {
+  local state=$1 id=$2 flag=${3:-}
+  printf '#!/bin/sh\nexit 0\n' > "$state/$id.check.sh"
+  chmod 700 "$state/$id.check.sh"
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-check-register.sh" ${flag:+"$flag"} "$id" >/dev/null \
+    || fail "fm-check-register.sh could not register the $id fixture check"
+}
+
 install_pi_watch_extension_fixture() {
   local repo=$1
   mkdir -p \
@@ -1327,7 +1335,7 @@ EOF
 # trigger is exactly the main-only set, and each named class is driven here
 # through the real dispatcher.
 test_pi_main_only_check_classes_stay_on_main() {
-  local repo home plugin log stop out status reason label
+  local repo home plugin log stop out status reason label key
   repo="$TMP_ROOT/pi-main-only-check-root"
   home="$TMP_ROOT/pi-main-only-check-home"
   mkdir -p "$repo/bin" "$home/state" "$home/config" "$home/projects/approved"
@@ -1349,12 +1357,20 @@ trap 'exit 0' TERM INT
 while [ ! -e "$FM_STOP_FILE" ] && [ -e "$0" ]; do sleep 0.02; done
 SH
   chmod +x "$repo/bin/fm-watch-arm.sh"
-  while IFS='|' read -r label reason; do
+  write_check_trust "$home/state" usage-warner
+  write_check_trust "$home/state" pr-follow
+  write_check_trust "$home/state" monbot-alert
+  write_check_trust "$home/state" demoted-alert --routine
+  write_check_trust "$home/state" demoted-alert
+  while IFS='|' read -r label key reason; do
     [ -n "$label" ] || continue
+    reason=${reason//@STATE@/$home/state}
+    [ "$key" != - ] || key=main-only
+    key=${key//@STATE@/$home/state}
     log="$TMP_ROOT/pi-main-only-check-$label.log"
     stop="$TMP_ROOT/pi-main-only-check-$label.stop"
     out=$(PLUGIN="$plugin" FM_HOME="$home" FM_ROOT_OVERRIDE="$repo" FM_ARM_LOG="$log" FM_STOP_FILE="$stop" \
-      FM_TEST_REASON="$reason" node --input-type=module 2>&1 <<'EOF'
+      FM_TEST_KEY="$key" FM_TEST_REASON="$reason" node --input-type=module 2>&1 <<'EOF'
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -1391,7 +1407,7 @@ writeFileSync(`${process.env.FM_HOME}/state/.lock`, `${process.pid}\n`);
 // only the check-kind TRIGGER itself can be what keeps this wake on main.
 writeFileSync(
   `${process.env.FM_HOME}/state/.wake-queue`,
-  "1\t1\tsignal\ttask-a.status\tsignal: task-a.status\n2\t2\tcheck\tmain-only\t" + process.env.FM_TEST_REASON + "\n",
+  "1\t1\tsignal\ttask-a.status\tsignal: task-a.status\n2\t2\tcheck\t" + process.env.FM_TEST_KEY + "\t" + process.env.FM_TEST_REASON + "\n",
 );
 const mod = await import(pathToFileURL(process.env.PLUGIN).href);
 mod.default(pi);
@@ -1413,12 +1429,126 @@ EOF
     expect_code 0 "$status" "the $label check class must stay on main: $out"
     [ -z "$out" ] || fail "Pi main-only check test ($label) printed output: $out"
   done <<'CLASSES'
-relay-mention|check: x-mention 1234567890
-credential-failure|check: gh auth check failed; re-authenticate before dispatch
-merge-confirmation|check: task-a.check.sh: PR merged
-real-board-answer|check: procevent lavish lavish-abcdef0123456789 1
+relay-mention|-|check: x-mention 1234567890
+credential-failure|-|check: gh auth check failed; re-authenticate before dispatch
+merge-confirmation|-|check: task-a.check.sh: PR merged
+real-board-answer|-|check: procevent lavish lavish-abcdef0123456789 1
+procevent-telegram|-|check: procevent telegram tg 1
+contributions|-|check: contributions unanswered contribution awaiting reply
+followed-pr|-|check: followed PR needs action for task-a: review requested
+wake-loop-stalled|-|check: secondmate sm1 wake-loop stalled
+source-cannot-restart|-|check: process-event source tg cannot restart
+open-decision-overdue|-|check: open decision overdue: task-a key=scope age=900s
+ask-user-gate-parked|-|check: ask-user gate parked: task=task-a run=r1 step=s1
+captain-inbox-note|-|check: captain inbox note note-1 - needs an answer
+secondmate-relaunch-paused|-|check: secondmate sm1 auto-relaunch paused after 3 attempts in 600s; endpoint still dead
+secondmate-relaunch-failed|-|check: secondmate sm1 auto-relaunch failed after crash: boom
+inactive-outcome-awaiting-presentation|-|check: inactive-outcome
+pr-merge-poll|@STATE@/task-a.check.sh|check: @STATE@/task-a.check.sh: merged
+unregistered-script|@STATE@/unregistered.check.sh|check: @STATE@/unregistered.check.sh: night runbook step 3 queued
+firstmate-own-check|@STATE@/usage-warner.check.sh|check: @STATE@/usage-warner.check.sh: usage crossed 90%
+pr-follow-paused|@STATE@/pr-follow.check.sh|check: @STATE@/pr-follow.check.sh: PR following paused: no active model-free outcome surface
+registered-without-routine-marker|@STATE@/monbot-alert.check.sh|check: @STATE@/monbot-alert.check.sh: night runbook step 3 queued
+re-registered-without-routine-marker|@STATE@/demoted-alert.check.sh|check: @STATE@/demoted-alert.check.sh: night runbook step 3 queued
 CLASSES
   pass "every main-only check class still reaches main, never the supervision branch"
+}
+
+test_pi_routine_check_is_offered_to_the_branch() {
+  local repo home plugin log stop out status reason label key
+  repo="$TMP_ROOT/pi-routine-check-root"
+  home="$TMP_ROOT/pi-routine-check-home"
+  mkdir -p "$repo/bin" "$home/state" "$home/config" "$home/projects/approved"
+  install_pi_watch_extension_fixture "$repo"
+  plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
+  printf 'project=%s/projects/approved\nwindow=fm-window\n' "$home" > "$home/state/task-a.meta"
+  cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
+printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
+count=$(grep -c '^arm=' "$FM_ARM_LOG")
+if [ "$count" -eq 1 ]; then
+  printf 'watcher: started pid=%s (beacon fresh)\n' "$$"
+  printf '%s\n' "${FM_TEST_REASON:?}"
+  exit 0
+fi
+printf 'watcher: started pid=%s (beacon fresh) recovery-generation=fixture-generation\n' "$$"
+trap 'exit 0' TERM INT
+while [ ! -e "$FM_STOP_FILE" ] && [ -e "$0" ]; do sleep 0.02; done
+SH
+  chmod +x "$repo/bin/fm-watch-arm.sh"
+  write_check_trust "$home/state" monbot-alert --routine
+  while IFS='|' read -r label key reason; do
+    [ -n "$label" ] || continue
+    reason=${reason//@STATE@/$home/state}
+    key=${key//@STATE@/$home/state}
+    log="$TMP_ROOT/pi-routine-check-$label.log"
+    stop="$TMP_ROOT/pi-routine-check-$label.stop"
+    out=$(PLUGIN="$plugin" FM_HOME="$home" FM_ROOT_OVERRIDE="$repo" FM_ARM_LOG="$log" FM_STOP_FILE="$stop" \
+      FM_TEST_KEY="$key" FM_TEST_REASON="$reason" node --input-type=module 2>&1 <<'EOF'
+import { writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const offers = [];
+let prompt = "";
+let tool = null;
+const handlers = new Map();
+const bus = {
+  on(channel, handler) {
+    handlers.set(channel, [...(handlers.get(channel) ?? []), handler]);
+    return () => {};
+  },
+  emit(channel, data) {
+    for (const handler of handlers.get(channel) ?? []) handler(data);
+  },
+};
+bus.on("fm-branch-supervision:dispatch", (offer) => {
+  offers.push({ message: offer.message, eligible: offer.eligible, awayOnly: offer.awayOnly });
+  if (offer.eligible) offer.accept();
+});
+const pi = {
+  on() {},
+  events: bus,
+  registerCommand() {},
+  registerTool(candidate) {
+    if (candidate.name === "fm_watch_arm_pi") tool = candidate;
+  },
+  sendUserMessage: async (message) => {
+    prompt = message;
+  },
+};
+writeFileSync(`${process.env.FM_HOME}/state/.lock`, `${process.pid}\n`);
+writeFileSync(
+  `${process.env.FM_HOME}/state/.wake-queue`,
+  "1\t1\tsignal\ttask-a.status\tsignal: task-a.status\n2\t2\tcheck\t" + process.env.FM_TEST_KEY + "\t" + process.env.FM_TEST_REASON + "\n",
+);
+const mod = await import(pathToFileURL(process.env.PLUGIN).href);
+mod.default(pi);
+await tool.execute("tool-call-main-only-check", {}, undefined, undefined, {});
+for (const end = performance.now() + 2000; offers.length === 0 && performance.now() < end;) {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
+for (let i = 0; i < 25 && !prompt; i += 1) {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
+if (offers.length !== 1 || offers[0].eligible !== true || offers[0].awayOnly !== false) {
+  throw new Error(`an attended check was not offered to the branch: ${JSON.stringify(offers)}`);
+}
+if (prompt) {
+  throw new Error(`an attended check reached main instead of the branch: ${prompt}`);
+}
+writeFileSync(process.env.FM_STOP_FILE, "stop\n");
+process.exit(0);
+EOF
+    )
+    status=$?
+    expect_code 0 "$status" "the $label check class must be offered to the branch: $out"
+    [ -z "$out" ] || fail "Pi check offer test ($label) printed output: $out"
+  done <<'CLASSES'
+monbot-alert|@STATE@/monbot-alert.check.sh|check: @STATE@/monbot-alert.check.sh: night runbook step 3 queued
+monbot-alert-auth-words|@STATE@/monbot-alert.check.sh|check: @STATE@/monbot-alert.check.sh: auth credentials merged in the mail subject
+CLASSES
+  pass "a registered custom check is offered to the supervision branch while attended"
 }
 
 # A surfaced captain-held signal uses the existing decision-owned payload, so a
@@ -6653,6 +6783,7 @@ test_pi_empty_rearm_resurface_is_suppressed
 test_pi_branch_offer_flags_heartbeat
 test_pi_heartbeat_is_not_ridden_into_main_by_a_co_present_check
 test_pi_main_only_check_classes_stay_on_main
+test_pi_routine_check_is_offered_to_the_branch
 test_pi_captain_held_signal_stays_on_main
 test_pi_unread_pending_reply_forces_later_stale_alias_to_main
 test_pi_distinct_files_mixed_batch_routes_whole_batch_to_main

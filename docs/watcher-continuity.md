@@ -356,17 +356,15 @@ If a branch offer loses the claim race to main, it rejects its settlement so the
 
 [`pi-supervision-branch.md`](pi-supervision-branch.md#components-and-their-owners) owns branch eligibility, mixed-queue dispatch, the pre-drain recheck, and heartbeat's all-or-nothing rule.
 
-While attended, a check-kind row is main-owned, including a heartbeat review.
-So it is never part of a branch claim and never defers one.
-Main is woken for it on that check's own triggering close.
-Under the away-posture record the exclusion lifts and a check row is offered to and claimed by the branch like every other actionable row.
+While attended, a routine custom check's row (`state/<id>.check.sh` bound by `state/<id>.check-trust` and marked by `state/<id>.check-routine`, which `bin/fm-check-register.sh --routine` writes) is branch-eligible, so the side session handles it and escalates to main only when needed.
+Every other check row (PR and merge polls, registered checks without the `--routine` marker, process-event sources, contributions, Relay, decision and failure rows, and any class added later) stays main-owned, is never part of a branch claim, never defers one, and main is woken for it on that check's own triggering close.
+Under the away-posture record the exclusion lifts and every check row is offered to and claimed by the branch.
 
 `fm-wake-drain.sh` never reclassifies a row itself.
 It filters the queue to the current actor's opaque claim before same-key deduplication, then presents and acknowledges only that actor-local view.
 A missing or empty branch snapshot is refused loudly rather than read as "nothing eligible".
 With a live branch owner, a missing snapshot means the branch's own acknowledgement already consumed the grant, and the refusal says so; otherwise reaching the drain without the non-empty handoff promised by the extension is a wiring bug.
 A branch acknowledgement retires the check-row receipts - inactive-outcome, inactive-reconcile notice, and secondmate stall - of exactly the granted sequences it consumes, so a branch-consumed check is never re-queued by its producer.
-Attended, a grant names no check row and each scan finds nothing.
 
 ### Per-actor regression tests
 
