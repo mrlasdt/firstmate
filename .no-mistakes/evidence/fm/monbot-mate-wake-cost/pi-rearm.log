@@ -1,0 +1,4 @@
+ok - Pi extension reports external healthy watcher output
+ok - Pi suppresses an empty-queue check: rearm-resurface and still wakes main for queued rows
+ok - Pi dispatcher branch offer owns accepted wakes and falls back to main
+FM_TEST_COMPLETE

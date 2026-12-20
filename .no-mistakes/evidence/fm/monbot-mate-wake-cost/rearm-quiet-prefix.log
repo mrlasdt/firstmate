@@ -1,0 +1,8 @@
+not ok - rearm-resurface with a signal row must be offered to the branch (missing: 'eligible=1')
+--- output ---
+eligible=0
+status=safe
+corrupted=0
+rows=1
+tasks=demo
+unscoped=0

@@ -1,0 +1,5 @@
+ok - offer: check: rearm-resurface routes by queue contents
+ok - host: empty check: rearm-resurface is suppressed without waking main
+ok - host: signal rearm-resurface routes to branch and defers routine outcome durably
+ok - host: check-backed rearm-resurface still wakes main
+FM_TEST_COMPLETE

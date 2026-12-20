@@ -1,0 +1,3 @@
+55:Report verdict captain for the finished result of work the captain requested, even when that result is healthy.
+57:A mid-task branch commit with no PR yet while review or validation is still pending, or a completed cleanup (`fm-teardown.sh` succeeded on an already-merged PR with no follow-up action needed), is not a finished result for the captain and stays verdict routine.
+343:When the answer changes what a task must build, follow `AGENTS.md` section 7's mid-task ask rule to preserve the captain's words in the brief and steer the worker.
