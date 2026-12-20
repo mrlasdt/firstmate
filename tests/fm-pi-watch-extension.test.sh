@@ -1358,6 +1358,7 @@ while [ ! -e "$FM_STOP_FILE" ] && [ -e "$0" ]; do sleep 0.02; done
 SH
   chmod +x "$repo/bin/fm-watch-arm.sh"
   write_check_trust "$home/state" usage-warner
+  write_check_trust "$home/state" pr-follow
   write_check_trust "$home/state" monbot-alert
   while IFS='|' read -r label key reason; do
     [ -n "$label" ] || continue
@@ -1444,6 +1445,7 @@ inactive-outcome-awaiting-presentation|-|check: inactive-outcome
 pr-merge-poll|@STATE@/task-a.check.sh|check: @STATE@/task-a.check.sh: merged
 unregistered-script|@STATE@/unregistered.check.sh|check: @STATE@/unregistered.check.sh: night runbook step 3 queued
 firstmate-own-check|@STATE@/usage-warner.check.sh|check: @STATE@/usage-warner.check.sh: usage crossed 90%
+pr-follow-paused|@STATE@/pr-follow.check.sh|check: @STATE@/pr-follow.check.sh: PR following paused: no active model-free outcome surface
 CLASSES
   pass "every main-only check class still reaches main, never the supervision branch"
 }

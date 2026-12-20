@@ -4800,7 +4800,7 @@ const project = `${process.env.FM_HOME}/projects/approved`;
 // the row's key is the script path. Every other check-kind row stays on main
 // while attended, whatever its key or text says.
 const trustRecord = `fm-custom-check-v1\n${"0".repeat(64)}\n`;
-for (const id of ["monbot-alert", "usage-warner", "mail"]) {
+for (const id of ["monbot-alert", "usage-warner", "mail", "pr-follow"]) {
   writeFileSync(`${state}/${id}.check.sh`, "#!/bin/sh\n");
   writeFileSync(`${state}/${id}.check-trust`, trustRecord);
 }
@@ -4812,6 +4812,7 @@ const mainOnlyRows = [
   `1\t1\tcheck\t${state}/untrusted.check.sh\tcheck: ${state}/untrusted.check.sh: night runbook step 3 queued`,
   `1\t1\tcheck\t${state}/usage-warner.check.sh\tcheck: ${state}/usage-warner.check.sh: usage crossed 90%`,
   `1\t1\tcheck\t${state}/mail.check.sh\tcheck: ${state}/mail.check.sh: mail 42 - build digest`,
+  `1\t1\tcheck\t${state}/pr-follow.check.sh\tcheck: ${state}/pr-follow.check.sh: PR following paused: no active model-free outcome surface`,
   `1\t1\tcheck\t${state}/gone.check.sh\tcheck: ${state}/gone.check.sh: night runbook step 3 queued`,
   `1\t1\tcheck\t${process.env.FM_HOME}/elsewhere/monbot-alert.check.sh\tcheck: ${process.env.FM_HOME}/elsewhere/monbot-alert.check.sh: night runbook step 3 queued`,
   "1\t1\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1",

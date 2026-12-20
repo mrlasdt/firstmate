@@ -191,6 +191,7 @@ const UNSAFE_SCOPE: UnreadWakeScope = {
 const FIRSTMATE_CHECK_IDS = new Set([
   "contributions",
   "mail",
+  "pr-follow",
   "pr-health",
   "startup-growth",
   "tool-updates",
