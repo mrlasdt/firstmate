@@ -78,6 +78,16 @@
 #   (ah) hung fetch                                               -> bounded, REFUSE
 #   (ai) commits held only by the no-mistakes gate                -> REFUSE, gate not fetched
 #   (aj) file saved during the refresh, work landed                -> REFUSE, file intact
+#
+# A pushed branch is not landed until its PR is merged (all with the branch on a
+# local bare origin and a stubbed forge):
+#   (ak) pushed + PR open or closed, recorded or found by branch  -> REFUSE, names PR; --force ALLOW
+#   (al) pushed + PR merged                                       -> ALLOW
+#   (am) pushed + PR merged, then a later commit pushed           -> REFUSE
+#   (an) pushed + in origin's default branch, or content there    -> ALLOW, no forge needed
+#   (ao) pushed + forge unreachable                               -> REFUSE, "Could not verify"
+#   (ap) pushed to a fork only, or upstream_consent= recorded     -> ALLOW with the PR open
+#   (aq) local-only pushed with an open PR                        -> ALLOW (rule not applied)
 set -u
 
 # shellcheck source=tests/lib.sh disable=SC1091
@@ -1259,6 +1269,204 @@ test_no_mistakes_origin_remote_allows() {
   grep -F 'blockers are gone and date is due' "$case_dir/stdout" >/dev/null \
     || fail "nm-origin: teardown manual prompt did not preserve date-gate check"
   pass "no-mistakes worktree with HEAD on origin is torn down (no regression)"
+}
+
+# Pushed-branch merge check: a branch that is on origin is not landed until its
+# PR is merged (or its content is in the default branch). These cases push the
+# task branch to a local bare origin and stub the forge, so no network is used.
+
+# Report PR 7 in <state> (OPEN, CLOSED, MERGED) with <head> as its head commit.
+add_gh_pr_in_state() {
+  local case_dir=$1 state=$2 head=$3 lower
+  lower=$(printf '%s' "$state" | tr '[:upper:]' '[:lower:]')
+  cat > "$case_dir/fakebin/gh-axi" <<SH
+#!/usr/bin/env bash
+case "\${1:-} \${2:-}" in
+  "pr list")
+    printf '%s\n' "count: 1 (showing first 1)" "pull_requests[1]{number,state}:" "  7,$lower" ; exit 0 ;;
+esac
+exit 0
+SH
+  cat > "$case_dir/fakebin/gh" <<SH
+#!/usr/bin/env bash
+case "\${1:-} \${2:-}" in
+  "pr view")
+    case " \$* " in
+      *"headRefOid"*) printf '%s\t%s\t%s\n' '$state' '$head' 'https://github.com/example/repo/pull/7' ; exit 0 ;;
+      *) printf '%s\t%s\n' '$state' 'https://github.com/example/repo/pull/7' ; exit 0 ;;
+    esac
+    ;;
+esac
+echo "error: pull request not found" >&2
+exit 1
+SH
+  chmod +x "$case_dir/fakebin/gh-axi" "$case_dir/fakebin/gh"
+}
+
+# One ship task with committed work pushed to origin, the worker's PR in
+# <state>, and the PR either recorded (pr=) or left for teardown to find by
+# branch. Args: case_name state recorded|discovered
+setup_pushed_branch_with_pr() {
+  local name=$1 state=$2 how=$3 case_dir
+  case_dir=$(make_case "$name")
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit_file "$case_dir" feature.txt hello "shippable work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  add_gh_pr_in_state "$case_dir" "$state" "$(git -C "$case_dir/wt" rev-parse HEAD)"
+  [ "$how" != recorded ] || append_pr_meta_url "$case_dir"
+  printf '%s\n' "$case_dir"
+}
+
+# A pushed branch whose PR is open or closed without merging has NOT landed:
+# the refusal names the PR, keeps the copy, and --force still discards it.
+test_pushed_branch_with_unmerged_pr_refuses() {
+  local case_dir rc head state how
+  for state in OPEN CLOSED; do
+    for how in recorded discovered; do
+      case_dir=$(setup_pushed_branch_with_pr "pushed-unmerged-$state-$how" "$state" "$how")
+      head=$(git -C "$case_dir/wt" rev-parse HEAD)
+      set +e
+      run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+      rc=$?
+      set -e
+      expect_code 1 "$rc" "pushed-unmerged-$state-$how: teardown must refuse a pushed branch whose PR is not merged"
+      assert_grep 'REFUSED' "$case_dir/stderr" "pushed-unmerged-$state-$how: no REFUSED line"
+      assert_grep 'https://github.com/example/repo/pull/7' "$case_dir/stderr" \
+        "pushed-unmerged-$state-$how: refusal did not name the PR"
+      assert_grep 'merge' "$case_dir/stderr" "pushed-unmerged-$state-$how: refusal did not say to merge the PR"
+      assert_grep '--force' "$case_dir/stderr" "pushed-unmerged-$state-$how: refusal did not name --force"
+      assert_refusal_retained_task_state "$case_dir" "pushed-unmerged-$state-$how" "$head"
+
+      set +e
+      run_teardown "$case_dir" --force > "$case_dir/stdout" 2> "$case_dir/stderr"
+      rc=$?
+      set -e
+      expect_code 0 "$rc" "pushed-unmerged-$state-$how: --force must still discard"
+    done
+  done
+  pass "a pushed branch whose PR is open or closed unmerged is refused, and --force still discards it"
+}
+
+test_pushed_branch_with_merged_pr_allows() {
+  local case_dir rc how
+  for how in recorded discovered; do
+    case_dir=$(setup_pushed_branch_with_pr "pushed-merged-$how" MERGED "$how")
+    set +e
+    run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+    rc=$?
+    set -e
+    expect_code 0 "$rc" "pushed-merged-$how: a merged PR means the pushed branch landed"
+    ! grep -q REFUSED "$case_dir/stderr" || fail "pushed-merged-$how: teardown printed a REFUSED line"
+  done
+  pass "a pushed branch whose PR is merged is torn down"
+}
+
+# The PR merged, then the worker pushed one more commit to the branch: that
+# commit is on a remote branch but in neither the PR head nor the default branch.
+test_pushed_branch_with_commit_after_merge_refuses() {
+  local case_dir rc pr_head head
+  case_dir=$(setup_pushed_branch_with_pr pushed-after-merge MERGED recorded)
+  pr_head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  wt_commit_file "$case_dir" later.txt after "work after the merge"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  add_gh_pr_in_state "$case_dir" MERGED "$pr_head"
+  head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  expect_code 1 "$rc" "pushed-after-merge: a commit pushed after the merge is not landed"
+  assert_grep 'https://github.com/example/repo/pull/7' "$case_dir/stderr" "pushed-after-merge: refusal did not name the PR"
+  assert_refusal_retained_task_state "$case_dir" pushed-after-merge "$head"
+  pass "a commit pushed after its PR merged is refused"
+}
+
+# Content already in the default branch needs no PR proof, even with the forge
+# down and the PR still shown open.
+test_pushed_branch_in_default_branch_allows_without_forge() {
+  local case_dir rc
+  case_dir=$(setup_pushed_branch_with_pr pushed-in-default OPEN recorded)
+  git -C "$case_dir/wt" push -q origin HEAD:main
+  git -C "$case_dir/project" fetch -q origin
+  add_gh_axi_error "$case_dir"
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  expect_code 0 "$rc" "pushed-in-default: work reachable from origin's default branch has landed"
+  ! grep -q REFUSED "$case_dir/stderr" || fail "pushed-in-default: teardown printed a REFUSED line"
+
+  case_dir=$(setup_pushed_branch_with_pr pushed-squashed-content OPEN recorded)
+  land_on_origin_main "$case_dir" feature.txt hello
+  add_gh_axi_error "$case_dir"
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  expect_code 0 "$rc" "pushed-squashed-content: content already in the default branch has landed"
+  pass "a pushed branch whose content is in the default branch is torn down without a PR proof"
+}
+
+# A forge that cannot be read is never read as landed.
+test_pushed_branch_with_unreachable_forge_refuses() {
+  local case_dir rc how head
+  for how in recorded discovered; do
+    case_dir=$(setup_pushed_branch_with_pr "pushed-forge-down-$how" OPEN "$how")
+    head=$(git -C "$case_dir/wt" rev-parse HEAD)
+    add_gh_axi_error "$case_dir"
+    set +e
+    run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+    rc=$?
+    set -e
+    expect_code 1 "$rc" "pushed-forge-down-$how: an unreadable forge must refuse"
+    assert_grep 'REFUSED' "$case_dir/stderr" "pushed-forge-down-$how: no REFUSED line"
+    assert_grep 'Could not verify' "$case_dir/stderr" "pushed-forge-down-$how: refusal did not say it could not verify"
+    assert_grep '--force' "$case_dir/stderr" "pushed-forge-down-$how: refusal did not name --force"
+    assert_refusal_retained_task_state "$case_dir" "pushed-forge-down-$how" "$head"
+  done
+  pass "a pushed branch whose PR state cannot be read is refused"
+}
+
+# Pushed to a fork only, or an upstream contribution whose PR lives in someone
+# else's repository: the PR is not this task's to merge, so it is not required.
+test_pushed_branch_to_fork_or_upstream_contribution_allows() {
+  local case_dir rc
+  case_dir=$(make_case pushed-fork-open-pr)
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit_file "$case_dir" feature.txt hello "contribution"
+  add_fork_with_pushed_branch "$case_dir"
+  add_gh_pr_in_state "$case_dir" OPEN "$(git -C "$case_dir/wt" rev-parse HEAD)"
+  append_pr_meta_url "$case_dir"
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  expect_code 0 "$rc" "pushed-fork-open-pr: a branch pushed to a fork with an open upstream PR is teardown-eligible"
+  ! grep -q REFUSED "$case_dir/stderr" || fail "pushed-fork-open-pr: teardown printed a REFUSED line"
+
+  case_dir=$(setup_pushed_branch_with_pr pushed-upstream-consent OPEN recorded)
+  printf '%s\n' 'upstream_consent=github.com/example/repo' >> "$case_dir/state/task-x1.meta"
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  expect_code 0 "$rc" "pushed-upstream-consent: an upstream contribution is teardown-eligible while its PR is open"
+  pass "fork-pushed and upstream-contribution branches stay teardown-eligible with an open PR"
+}
+
+test_pushed_local_only_branch_ignores_the_pr_check() {
+  local case_dir rc
+  case_dir=$(setup_pushed_branch_with_pr pushed-local-only OPEN recorded)
+  write_meta "$case_dir" local-only ship
+  append_pr_meta_url "$case_dir"
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  expect_code 0 "$rc" "pushed-local-only: local-only keeps its existing landed rule"
+  pass "a local-only ship pushed to a remote is unaffected by the PR check"
 }
 
 test_no_mistakes_truly_unpushed_refuses() {
@@ -6843,6 +7051,13 @@ test_reachable_work_needs_no_fetch
 test_hung_fetch_is_bounded_and_refuses
 test_gate_remote_is_not_refreshed_into_landed
 test_no_mistakes_origin_remote_allows
+test_pushed_branch_with_unmerged_pr_refuses
+test_pushed_branch_with_merged_pr_allows
+test_pushed_branch_with_commit_after_merge_refuses
+test_pushed_branch_in_default_branch_allows_without_forge
+test_pushed_branch_with_unreachable_forge_refuses
+test_pushed_branch_to_fork_or_upstream_contribution_allows
+test_pushed_local_only_branch_ignores_the_pr_check
 test_no_mistakes_truly_unpushed_refuses
 test_no_mistakes_mirror_only_branch_refuses
 test_local_only_force_overrides_unpushed
