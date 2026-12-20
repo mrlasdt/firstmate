@@ -780,6 +780,35 @@ export default function (pi: ExtensionAPI) {
     return confirmHandlingDelivery(recovery);
   }
 
+  function wakeQueueIsEmpty(): boolean {
+    try {
+      return readFileSync(`${state}/.wake-queue`, "utf8").length === 0;
+    } catch (error) {
+      return nodeErrorCode(error) === "ENOENT";
+    }
+  }
+
+  // The supervision host's empty-queue suppression of a generic re-arm notice
+  // (bin/fm-supervision-host.sh), mirrored: acknowledge the downtime marker
+  // and open no main turn.
+  function dropEmptyRearmResurface(message: string): boolean {
+    if (message !== "check: rearm-resurface" || !wakeQueueIsEmpty()) return false;
+    const ack =
+      '. "$1/bin/fm-wake-lib.sh"; marker="$STATE/.watcher-down"; ' +
+      'fm_recovery_marker_snapshot "$marker" >/dev/null 2>&1 || exit 0; ' +
+      'generation=${FM_RECOVERY_MARKER_TOKEN##*:}; ' +
+      '[ -z "$generation" ] || fm_recovery_marker_ack "$marker" "$generation"';
+    try {
+      spawnSync("bash", ["-c", ack, "fm-rearm-resurface-ack", fmRoot], {
+        cwd: fmRoot,
+        encoding: "utf8",
+        env: { ...process.env, FM_HOME: fmHome, FM_STATE_OVERRIDE: state, FM_ROOT_OVERRIDE: fmRoot },
+      });
+    } catch {}
+    appendExtensionLog("suppressed empty-rearm-resurface");
+    return true;
+  }
+
   function offerWakeToBranch(message: string): Promise<void> | null {
     // lib/fm-branch-dispatch.ts owns the offer rule for one close, shared with
     // the supervision host off Pi (bin/fm-branch-dispatch.mjs offer).
@@ -817,6 +846,7 @@ export default function (pi: ExtensionAPI) {
       }
     }
     if (!repairFailed) {
+      if (dropEmptyRearmResurface(message)) return true;
       const branchDelivery = offerWakeToBranch(message);
       if (branchDelivery) {
         try {
