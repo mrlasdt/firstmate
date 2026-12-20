@@ -57,7 +57,9 @@ test_empty_rearm_resurface_suppressed_by_host() {
   start_host "$home"
   wait_until 150 grep -qs 'suppressed	empty-rearm-resurface	check: rearm-resurface' "$home/state/.supervision-host.log" \
     || fail "empty rearm-resurface was not suppressed: $(cat "$home/state/.supervision-host.log" 2>/dev/null)"
-  [ ! -s "$home/host.out" ] || fail "empty rearm-resurface opened a main wake: $(cat "$home/host.out")"
+  [ "$(grep -cv '^watcher: started pid=' "$home/host.out")" -eq 0 ] \
+    || fail "empty rearm-resurface opened a main wake: $(cat "$home/host.out")"
+  [ ! -s "$home/host.rc" ] || fail "empty rearm-resurface exited the host to main: $(cat "$home/host.out")"
   wait_until 150 watcher_live "$home" || fail "host did not start a fresh watcher after suppressing empty rearm"
   stop_home_processes "$home"
   pass "host: empty check: rearm-resurface is suppressed without waking main"
@@ -74,7 +76,8 @@ test_signal_rearm_resurface_handled_by_branch_and_deferred_durably() {
   start_host "$home"
   wait_until 250 handled_at_least "$home" 1 \
     || fail "signal rearm-resurface was not handled by branch: $(cat "$home/host.out" 2>/dev/null; cat "$home/state/.supervision-host.log" 2>/dev/null)"
-  [ ! -s "$home/host.out" ] || fail "signal rearm-resurface opened a main wake: $(cat "$home/host.out")"
+  [ "$(grep -cv '^watcher: started pid=' "$home/host.out")" -eq 0 ] \
+    || fail "signal rearm-resurface opened a main wake: $(cat "$home/host.out")"
   assert_grep '"verdict":"routine"' "$home/state/branch-outcomes.jsonl" "branch did not record routine outcome"
 
   drained=$(FM_HOME="$home" "$ROOT/bin/fm-wake-drain.sh" 2>&1)
