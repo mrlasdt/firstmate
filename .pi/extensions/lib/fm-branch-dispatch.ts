@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { runCommandAsync } from "./fm-async-exec.ts";
 
@@ -21,12 +21,14 @@ import { runCommandAsync } from "./fm-async-exec.ts";
 // Postures (docs/pi-supervision-branch.md "Postures"). The away-posture record
 // state/.afk-contract (owner: bin/fm-afk-contract.sh) is the posture; it is
 // read as a file at every routing decision, never inferred from chat. While
-// it exists the branch takes EVERY actionable row - check rows, decision-owned
-// rows, and heartbeat rows included - and main is offered nothing the branch
-// can take. The two vetoes that describe a broken queue stay vetoes in both
-// postures, and such a wake, like every watcher-failure alarm, still falls
-// back to main exactly as attended, because only main can repair supervision
-// itself; parking main is a cost measure, continuity is the safety property.
+// attended, only a routine custom check's rows (isRoutineCustomCheck) go
+// to the branch among check rows; every other check row and decision-owned
+// rows stay on main; while the away-posture record exists the branch takes
+// every row, including those, and heartbeat rows. The two vetoes that
+// describe a broken queue stay vetoes in both postures, and such a wake, like
+// every watcher-failure alarm, still falls back to main exactly as attended,
+// because only main can repair supervision itself; parking main is a cost
+// measure, continuity is the safety property.
 
 export const FM_BRANCH_DISPATCH_EVENT = "fm-branch-supervision:dispatch";
 
@@ -131,14 +133,14 @@ export interface UnreadWakeScope {
    */
   needsDecisionKeys: string[];
   /**
-   * The check-kind rows included in eligibleSeqs. Non-empty only in the away
-   * posture, where the branch takes main's rows too; a check row names no
+   * The check-kind rows included in eligibleSeqs. A check row names no
    * task, so a prompt that claims one is not scoped by task.
    */
   checkSeqs: string[];
   /**
-   * The count of check-kind rows left to main because the scan was attended.
-   * Zero away, where those rows are claimed in checkSeqs instead.
+   * The count of check-kind rows that are not a routine custom check's
+   * (isRoutineCustomCheck), left to main because the scan was attended. Zero
+   * away, where those rows are claimed in checkSeqs instead.
    */
   mainCheckRows: number;
   /**
@@ -177,37 +179,71 @@ const UNSAFE_SCOPE: UnreadWakeScope = {
   taskByWakeKey: {},
 };
 
+// The one check class a branch may take while attended: a routine registered
+// custom check, state/<id>.check.sh bound by state/<id>.check-trust and marked
+// by state/<id>.check-routine (all written only by bin/fm-check-register.sh,
+// the marker only when its registrar passes --routine) - the shell checks an
+// operator or mate registers to read a project log each cycle and wake on new
+// rows. Every other check row (PR and merge polls, which carry no trust record;
+// registered checks without the marker, including every firstmate-internal
+// one; process-event sources, contributions, Relay, decisions, failures, and
+// any class added later) stays on main. The producer's key is the check
+// script's path; the check is verified on disk, never inferred from row text.
+function sameDirectory(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
+// `checkPath` is a check row's key, or the script path a check trigger names.
+export function isRoutineCustomCheck(state: string, checkPath: string): boolean {
+  const slash = checkPath.lastIndexOf("/");
+  const name = checkPath.slice(slash + 1);
+  if (slash < 0 || !name.endsWith(".check.sh")) return false;
+  const id = name.slice(0, -".check.sh".length);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) return false;
+  if (!sameDirectory(checkPath.slice(0, slash), state)) return false;
+  try {
+    return statSync(join(state, `${id}.check-trust`)).isFile()
+      && lstatSync(join(state, `${id}.check-routine`)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// A check trigger message is "check: <script path>: <output>".
+export function isRoutineCustomCheckTrigger(state: string, message: string): boolean {
+  if (!message.startsWith("check: ")) return false;
+  const end = message.indexOf(".check.sh: ");
+  if (end < 0) return false;
+  return isRoutineCustomCheck(state, message.slice("check: ".length, end + ".check.sh".length));
+}
+
 // scopeForUnreadWake is the single owner of branch-eligibility classification
 // (docs/pi-supervision-branch.md "Autonomy"; docs/watcher-continuity.md
 // "Per-actor acknowledgement"). bin/fm-wake-drain.sh never reclassifies a row
 // itself - it only consumes the exact sequence-number snapshot this function
 // (via writeEligibleRowsSnapshot) hands it.
 //
-// A check-kind row - merge-confirmation polls, Relay mentions, credential/auth
-// failures, and every other legitimately main-only class - never vetoes a scan
-// in either mode. It is simply excluded from eligibleSeqs and left queued for
-// main, which is woken for it on that check's own watcher cycle
-// (fm-primary-pi-watch.ts forces every check-kind TRIGGER to main), so nothing
-// starves by being left behind.
+// A routine custom check's row (isRoutineCustomCheck) is eligible for the
+// branch in every posture, regardless of captain presence, so the side session
+// handles it and escalates to main only when judgment or a decision is needed.
+// Every other check row never vetoes a scan while attended: it is excluded
+// from eligibleSeqs and left queued for main, which is woken for it on that
+// check's own triggering close.
 //
 // A signal row marked "needs-decision:" by the watcher, a second-mate signal
 // whose presented span owns a decision (spanIsDecisionOwned), or a stale row
 // for a task with an open needs-decision or a current captain-held declaration
-// gets the identical treatment: excluded from eligibleSeqs, never a scan veto,
-// and forced to main on its own triggering close (fm-primary-pi-watch.ts's
-// offerWakeToBranch). Heartbeat handling remains independent.
+// gets the identical treatment: excluded from eligibleSeqs while attended,
+// never a scan veto, and forced to main on its own triggering close
+// (fm-primary-pi-watch.ts's offerWakeToBranch). Heartbeat handling remains
+// independent.
 //
-// That applies to a heartbeat review too, and it is the whole point: a
-// heartbeat used to be deferred to main merely because some unrelated check
-// row happened to be sitting unread, which put a routine fleet review in the
-// captain's chat for a reason that had nothing to do with the fleet. A
-// permanently main-owned row is not fleet context the branch is missing, so it
-// no longer rides the heartbeat into main (docs/pi-supervision-branch.md
-// "Heartbeat routing").
-//
-// The heartbeat's all-or-nothing contract is unchanged in what it actually
-// guarantees: a heartbeat review takes EVERY branch-ownable unread row or none
-// of them. An unresolvable signal/stale row (unmapped project) still vetoes the
+// An unresolvable signal/stale row (unmapped project) still vetoes the
 // whole scan in both modes, because that is a data/metadata problem this
 // function cannot safely reason past, not an ordinary main-only event. A row
 // this repo's fm_wake_append could never have produced (an unknown kind, or a
@@ -215,11 +251,13 @@ const UNSAFE_SCOPE: UnreadWakeScope = {
 // scan - that is queue corruption, not an everyday mixed queue.
 //
 // In the away posture (`afk`, the dispatcher's read of the away-posture
-// record) the partition above collapses: main is parked, so check rows,
-// decision-owned signal and stale rows, and heartbeat rows are all claimed by
-// the branch on whatever wake finds them unread. The two vetoes that describe
-// a broken queue rather than a routing choice - an unresolvable task-local row
-// and a structurally invalid or unknown row - stay vetoes in both postures.
+// record) the main-only exclusions collapse: main is parked, so main-only
+// check rows, decision-owned signal and stale rows, and heartbeat rows are
+// all claimed by the branch on whatever wake finds them unread. The two vetoes
+// that describe a broken queue rather than a routing choice - an unresolvable
+// task-local row and a structurally invalid or unknown row - stay vetoes in
+// both postures.
+
 function statusLineVerb(line: string): string {
   const beforeColon = line.split(":", 1)[0].split("[", 1)[0].trim();
   const words = beforeColon.split(/\s+/);
@@ -450,16 +488,17 @@ export function scopeForUnreadWake(state: string, heartbeat: boolean, afk = fals
       continue;
     }
     if (kind === "check") {
-      // Main-owned while attended: excluded from what the branch may claim,
-      // never a reason to reject the rest of the queue and never a reason to
-      // send an otherwise-eligible heartbeat review to main. Away, the branch
-      // is the only actor, so the row is claimed unscoped.
-      if (afk) {
-        eligibleSeqs.push(seq);
-        checkSeqs.push(seq);
-      } else {
+      // A routine custom check's row is claimed by the branch in either
+      // posture; a check row names no task, so a prompt that claims one is
+      // unscoped. Any other check row is excluded while attended, never a
+      // reason to reject the rest of the queue; away, the branch is the only
+      // actor and claims it.
+      if (!afk && !isRoutineCustomCheck(state, key)) {
         mainCheckRows++;
+        continue;
       }
+      eligibleSeqs.push(seq);
+      checkSeqs.push(seq);
       continue;
     }
     let project = "";
@@ -467,7 +506,7 @@ export function scopeForUnreadWake(state: string, heartbeat: boolean, afk = fals
     if (kind === "signal") {
       const payload = fields[4] ?? "";
       if (/^needs-decision:/.test(payload)) {
-        // Main-owned exactly like a check-kind row above while attended: a
+        // Main-owned exactly like a non-custom check row above while attended: a
         // needs-decision status append surfaced through the actionable signal
         // path is excluded from what the branch may claim without vetoing the
         // scan (docs/pi-supervision-branch.md "Autonomy"). Away, the branch
@@ -600,28 +639,24 @@ export interface BranchOfferVerdict {
 // host off Pi (bin/fm-branch-dispatch.mjs offer) both route through this one
 // owner, so a close reaches main off Pi exactly when it would on Pi.
 //
-// A check-kind close (merge-confirmation polls, Relay mentions,
-// credential/auth failures, and every other legitimately main-only class -
-// docs/pi-supervision-branch.md) is never routed to the branch while attended,
-// even when other currently-unread rows are individually eligible: this
-// watcher cycle's own triggering event stays on main, exactly as before
-// scopeForUnreadWake stopped letting a co-present check row veto the whole
-// scan. That relaxation is what lets an UNRELATED eligible signal/stale row
-// still reach the branch on this cycle; it must never also let a check-kind
-// trigger itself slip past main's delivery.
+// A routine custom check's close (isRoutineCustomCheckTrigger) is offered
+// to the branch regardless of captain presence; the side session handles it
+// and escalates to main. Any other check close is never offered while
+// attended, even when other rows are eligible: this watcher cycle's own
+// triggering event stays on main.
 //
 // `check: rearm-resurface` is the one exception: it is a generic downtime
-// resurface rather than a main-only check class, so it delegates to the unread
+// resurface rather than a main-owned check class, so it delegates to the unread
 // queue's actual contents. When the queue holds branch-eligible signal, stale,
-// or heartbeat rows and no attended main-owned check or needs-decision row, the
-// branch takes it; any such main-owned row keeps the close on main, because
-// main's drain is the only path that presents it.
+// check, or heartbeat rows and no attended main-owned check or needs-decision
+// row, the branch takes it; any such main-owned row keeps the close on main,
+// because main's drain is the only path that presents it.
 //
 // A signal close containing a needs-decision status file, or a stale close for
-// a captain-held task, gets the identical main-only treatment as a check-kind
-// trigger. The cross-reference deliberately includes every unread decision
-// row: until that row is read, a later signal or stale trigger for the same
-// task stays on main. Other tasks and heartbeat handling remain independent.
+// a captain-held task, gets the identical main-only treatment while attended.
+// The cross-reference deliberately includes every unread decision row: until
+// that row is read, a later signal or stale trigger for the same task stays on
+// main. Other tasks and heartbeat handling remain independent.
 //
 // The away posture collapses that partition: every actionable row is
 // branch-eligible and the trigger class no longer forces anything to main
@@ -629,7 +664,8 @@ export interface BranchOfferVerdict {
 export function branchOfferForWake(state: string, message: string, afk: boolean, attendedHost = false): BranchOfferVerdict {
   const isRearmResurface = message === "check: rearm-resurface";
   let heartbeat = /^heartbeat($|:)/.test(message);
-  const isCheckTrigger = /^check:/.test(message) && !isRearmResurface;
+  const isMainOnlyCheckTrigger = !isRearmResurface && /^check:/.test(message)
+    && !isRoutineCustomCheckTrigger(state, message);
   let scope = scopeForUnreadWake(state, heartbeat, afk, attendedHost && !afk);
   if (isRearmResurface && !scope.eligible && !afk) {
     const hbScope = scopeForUnreadWake(state, true, afk, attendedHost && !afk);
@@ -653,7 +689,7 @@ export function branchOfferForWake(state: string, message: string, afk: boolean,
   const isNeedsDecisionTrigger = triggerKeys.some((key) => needsDecisionTasks.has(taskIdentity(key)));
   const attendedScope = afk && isRearmResurface ? scopeForUnreadWake(state, heartbeat, false) : scope;
   const rearmMainOwned = isRearmResurface && (attendedScope.mainCheckRows > 0 || attendedScope.needsDecisionKeys.length > 0);
-  const attendedEligible = !isCheckTrigger && !isNeedsDecisionTrigger && !rearmMainOwned && (
+  const attendedEligible = !isMainOnlyCheckTrigger && !isNeedsDecisionTrigger && !rearmMainOwned && (
     afk ? scopeForUnreadWake(state, heartbeat, false).eligible : scope.eligible
   );
   const eligible = afk ? scope.eligible : attendedEligible;

@@ -193,6 +193,37 @@ test_unsafe_hardlink_or_symlink_is_refused() {
   pass "hard-linked or symlinked artifacts are refused and left in place"
 }
 
+# The routine marker is persisted state the supervision branch reads, so its
+# lifecycle is asserted on disk: only `--routine` writes it, a plain
+# re-registration clears it, and unregistering removes it.
+test_routine_marker_lifecycle() {
+  local home mark
+  home=$(make_home routine)
+  mark="$home/state/mon.check-routine"
+  write_registered_check "$home" mon
+  assert_absent "$mark" "a plain registration wrote the routine marker"
+
+  FM_HOME="$home" "$REGISTER" --routine mon >/dev/null || fail "could not register a routine check"
+  assert_present "$mark" "--routine did not write the routine marker"
+  assert_present "$home/state/mon.check-trust" "--routine registration lost the trust binding"
+
+  FM_HOME="$home" "$REGISTER" mon >/dev/null || fail "could not re-register without --routine"
+  assert_absent "$mark" "re-registering without --routine left the routine marker"
+  assert_present "$home/state/mon.check-trust" "plain re-registration lost the trust binding"
+
+  FM_HOME="$home" "$REGISTER" --routine mon >/dev/null || fail "could not register a routine check again"
+  FM_HOME="$home" "$UNREGISTER" mon >/dev/null || fail "could not unregister a routine check"
+  assert_absent "$mark" "unregister left the routine marker"
+  assert_absent "$home/state/mon.check-trust" "unregister left the trust binding"
+
+  FM_HOME="$home" "$REGISTER" --routine nonexistent >/dev/null 2>&1 \
+    && fail "--routine registered a check with no script"
+  assert_absent "$home/state/nonexistent.check-routine" "a refused --routine registration wrote a marker"
+
+  pass "routine marker is written only by --routine, cleared by plain re-registration and unregister"
+}
+
 test_empty_id_and_empty_state_refuse_without_stray_rm
+test_routine_marker_lifecycle
 test_happy_path_removes_only_check_and_trust
 test_unsafe_hardlink_or_symlink_is_refused

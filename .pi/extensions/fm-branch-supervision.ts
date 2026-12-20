@@ -1582,17 +1582,18 @@ ${context.command}
         // rows are store-first and the durable queue keeps them.
         const afk = afkPostureRecordPresent(state);
         const scope = scopeForUnreadWake(state, heartbeat, afk);
-        // A newly-arrived main-owned (check-kind) row never bounces this
-        // whole recheck back to main - scopeForUnreadWake excludes it from
+        // A newly-arrived main-owned row (a decision-owned row or a check row
+        // that is not a routine custom check's) never bounces this whole
+        // recheck back to main - scopeForUnreadWake excludes it from
         // eligibleSeqs rather than vetoing the scan, in a heartbeat review as
         // in every other, so it stays queued for main while whatever else is
         // eligible right now still reaches the branch. A genuinely empty
         // queue, or a queue that simply has nothing (or nothing further)
         // eligible for the branch right now, is an ordinary quiet no-op - not
         // a fault, so it is never reported back to main. Only a scan
-        // scopeForUnreadWake itself marks corrupted (the queue or its
-        // metadata could not be read safely, or an unresolvable task-local
-        // row) still falls back to main.
+        // scopeForUnreadWake itself marks corrupted (the queue or its metadata
+        // could not be read safely, or an unresolvable task-local row) still
+        // falls back to main.
         if (scope.status === "empty" || (!scope.corrupted && scope.eligibleSeqs.length === 0)) {
           if (acceptedAwayOnly) {
             throw new Error("accepted away-only wake is no longer branch-eligible");
@@ -1615,7 +1616,7 @@ ${context.command}
         const reportRevisionBeforePrompt = durableReportRevision;
         const entryOffset = sessionManager.getEntries().length;
         // A claimed check row names no task, so a prompt carrying one is not
-        // scoped by task (only possible in the away posture).
+        // scoped by task.
         wakeTaskScope = heartbeat || scope.checkSeqs.length > 0 || scope.heartbeatSeqs.length > 0
           ? null
           : { rows: [...scope.eligibleSeqs], tasks: new Set(scope.eligibleTasks) };
