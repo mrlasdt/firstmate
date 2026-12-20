@@ -1583,7 +1583,7 @@ ${context.command}
         const afk = afkPostureRecordPresent(state);
         const scope = scopeForUnreadWake(state, heartbeat, afk);
         // A newly-arrived main-owned row (a decision-owned row or a check row
-        // that is not a registered custom check's) never bounces this whole
+        // that is not a routine custom check's) never bounces this whole
         // recheck back to main - scopeForUnreadWake excludes it from
         // eligibleSeqs rather than vetoing the scan, in a heartbeat review as
         // in every other, so it stays queued for main while whatever else is

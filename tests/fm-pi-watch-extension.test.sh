@@ -118,10 +118,10 @@ pi_rerun_until_started() {
 }
 
 write_check_trust() {
-  local state=$1 id=$2
+  local state=$1 id=$2 flag=${3:-}
   printf '#!/bin/sh\nexit 0\n' > "$state/$id.check.sh"
   chmod 700 "$state/$id.check.sh"
-  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-check-register.sh" "$id" >/dev/null \
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-check-register.sh" ${flag:+"$flag"} "$id" >/dev/null \
     || fail "fm-check-register.sh could not register the $id fixture check"
 }
 
@@ -1360,6 +1360,8 @@ SH
   write_check_trust "$home/state" usage-warner
   write_check_trust "$home/state" pr-follow
   write_check_trust "$home/state" monbot-alert
+  write_check_trust "$home/state" demoted-alert --routine
+  write_check_trust "$home/state" demoted-alert
   while IFS='|' read -r label key reason; do
     [ -n "$label" ] || continue
     reason=${reason//@STATE@/$home/state}
@@ -1446,6 +1448,8 @@ pr-merge-poll|@STATE@/task-a.check.sh|check: @STATE@/task-a.check.sh: merged
 unregistered-script|@STATE@/unregistered.check.sh|check: @STATE@/unregistered.check.sh: night runbook step 3 queued
 firstmate-own-check|@STATE@/usage-warner.check.sh|check: @STATE@/usage-warner.check.sh: usage crossed 90%
 pr-follow-paused|@STATE@/pr-follow.check.sh|check: @STATE@/pr-follow.check.sh: PR following paused: no active model-free outcome surface
+registered-without-routine-marker|@STATE@/monbot-alert.check.sh|check: @STATE@/monbot-alert.check.sh: night runbook step 3 queued
+re-registered-without-routine-marker|@STATE@/demoted-alert.check.sh|check: @STATE@/demoted-alert.check.sh: night runbook step 3 queued
 CLASSES
   pass "every main-only check class still reaches main, never the supervision branch"
 }
@@ -1473,7 +1477,7 @@ trap 'exit 0' TERM INT
 while [ ! -e "$FM_STOP_FILE" ] && [ -e "$0" ]; do sleep 0.02; done
 SH
   chmod +x "$repo/bin/fm-watch-arm.sh"
-  write_check_trust "$home/state" monbot-alert
+  write_check_trust "$home/state" monbot-alert --routine
   while IFS='|' read -r label key reason; do
     [ -n "$label" ] || continue
     reason=${reason//@STATE@/$home/state}

@@ -21,7 +21,7 @@ import { runCommandAsync } from "./fm-async-exec.ts";
 // Postures (docs/pi-supervision-branch.md "Postures"). The away-posture record
 // state/.afk-contract (owner: bin/fm-afk-contract.sh) is the posture; it is
 // read as a file at every routing decision, never inferred from chat. While
-// attended, only a registered custom check's rows (isRoutineCustomCheck) go
+// attended, only a routine custom check's rows (isRoutineCustomCheck) go
 // to the branch among check rows; every other check row and decision-owned
 // rows stay on main; while the away-posture record exists the branch takes
 // every row, including those, and heartbeat rows. The two vetoes that
@@ -138,7 +138,7 @@ export interface UnreadWakeScope {
    */
   checkSeqs: string[];
   /**
-   * The count of check-kind rows that are not a registered custom check's
+   * The count of check-kind rows that are not a routine custom check's
    * (isRoutineCustomCheck), left to main because the scan was attended. Zero
    * away, where those rows are claimed in checkSeqs instead.
    */
@@ -179,26 +179,16 @@ const UNSAFE_SCOPE: UnreadWakeScope = {
   taskByWakeKey: {},
 };
 
-// The one check class a branch may take while attended: a registered custom
-// check script, state/<id>.check.sh bound by state/<id>.check-trust (written
-// only by bin/fm-check-register.sh) - the shell checks an operator or mate
-// registers to read a project log each cycle and wake on new rows. Every other
-// check row (PR and merge polls, which carry no trust record; firstmate's own
-// registered checks named below; process-event sources, contributions, Relay,
-// decisions, failures, and any class added later) stays on main. The
-// producer's key is the check script's path; the check is verified on disk,
-// never inferred from row text.
-const FIRSTMATE_CHECK_IDS = new Set([
-  "contributions",
-  "mail",
-  "pr-follow",
-  "pr-health",
-  "startup-growth",
-  "tool-updates",
-  "usage-warner",
-  "x-watch",
-]);
-
+// The one check class a branch may take while attended: a routine registered
+// custom check, state/<id>.check.sh bound by state/<id>.check-trust and marked
+// by state/<id>.check-routine (all written only by bin/fm-check-register.sh,
+// the marker only when its registrar passes --routine) - the shell checks an
+// operator or mate registers to read a project log each cycle and wake on new
+// rows. Every other check row (PR and merge polls, which carry no trust record;
+// registered checks without the marker, including every firstmate-internal
+// one; process-event sources, contributions, Relay, decisions, failures, and
+// any class added later) stays on main. The producer's key is the check
+// script's path; the check is verified on disk, never inferred from row text.
 function sameDirectory(a: string, b: string): boolean {
   if (a === b) return true;
   try {
@@ -214,10 +204,11 @@ export function isRoutineCustomCheck(state: string, checkPath: string): boolean 
   const name = checkPath.slice(slash + 1);
   if (slash < 0 || !name.endsWith(".check.sh")) return false;
   const id = name.slice(0, -".check.sh".length);
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) || FIRSTMATE_CHECK_IDS.has(id)) return false;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) return false;
   if (!sameDirectory(checkPath.slice(0, slash), state)) return false;
   try {
-    return statSync(join(state, `${id}.check-trust`)).isFile();
+    return statSync(join(state, `${id}.check-trust`)).isFile()
+      && lstatSync(join(state, `${id}.check-routine`)).isFile();
   } catch {
     return false;
   }
@@ -237,7 +228,7 @@ export function isRoutineCustomCheckTrigger(state: string, message: string): boo
 // itself - it only consumes the exact sequence-number snapshot this function
 // (via writeEligibleRowsSnapshot) hands it.
 //
-// A registered custom check's row (isRoutineCustomCheck) is eligible for the
+// A routine custom check's row (isRoutineCustomCheck) is eligible for the
 // branch in every posture, regardless of captain presence, so the side session
 // handles it and escalates to main only when judgment or a decision is needed.
 // Every other check row never vetoes a scan while attended: it is excluded
@@ -497,7 +488,7 @@ export function scopeForUnreadWake(state: string, heartbeat: boolean, afk = fals
       continue;
     }
     if (kind === "check") {
-      // A registered custom check's row is claimed by the branch in either
+      // A routine custom check's row is claimed by the branch in either
       // posture; a check row names no task, so a prompt that claims one is
       // unscoped. Any other check row is excluded while attended, never a
       // reason to reject the rest of the queue; away, the branch is the only
@@ -648,7 +639,7 @@ export interface BranchOfferVerdict {
 // host off Pi (bin/fm-branch-dispatch.mjs offer) both route through this one
 // owner, so a close reaches main off Pi exactly when it would on Pi.
 //
-// A registered custom check's close (isRoutineCustomCheckTrigger) is offered
+// A routine custom check's close (isRoutineCustomCheckTrigger) is offered
 // to the branch regardless of captain presence; the side session handles it
 // and escalates to main. Any other check close is never offered while
 // attended, even when other rows are eligible: this watcher cycle's own

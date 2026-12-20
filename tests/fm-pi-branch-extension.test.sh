@@ -4796,19 +4796,26 @@ const state = `${process.env.FM_HOME}/state`;
 const project = `${process.env.FM_HOME}/projects/approved`;
 
 // A registered custom check is state/<id>.check.sh bound by
-// state/<id>.check-trust (bin/fm-check-register.sh, the oracle for the shape);
-// the row's key is the script path. Every other check-kind row stays on main
-// while attended, whatever its key or text says.
+// state/<id>.check-trust and marked by state/<id>.check-routine
+// (bin/fm-check-register.sh --routine, the oracle for the shape); the row's key
+// is the script path. Every other check-kind row, including a registered check
+// without the marker, stays on main while attended, whatever its key or text
+// says.
 const trustRecord = `fm-custom-check-v1\n${"0".repeat(64)}\n`;
-for (const id of ["monbot-alert", "usage-warner", "mail", "pr-follow"]) {
+for (const id of ["monbot-alert", "usage-warner", "mail", "pr-follow", "unmarked-alert"]) {
   writeFileSync(`${state}/${id}.check.sh`, "#!/bin/sh\n");
   writeFileSync(`${state}/${id}.check-trust`, trustRecord);
 }
+writeFileSync(`${state}/monbot-alert.check-routine`, "");
+writeFileSync(`${state}/marker-only.check.sh`, "#!/bin/sh\n");
+writeFileSync(`${state}/marker-only.check-routine`, "");
 writeFileSync(`${state}/task-a.check.sh`, "#!/bin/sh\n");
 writeFileSync(`${state}/untrusted.check.sh`, "#!/bin/sh\n");
 const mainOnlyRows = [
   `1\t1\tcheck\t${state}/task-a.check.sh\tcheck: ${state}/task-a.check.sh: merged`,
   `1\t1\tcheck\t${state}/task-a.check.sh\tcheck: ${state}/task-a.check.sh: PR https://example.test/pull/1 degraded after ready: degraded sha=abc`,
+  `1\t1\tcheck\t${state}/unmarked-alert.check.sh\tcheck: ${state}/unmarked-alert.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${state}/marker-only.check.sh\tcheck: ${state}/marker-only.check.sh: night runbook step 3 queued`,
   `1\t1\tcheck\t${state}/untrusted.check.sh\tcheck: ${state}/untrusted.check.sh: night runbook step 3 queued`,
   `1\t1\tcheck\t${state}/usage-warner.check.sh\tcheck: ${state}/usage-warner.check.sh: usage crossed 90%`,
   `1\t1\tcheck\t${state}/mail.check.sh\tcheck: ${state}/mail.check.sh: mail 42 - build digest`,

@@ -40,7 +40,7 @@ The branch then merges each outcome back into the captain conversation's transcr
 
 Some wakes stay on main:
 
-- Every check row that is not a registered custom check's (PR and merge polls, process-event sources, contributions, Relay, the supervision host's relays, decision and failure rows, firstmate's own registered checks, and any class added later) and decision-owned rows remain on main even when eligible task-local rows share their queue.
+- Every check row that is not a routine custom check's (PR and merge polls, registered checks without the `--routine` marker, process-event sources, contributions, Relay, the supervision host's relays, decision and failure rows, and any class added later) and decision-owned rows remain on main even when eligible task-local rows share their queue.
 - A decision-owned signal or stale trigger keeps its entire coalesced trigger batch on main.
 - An unresolvable row makes the scan unsafe and returns the whole wake to main.
 - Every watcher-failure alarm also stays on main.
@@ -96,16 +96,17 @@ A successful row grant transfers ownership of exactly the currently branch-eligi
 
 What is never offered, or falls back to main:
 
-- While attended, a check-kind triggering close that is not a registered custom check's is never offered, even when other rows are eligible.
-  A registered custom check is `state/<id>.check.sh` bound by `state/<id>.check-trust`, which only `bin/fm-check-register.sh` writes, and whose id is not one of firstmate's own registered checks (`contributions`, `mail`, `pr-health`, `startup-growth`, `tool-updates`, `usage-warner`, `x-watch`).
-  The dispatcher decides from the key and trigger path and the trust record on disk, never from the row's text, so PR and merge polls (no trust record), process-event sources, Relay, contributions, the supervision host's relays, decision and failure rows, and any check class added later stay on main.
+- While attended, a check-kind triggering close that is not a routine custom check's is never offered, even when other rows are eligible.
+  A routine custom check is `state/<id>.check.sh` bound by `state/<id>.check-trust` and marked by `state/<id>.check-routine`; only `bin/fm-check-register.sh` writes them, and the marker only when called with `--routine` (registering again without `--routine` clears it, and `bin/fm-check-unregister.sh` removes it).
+  No firstmate-internal registrar passes `--routine`, so a registered check is main-owned unless its registrar opts it in.
+  The dispatcher decides from the key and trigger path and the files on disk, never from the row's text, so PR and merge polls (no trust record), registered checks without the marker (including firstmate's own), process-event sources, Relay, contributions, the supervision host's relays, decision and failure rows, and any check class added later stay on main.
   A decision-owned triggering close is never offered while attended either.
   `check: rearm-resurface` is a generic downtime resurface: the branch takes it when the unread queue holds branch-eligible rows and no attended main-owned check or needs-decision row.
   Any such main-owned row in that queue keeps the resurface on main, and a resurface with an empty queue is suppressed, by the supervision host (see [`supervision-host.md`](supervision-host.md)) and by the Pi extension, without waking main.
 - When a triggering close has no acceptor (extension absent, branch broken), it keeps today's wake-to-main path.
 - Watcher-failure alarms always go to main, because only main can repair the watcher cycle.
 
-A registered custom check's row and triggering close is routine and is offered to the branch regardless of captain presence.
+A routine custom check's row and triggering close is routine and is offered to the branch regardless of captain presence.
 The side session handles routine check notifications and escalates to main when judgment, a decision, or a failure is needed.
 Under the away-posture record, the main-owned check and decision-owned exclusions lift too and every actionable row is offered ("Postures" below).
 The no-acceptor fallback and the alarms still reach main in that posture.
@@ -685,7 +686,7 @@ The generated prompt includes the [scout-completion](../.agents/skills/scout-com
 
 For the away posture:
 
-- `tests/fm-pi-watch-extension.test.sh` covers the attended non-custom check classes staying on main, registered custom check triggers offered to the branch, and the away eligibility collapse (main-owned check-kind and decision-owned triggers offered) with the broken-queue vetoes and the watcher-failure alarm still reaching main.
+- `tests/fm-pi-watch-extension.test.sh` covers the attended non-custom check classes staying on main, routine custom check triggers offered to the branch, and the away eligibility collapse (main-owned check-kind and decision-owned triggers offered) with the broken-queue vetoes and the watcher-failure alarm still reaching main.
 - `tests/fm-pi-branch-extension.test.sh` covers the posture tail with the verbatim read-back, the unscoped claim of check and heartbeat rows, no processing turn under the record, cancellation of a request pending when the record appears, and the re-presentation at the first run boundary after archive.
 
 `tests/fm-wake-drain-outcome-backstop.test.sh` covers keyless resurfacing, causal suppression, same-second ordering, one-shot presentation, first-drain index self-healing under the outcome lock, store-fault fail-closed behavior, bounded history cost and output, and the oversized-line limit.
