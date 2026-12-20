@@ -1271,6 +1271,18 @@ while :; do
     emit
     exit 0
   fi
+  if [ "$REASON" = "check: rearm-resurface" ] && [ ! -s "$STATE/.wake-queue" ]; then
+    if fm_recovery_marker_snapshot "$STATE/.watcher-down" >/dev/null 2>&1; then
+      REARM_GEN=${FM_RECOVERY_MARKER_TOKEN##*:}
+      [ -z "$REARM_GEN" ] || fm_recovery_marker_ack "$STATE/.watcher-down" "$REARM_GEN" >/dev/null 2>&1 || true
+    fi
+    log_line "suppressed	empty-rearm-resurface	$REASON"
+    ARM_TEXT=
+    start_arm "$CLOSED_ARM_PID" || { echo "watcher: FAILED - the supervision host could not start a watcher cycle"; exit 1; }
+    ARM_PID=$STARTED_ARM_PID
+    ARM_OUT=$STARTED_ARM_OUT
+    continue
+  fi
   if [ -e "$STATE/.afk" ]; then
     log_line "pass-through	the away daemon's flag exists	$(printf '%s\n' "$REASON" | head -n 1)"
     emit

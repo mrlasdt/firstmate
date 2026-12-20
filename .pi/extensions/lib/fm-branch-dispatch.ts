@@ -599,6 +599,12 @@ export interface BranchOfferVerdict {
 // still reach the branch on this cycle; it must never also let a check-kind
 // trigger itself slip past main's delivery.
 //
+// `check: rearm-resurface` is the one exception: it is a generic downtime
+// resurface rather than a main-only check class, so it delegates to the unread
+// queue's actual contents. When the queue holds branch-eligible signal, stale,
+// or heartbeat rows (and no check/needs-decision veto), the branch takes it;
+// when only main-owned check or needs-decision rows remain, it stays on main.
+//
 // A signal close containing a needs-decision status file, or a stale close for
 // a captain-held task, gets the identical main-only treatment as a check-kind
 // trigger. The cross-reference deliberately includes every unread decision
@@ -609,9 +615,17 @@ export interface BranchOfferVerdict {
 // branch-eligible and the trigger class no longer forces anything to main
 // (scopeForUnreadWake owns the per-row rule).
 export function branchOfferForWake(state: string, message: string, afk: boolean, attendedHost = false): BranchOfferVerdict {
-  const heartbeat = /^heartbeat($|:)/.test(message);
-  const isCheckTrigger = /^check:/.test(message);
-  const scope = scopeForUnreadWake(state, heartbeat, afk, attendedHost && !afk);
+  const isRearmResurface = message === "check: rearm-resurface";
+  let heartbeat = /^heartbeat($|:)/.test(message);
+  const isCheckTrigger = /^check:/.test(message) && !isRearmResurface;
+  let scope = scopeForUnreadWake(state, heartbeat, afk, attendedHost && !afk);
+  if (isRearmResurface && !scope.eligible && !afk) {
+    const hbScope = scopeForUnreadWake(state, true, afk, attendedHost && !afk);
+    if (hbScope.eligible) {
+      scope = hbScope;
+      heartbeat = true;
+    }
+  }
   const triggerKeys = /^signal:/.test(message)
     ? message
       .slice("signal:".length)
