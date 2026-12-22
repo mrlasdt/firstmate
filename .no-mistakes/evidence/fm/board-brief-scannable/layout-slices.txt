@@ -1,0 +1,5 @@
+FAIL slice2.captains_call_full_width_and_first (>=98% of content width, above the rest)
+FAIL slice2.sections_collapsed_with_counts (charted 5, underway 3, landed 4; rows hidden on load)
+FAIL slice2.click_expands_section
+FAIL slice3.all_cards_visible_at_once (5 of 5)
+failures: 4

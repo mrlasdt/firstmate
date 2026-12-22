@@ -1,0 +1,8 @@
+PASS A.brief_open_visual_first (question bold + options + reason visible on load, every briefed card)
+PASS A.more_details_hidden_until_clicked (button present, background hidden, shown after click)
+PASS B.links_clickable (http/https addresses become new-tab anchors, trailing dot trimmed)
+PASS B.links_only_http_and_never_html (javascript: and ftp: stay text; payload HTML not injected)
+PASS C.note_box_visible_on_every_decision_card_and_absent_on_merge_card
+PASS C.reconcile_note_travels_with_selection (selection and note stay separate fields)
+PASS D.open_counts_sent_with_answers (card 1: More details opened 2x; card 4: Brief me 1x)
+failures: 0

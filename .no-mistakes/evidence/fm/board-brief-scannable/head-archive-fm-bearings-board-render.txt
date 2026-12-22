@@ -1,0 +1,19 @@
+ok - the complete snapshot question and options reach rendered decision text
+ok - a long charted row renders its full title and reason text
+ok - a long charted row wraps its full text at phone and desktop widths in a browser
+ok - an underway row leads with the task name and still reports its run status
+ok - an underway identifier label is not replaced by run status
+ok - charted next renders the most recently filed work first
+ok - charted rows with no filed date follow the dated rows in payload order
+ok - a warning row badges needs repair while queued work keeps waiting
+ok - the charted next count counts queued work only, and still renders warnings
+ok - a warning-only board reports nothing queued and still shows the warning
+ok - omitted warnings remain separate from omitted queued work
+ok - an omitted kind renders exactly as queued work always did
+ok - a decision card renders its write-up as headings and bullets behind brief me
+ok - the default card shows code, title and labels only, and its radio queues the same keyed answer
+ok - only a standalone leading decision code moves from the title into the badge
+ok - brief bullets keep list items and abbreviations whole
+ok - build fills a decision card from the write-up stored with its hold
+ok - a decision card with no write-up keeps about, decide and hints behind brief me
+ok - option values that name Object.prototype members keep their own hint
