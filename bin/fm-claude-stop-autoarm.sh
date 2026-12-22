@@ -25,6 +25,12 @@
 #     guarded recovery to bin/fm-lock.sh and then re-verifies ownership.
 #     A missing lock, a malformed record, or unresolved ancestry stays inert too,
 #     so a competing session never arms or rewakes.
+#   - Captain turn: a rewake is held until the captain's own turn ends, so it
+#     never buries his answer. The same script is also registered as a
+#     synchronous UserPromptSubmit hook (FM_AUTOARM_EVENT=UserPromptSubmit),
+#     which only records the turn in state/.claude-captain-turn and exits 0.
+#     docs/turnend-guard.md "Captain turn" owns the contract and the
+#     FM_CLAUDE_REWAKE_TURN_HOLD_MAX / FM_CLAUDE_REWAKE_TURN_SETTLE bounds.
 #   - AFK: while state/.afk exists the away daemon owns the watcher and triage;
 #     this hook exits 0 and NEVER rewakes the primary (checked again at
 #     translation time so a mid-cycle AFK transition is honored).
@@ -220,6 +226,11 @@ GRACE=${FM_GUARD_GRACE:-$(fm_poll_derived_grace)}
 # or unreadable name behaves as Stop everywhere below.
 PAYLOAD=$(cat 2>/dev/null || true)
 HOOK_EVENT_NAME=$(printf '%s' "$PAYLOAD" | jq -r '.hook_event_name // empty' 2>/dev/null || true)
+# The UserPromptSubmit registration also names its event in the environment, so
+# a synchronous prompt firing can never fall through to the arm below when jq
+# is missing or the payload is unreadable: that arm would hold the captain's
+# prompt for the multi-hour hook timeout.
+[ "${FM_AUTOARM_EVENT:-}" != UserPromptSubmit ] || HOOK_EVENT_NAME=UserPromptSubmit
 
 # Cursor loads the tracked Claude settings too. Cursor has no asyncRewake, so if
 # a future Cursor build starts firing the Claude-shaped Stop entry, this arm
@@ -245,6 +256,79 @@ fi
 
 # --- scope: genuine primary checkout only -----------------------------------
 fm_primary_scope_matches "$FM_ROOT" "$STATE" || exit 0
+
+# --- captain turn: record whether the captain's own turn is open -------------
+# A wake that exits 2 while a turn the captain typed is still running is queued
+# into that turn, and the model's answer to the wake then ends it, so the
+# captain's own answer is no longer the last message he sees (header "Captain
+# turn"). The UserPromptSubmit firing records such a turn as open; every Stop
+# or StopFailure firing records it closed, and the translation below waits on
+# that record. A prompt the captain did not type opens nothing: Claude submits
+# its own rewake inside <task-notification>, and the shared operational-input
+# protocol classifies watcher wakes, guard follow-ups, and launch briefs,
+# including the record-backed doorbell a harness that strips the typed marker
+# receives instead.
+CAPTAIN_TURN="$STATE/.claude-captain-turn"
+REWAKE_TURN_HOLD_MAX=${FM_CLAUDE_REWAKE_TURN_HOLD_MAX:-240}
+case "$REWAKE_TURN_HOLD_MAX" in ''|*[!0-9]*) REWAKE_TURN_HOLD_MAX=240 ;; esac
+REWAKE_TURN_HOLD_MAX=$((10#$REWAKE_TURN_HOLD_MAX))
+REWAKE_TURN_SETTLE=${FM_CLAUDE_REWAKE_TURN_SETTLE:-5}
+case "$REWAKE_TURN_SETTLE" in ''|*[!0-9]*) REWAKE_TURN_SETTLE=5 ;; esac
+REWAKE_TURN_SETTLE=$((10#$REWAKE_TURN_SETTLE))
+
+captain_turn_write() {  # open|closed
+  local tmp
+  tmp=$(mktemp "$STATE/.claude-captain-turn.XXXXXX" 2>/dev/null) || return 0
+  if printf '%s %s %s\n' "$1" "$(date +%s)" "${HOOK_SESSION_RECORD:-unknown}" > "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$CAPTAIN_TURN" 2>/dev/null || rm -f "$tmp" 2>/dev/null
+  else
+    rm -f "$tmp" 2>/dev/null
+  fi
+  return 0
+}
+
+captain_turn_typed() {  # <prompt> - 0 when the captain typed it
+  local prompt=$1
+  [ -n "$prompt" ] || return 1
+  case "${prompt#"${prompt%%[![:space:]]*}"}" in
+    '<task-notification>'*) return 1 ;;
+  esac
+  ! printf '%s' "$prompt" | "$SCRIPT_DIR/fm-operational-input.sh" classify >/dev/null 2>&1 \
+    && ! printf '%s' "$prompt" | "$SCRIPT_DIR/fm-operational-input.sh" doorbell-kind >/dev/null 2>&1
+}
+
+# 0 when a wake must still wait: a captain turn is open and younger than the
+# hold bound, or it closed less than the settle window ago. A record older than
+# the bound is a turn that never reported its end and holds nothing.
+captain_turn_holding() {
+  local state ts rest age
+  [ -f "$CAPTAIN_TURN" ] || return 1
+  read -r state ts rest < "$CAPTAIN_TURN" 2>/dev/null || return 1
+  case "$ts" in ''|*[!0-9]*) return 1 ;; esac
+  age=$(( $(date +%s) - ts ))
+  [ "$age" -ge 0 ] || age=0
+  case "$state" in
+    open) [ "$age" -lt "$REWAKE_TURN_HOLD_MAX" ] ;;
+    closed) [ "$age" -lt "$REWAKE_TURN_SETTLE" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ "$HOOK_EVENT_NAME" = UserPromptSubmit ]; then
+  if command -v jq >/dev/null 2>&1 && fm_session_lock_owned_by_self "$STATE"; then
+    HOOK_SESSION_RECORD=$(printf '%s' "$PAYLOAD" | jq -r '.session_id // empty | strings' 2>/dev/null || true)
+    captain_turn_typed "$(printf '%s' "$PAYLOAD" | jq -r '.prompt // empty | strings' 2>/dev/null || true)" \
+      && captain_turn_write open
+  fi
+  exit 0
+fi
+if [ -f "$CAPTAIN_TURN" ] && fm_session_lock_owned_by_self "$STATE"; then
+  read -r CAPTAIN_TURN_STATE _ < "$CAPTAIN_TURN" 2>/dev/null || CAPTAIN_TURN_STATE=
+  if [ "$CAPTAIN_TURN_STATE" = open ]; then
+    HOOK_SESSION_RECORD=$(printf '%s' "$PAYLOAD" | jq -r '.session_id // empty | strings' 2>/dev/null || true)
+    captain_turn_write closed
+  fi
+fi
 
 # --- identity: only the lock-owning session's hooks may arm ------------------
 # A prior session may have died after leaving its harness identity in .lock.
@@ -761,6 +845,30 @@ if [ "$ACTIONABLE" -eq 1 ]; then
     [ -z "$SUCCESSOR_FAILURE" ] || printf '%s\n' "$SUCCESSOR_FAILURE"
     printf 'Run bin/fm-wake-drain.sh first, handle the wake, then run its exact WAKE_ACK_REQUIRED --ack-through command. Until that post-handling acknowledgement, interruption leaves the wake durable for idempotent re-handling. This Stop hook owns watcher continuity: when the handling turn ends, the next needed cycle arms automatically - do NOT run bin/fm-watch-arm.sh after an ordinary wake.\n'
   } >&2
+  # A wake that closed while the captain's own turn is open waits for that
+  # turn's end (header "Captain turn"): the wake is durable and this generation's
+  # claim stays open meanwhile, so the guard at that turn's Stop defers to it.
+  if captain_turn_holding; then
+    hold_deadline=$(( $(date +%s) + REWAKE_TURN_HOLD_MAX ))
+    while captain_turn_holding && [ "$(date +%s)" -lt "$hold_deadline" ]; do
+      if ! fm_autoarm_still_owner "$STATE" "$MY_GEN"; then
+        [ -z "$OUT" ] || rm -f "$OUT" 2>/dev/null || true
+        exit 0
+      fi
+      sleep 0.2
+    done
+    # AFK or the need may have changed while the wake waited.
+    if [ -e "$STATE/.afk" ]; then
+      autoarm_record afk
+      [ -z "$OUT" ] || rm -f "$OUT" 2>/dev/null || true
+      exit 0
+    fi
+    if ! need_supervision; then
+      autoarm_record clean
+      [ -z "$OUT" ] || rm -f "$OUT" 2>/dev/null || true
+      exit 0
+    fi
+  fi
   if autoarm_commit rewake; then
     [ -z "$OUT" ] || rm -f "$OUT" 2>/dev/null || true
     exit 2

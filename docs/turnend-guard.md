@@ -396,6 +396,28 @@ An owned terminal commit therefore decides the exit:
 A generation whose required marker cannot be created is refused and exits 0 silently even after printing.
 Its terminal ledger entry is superseded by a later firing, which retries the notice.
 
+#### Captain turn
+
+A rewake that arrives while a turn the captain typed is still running is queued into that turn instead of opening its own.
+The model's final message is then about the notification, so the captain, who sees only the last message of a turn, never sees the answer that turn produced.
+The Stop auto-arm therefore waits to deliver an actionable rewake until the captain's own turn has ended.
+It tracks the turn in `state/.claude-captain-turn`:
+
+- A synchronous `UserPromptSubmit` registration of the same script records `open <epoch> <session>` for a prompt the captain typed, then exits 0 without arming.
+  A prompt that arrives inside `<task-notification>` (Claude's own rewake) or that `bin/fm-operational-input.sh` classifies as a watcher wake, guard follow-up, launch brief, or record-backed doorbell opens nothing.
+- Every Stop and StopFailure firing owned by this session records `closed <epoch>` when the record was open.
+- A hook whose arm closed actionable finishes its translation, then waits while the record is open and younger than `FM_CLAUDE_REWAKE_TURN_HOLD_MAX` seconds (default 240) or closed for less than `FM_CLAUDE_REWAKE_TURN_SETTLE` seconds (default 5, so the other Stop hooks finish first).
+  It then re-checks away mode and the supervision need and delivers the rewake through the same exit 2 as always, which now opens its own turn after the answer.
+- The hold bound stays below the open-claim grace, so a turn that never reports its end can delay a wake by at most that bound and never starves it.
+
+No turn ends blind during the wait.
+The wake stays in the durable queue, the generation's claim stays open so the guard at that turn's Stop defers to it, and a handling successor watcher already runs in non-host mode.
+A wake that closes while no captain turn is open, including every machine-started turn, is delivered at once exactly as before.
+
+The wait is Claude-only because only Claude's asyncRewake queues a continuation into a turn that is still running.
+Pi and omp deliver their follow-up after the run ends, and OpenCode prompts the session once it is idle.
+Codex, Grok, Cursor, and Antigravity continue by blocking or parking the Stop itself, which keeps the same turn going by design; moving that wake to a later turn is a separate follow-up.
+
 #### Why the claim boundaries exist
 
 Without those boundaries, two failures occurred:
@@ -625,6 +647,8 @@ That warning uses `bin/fm-supervision-instructions.sh --repair-line`, so it alwa
 - Malformed input.
 - Exactly-one-path safety.
 
+`tests/notif-bury-fix/run.test.sh` covers the [captain turn](#captain-turn) wait over real processes: a wake queued during a captain turn is delivered only after that turn's Stop, machine-started turns and idle wakes are delivered at once, a turn that never ends cannot hold a wake past its bound, and a stale open record holds nothing.
+
 `tests/fm-turnend-foreign-owner-arm-fix.test.sh` runs the extracted isolated executable reproduction against real auto-arm and turn-end guard scripts.
 It proves that a live foreign owner still prevents arming while repeated non-owner Stops receive a diagnostic and exit safely.
 
@@ -657,5 +681,6 @@ The opt-in live tests are:
 - `FM_CURSOR_PRIMARY_LIVE_E2E=1 tests/fm-cursor-primary-live-e2e.test.sh` is the opt-in guard that proves the Cursor park behavior covered by `tests/fm-cursor-primary.test.sh` against the installed cursor-agent and fails naming the harness and version.
 - `FM_PI_LIVE_E2E=1 tests/fm-pi-primary-live-e2e.test.sh` is the opt-in isolated Pi path.
 - `FM_OMP_LIVE_E2E=1 tests/fm-omp-primary-live-e2e.test.sh` is the opt-in isolated omp path.
+- `FM_NOTIF_BURY_LIVE_E2E=1 tests/fm-notif-bury-fix-live-e2e.test.sh` is the opt-in real-Claude proof of the [captain turn](#captain-turn) wait.
 
 [`verification/supervision.md`](verification/supervision.md#turn-end-guard) records the active cross-harness empirical evidence, including the current Claude `asyncRewake` revalidation.
