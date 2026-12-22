@@ -362,12 +362,18 @@ function statusFileIdentity(path: string): string {
   const darwin = process.platform === "darwin";
   const output = execFileSync(
     darwin ? "/usr/bin/stat" : "stat",
-    darwin ? ["-f", "%d:%i|%B|%FB", path] : ["-c", "%d:%i|%W|%w", path],
+    darwin ? ["-f", "%i|%B|%FB", path] : ["-c", "%i|%W|%w", path],
     { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, stdio: ["ignore", "pipe", "ignore"] },
   ).trim();
-  const [ident, birthEpoch, birth] = output.split("|");
-  if (!ident || !birthEpoch) throw new Error("status identity unavailable");
-  return birthEpoch !== "0" && birth ? `strong:${ident}:${birth}` : `weak:${ident}`;
+  const [inode, birthEpoch, birth] = output.split("|");
+  if (!inode || !birthEpoch) throw new Error("status identity unavailable");
+  return birthEpoch !== "0" && birth ? `born:${inode}:${birth}` : `inode:${inode}`;
+}
+
+// bin/fm-classify-lib.sh's status_identity_current_form: a row saved while the
+// identity still carried the device number keeps its position.
+function identityCurrentForm(saved: string): string {
+  return saved.replace(/^strong:[0-9]+:/, "born:").replace(/^weak:[0-9]+:/, "inode:");
 }
 
 // The per-task presentation-cursor rows (task, identity, presented offset,
@@ -382,7 +388,7 @@ function readPresentationCursor(state: string): Map<string, { ident: string; off
       if (!row) continue;
       const [task, ident, offset, backstop = "", spans = "", ...extra] = row.split("\t");
       if (!task || !ident || !/^[0-9]+$/.test(offset ?? "") || !/^[0-9]*$/.test(backstop) || !/^[0-9,-]*$/.test(spans) || extra.length > 0) return null;
-      rows.set(task, rows.has(task) ? null : { ident, offset: Number(offset) });
+      rows.set(task, rows.has(task) ? null : { ident: identityCurrentForm(ident), offset: Number(offset) });
     }
     return rows;
   } catch {
