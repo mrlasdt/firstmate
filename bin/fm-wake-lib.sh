@@ -541,8 +541,8 @@ fm_afk_mode() {
 # autoarm: a fresh beacon within grace is healthy even with no live watcher,
 # because the watcher only runs between turns. A stale beacon is still healthy
 # while fm_autoarm_midturn_healthy proves a Claude auto-arm generation
-# explains the gap (a rewake bound to the current recovery generation and
-# live session lock), because turn-end re-arms.
+# explains the gap (that function's comment owns the proof), because
+# turn-end re-arms.
 # Without that proof a stale or absent beacon is a genuine lapse.
 # extension: a live identity-matched watcher is the ordinary healthy state, but a
 # genuinely unheld lock is also healthy while the beacon is fresh AND a live Pi
