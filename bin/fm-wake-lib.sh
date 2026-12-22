@@ -2484,17 +2484,23 @@ fm_autoarm_claim_open() {  # <state-dir> [grace] [claude-session]
 # proves another between-turns watcher cycle has begun, so the rewake belongs to
 # an earlier handling turn.
 #
-# A missing generation, a failed or exhausted episode, an open arming claim, a
-# changed or dead session lock, a moved recovery generation, or an absent/later
-# beacon all fail it, so a genuine lapse stays loud. Cursor autoarm homes have no
+# An open arming claim while the captain's turn is open also passes: the
+# auto-arm holding a rewake behind that turn keeps its claim fresh.
+#
+# A missing generation, a failed or exhausted episode, an open arming claim
+# outside a captain turn, a changed or dead session lock, a moved recovery
+# generation, or an absent/later beacon all fail it, so a genuine lapse stays
+# loud. Cursor autoarm homes have no
 # Claude epoch ledger and fail this, keeping their existing fresh-beacon-only
 # pull-guard contract. The rewake and beacon may both be older than grace: a
 # legitimate handling turn can outrun grace, which is the false alarm this
 # exists to stop.
 fm_autoarm_midturn_healthy() {  # <state-dir> [grace]
-  local state=$1 lock_pid recovery epoch_mtime beacon_mtime
+  local state=$1 lock_pid recovery epoch_mtime beacon_mtime turn=
   [ -e "$state/.claude-autoarm-failure-notified" ] && return 1
   [ -e "$state/.claude-autoarm-failure-alarmed" ] && return 1
+  read -r turn _ 2>/dev/null < "$state/.claude-captain-turn" || true
+  [ "$turn" = open ] && fm_autoarm_claim_open "$state" "${2:-}" && return 0
   fm_autoarm_ledger_read "$state" || return 1
   [ "$FM_AUTOARM_OUTCOME" = rewake ] || return 1
   lock_pid=$(sed -n '1p' "$state/.lock" 2>/dev/null || true)

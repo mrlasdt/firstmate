@@ -400,19 +400,30 @@ Its terminal ledger entry is superseded by a later firing, which retries the not
 
 A rewake that arrives while a turn the captain typed is still running is queued into that turn instead of opening its own.
 The model's final message is then about the notification, so the captain, who sees only the last message of a turn, never sees the answer that turn produced.
-The Stop auto-arm therefore waits to deliver an actionable rewake until the captain's own turn has ended.
+The Stop auto-arm therefore waits to deliver any exit-2 continuation until the captain's own turn has ended, however long that turn runs.
+That covers the actionable rewake, the failure notice, the suppressed retry, the attended alarm, the interruption recovery, and the failed supervision-host hand-back.
 It tracks the turn in `state/.claude-captain-turn`:
 
 - A synchronous `UserPromptSubmit` registration of the same script records `open <epoch> <session>` for a prompt the captain typed, then exits 0 without arming.
   A prompt that arrives inside `<task-notification>` (Claude's own rewake) or that `bin/fm-operational-input.sh` classifies as a watcher wake, guard follow-up, launch brief, or record-backed doorbell opens nothing.
 - Every Stop and StopFailure firing owned by this session records `closed <epoch>` when the record was open.
-- A hook whose arm closed actionable finishes its translation, then waits while the record is open and younger than `FM_CLAUDE_REWAKE_TURN_HOLD_MAX` seconds (default 240) or closed for less than `FM_CLAUDE_REWAKE_TURN_SETTLE` seconds (default 5, so the other Stop hooks finish first).
-  It then re-checks away mode and the supervision need and delivers the rewake through the same exit 2 as always, which now opens its own turn after the answer.
-- The hold bound stays below the open-claim grace, so a turn that never reports its end can delay a wake by at most that bound and never starves it.
+- Before its exit 2, the hook waits while the record is open, or closed for less than `FM_CLAUDE_REWAKE_TURN_SETTLE` seconds (default 5, so the other Stop hooks finish first).
+  It then re-checks away mode and the supervision need and delivers through the same exit 2 as always, which now opens its own turn after the answer.
+- A turn that never reports its end (Escape, or a dead session) is recognised from the session transcript named by the hook payload's `transcript_path`.
+  An interrupt entry written since the prompt ends the wait at once.
+  So does 660 seconds with no transcript write, which is longer than the 10 minutes one Claude command may run.
+  An open record with no readable transcript holds nothing.
 
 No turn ends blind during the wait.
-The wake stays in the durable queue, the generation's claim stays open so the guard at that turn's Stop defers to it, and a handling successor watcher already runs in non-host mode.
-A wake that closes while no captain turn is open, including every machine-started turn, is delivered at once exactly as before.
+The wake stays in the durable queue, the waiting hook keeps its generation claim fresh so the guard at that turn's Stop defers to it, and a handling successor watcher already runs in non-host mode.
+The pull guard (`bin/fm-guard.sh`) also treats that open claim as healthy while the captain's turn is open, because a supervision-host home has no watcher during the wait.
+
+The captain's turn may drain the waiting wake itself.
+When the recovery marker read downtime as the arm closed and has since moved to handling or acknowledged, the wake counts as handled.
+The same hook then arms the next cycle instead of rewaking or reporting a failed hand-back.
+A later supervision-host park gets only the time left from the first one's bound, so it still ends before the hook timeout.
+
+A continuation that is ready while no captain turn is open, including during every machine-started turn, is delivered at once.
 
 The wait is Claude-only because only Claude's asyncRewake queues a continuation into a turn that is still running.
 Pi and omp deliver their follow-up after the run ends, and OpenCode prompts the session once it is idle.
@@ -647,7 +658,7 @@ That warning uses `bin/fm-supervision-instructions.sh --repair-line`, so it alwa
 - Malformed input.
 - Exactly-one-path safety.
 
-`tests/notif-bury-fix/run.test.sh` covers the [captain turn](#captain-turn) wait over real processes: a wake queued during a captain turn is delivered only after that turn's Stop, machine-started turns and idle wakes are delivered at once, a turn that never ends cannot hold a wake past its bound, and a stale open record holds nothing.
+`tests/notif-bury-fix/run.test.sh` covers the [captain turn](#captain-turn) wait over real processes with an injected clock: wakes and failure notices during a long captain turn are delivered only after that turn's Stop, machine-started turns and idle wakes are delivered at once, interrupted, dead, and stale turns cannot starve a wake, and a wake the turn drained arms the next cycle.
 
 `tests/fm-turnend-foreign-owner-arm-fix.test.sh` runs the extracted isolated executable reproduction against real auto-arm and turn-end guard scripts.
 It proves that a live foreign owner still prevents arming while repeated non-owner Stops receive a diagnostic and exit safely.
