@@ -17,7 +17,7 @@
   out.cardCount = cards.length;
   // slice 3 (all cards visible at once) is measured first, as the page loads;
   // then every card is un-hidden so the brief and note checks judge each card on its own content
-  out.allCardsVisibleAtOnce = cards.length === 4 && cards.every(vis);
+  out.allCardsVisibleAtOnce = cards.length === 5 && cards.every(vis);
   cards.forEach((c) => { c.hidden = false; });
   cards.forEach((c, i) => {
     const n = i + 1, r = {};
@@ -61,7 +61,7 @@
     href: a.getAttribute("href"), text: a.textContent, target: a.target, rel: a.rel }));
   out.injected = !!document.querySelector(".bb-main b, .bb-main img");
   out.ftpText = document.querySelector(".bb-main").textContent.includes("ftp://example.com/x");
-  // note box (C): a visible text input named note on every card
+  // note box (C): a visible text input named note on every decision card (cards 1-4), none on the merge card (5)
   out.notes = cards.map((c) => { const i = c.querySelector("input[name=note]"); return { present: !!i, visible: vis(i) }; });
   // counts (D): open and close More details twice on card 1, Brief me once on card 4
   const mdBtn = [...cards[0].querySelectorAll("button")].find((b) => /more details|hide details/i.test(b.textContent));

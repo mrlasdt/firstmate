@@ -49,7 +49,7 @@ SLICES=${BOARD_SLICES:-A B C D}   # A brief, B links, C note box, D counts; 2 an
 want() { case " $SLICES " in *" $1 "*) return 0;; esac; return 1; }
 # A: scannable brief, open by default, More details behind a button
 want A && check "A.brief_open_visual_first (question bold + options + reason visible on load, every briefed card)" \
-  '.cardCount == 4 and ([.cards[0:3][] | .questionVisible and .questionBold and .optionsVisible and .reasonVisible] | all)'
+  '.cardCount == 5 and ([.cards[0:3][] | .questionVisible and .questionBold and .optionsVisible and .reasonVisible] | all)'
 want A && check "A.more_details_hidden_until_clicked (button present, background hidden, shown after click)" \
   '[.cards[0:3][] | .hasMoreDetails and .bgHiddenOnLoad and .bgVisibleAfterClick] | all'
 # B: clickable links, http/https only, built as elements
@@ -59,7 +59,8 @@ want B && check "B.links_clickable (http/https addresses become new-tab anchors,
 want B && check "B.links_only_http_and_never_html (javascript: and ftp: stay text; payload HTML not injected)" \
   '([.anchors[] | select(.href | test("^https?://") | not)] | length) == 0 and .ftpText and (.injected | not)'
 # C: Reconcile note box, visible on every card, travels in the keyed answer
-want C && check "C.note_box_visible_on_every_card" '.notes | length == 4 and all(.present and .visible)'
+want C && check "C.note_box_visible_on_every_decision_card_and_absent_on_merge_card" \
+  '.notes | length == 5 and ([.[0:4][] | .present and .visible] | all) and (.[4].present | not)'
 want C && check "C.reconcile_note_travels_with_selection (selection and note stay separate fields)" \
   '.answers[0] | .schema == "fm-bearings-answer.v1" and .question == "d1" and .selection == "reconcile" and .note == "typed note"'
 # D: brief-control open counts ride along with the answer
@@ -72,6 +73,6 @@ want 2 && check "slice2.sections_collapsed_with_counts (charted 5, underway 3, l
   '[.sections[] | .found and (.rowVisibleOnLoad | not) and .headerHasCount] | all'
 want 2 && check "slice2.click_expands_section" \
   '[.sections[] | (.rowVisibleOnLoad | not) and .rowVisibleAfterClick] | all'
-want 3 && check "slice3.all_cards_visible_at_once (4 of 4)" '.allCardsVisibleAtOnce'
+want 3 && check "slice3.all_cards_visible_at_once (5 of 5)" '.allCardsVisibleAtOnce'
 echo "failures: $fails"
 [ "$fails" -eq 0 ]

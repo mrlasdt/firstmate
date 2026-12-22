@@ -171,6 +171,25 @@
           "hint": "Re-check the latest state"
         }
       ]
+    },
+    {
+      "key": "m1",
+      "type": "merge",
+      "repo": "acme/api",
+      "title": "Merge: tidy the retry helper",
+      "detail": "validation green",
+      "checks": "green",
+      "risk": "low",
+      "options": [
+        {
+          "value": "merge",
+          "label": "Merge now"
+        },
+        {
+          "value": "hold",
+          "label": "Not yet"
+        }
+      ]
     }
   ],
   "underway": [

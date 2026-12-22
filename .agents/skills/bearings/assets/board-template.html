@@ -1011,8 +1011,8 @@ __FM_BEARINGS_BOARD_DATA__
         if (oldBrief && oldBrief.parentNode) oldBrief.parentNode.removeChild(oldBrief);
       }
 
-      /* C) a visible note box on every decision card */
-      if (!form.querySelector("input[name=note]")) {
+      /* C) a visible note box on every decision card (merge cards have no Reconcile choice) */
+      if (item.type === "decision" && !form.querySelector("input[name=note]")) {
         var wrap = el("label", "lb-note");
         wrap.appendChild(el("span", "lb-note__k", "note"));
         var note = document.createElement("input");
