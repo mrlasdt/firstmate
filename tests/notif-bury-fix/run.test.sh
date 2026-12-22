@@ -420,7 +420,7 @@ test_a_stale_turn_marker_never_holds_a_wake() {
   local dir
   dir=$(make_home "$TMP_ROOT/stale-marker")
   run_session "$dir" 'start_owner
-printf "open %s\n""$(( $(real_now) - 3600 ))" > "$state/.claude-captain-turn"
+printf "open %s\n" "$(( $(real_now) - 3600 ))" > "$state/.claude-captain-turn"
 : > "$transcript"; set_mtime "$transcript" "$(( $(real_now) - 3600 ))"
 wake 1; wait_owner'
   assert_before "$dir" "owner-exit rc=2" cleanup "a stale open-turn marker held a wake"
