@@ -128,7 +128,8 @@ at() {  # <seconds ahead>: move the clock of a turn that is still writing
 }
 stop_hook() {  # <stop_hook_active>
   jq -cn --arg t "$transcript" --argjson a "$1" \
-    '{session_id:"sess-bury",hook_event_name:"Stop",stop_hook_active:$a,transcript_path:$t}' | "$hook"
+    '{session_id:"sess-bury",hook_event_name:"Stop",stop_hook_active:$a,transcript_path:$t}' \
+    | env SECONDS="${HOOK_AGE:-0}" "$hook"
 }
 arms() { wc -l 2>/dev/null < "$state/arm-ran" | tr -d ' '; }
 wait_arms() {  # <count>
@@ -167,6 +168,12 @@ turn_end() {  # async, as Claude runs it: with no open claim it parks an arm of 
   at 0
   log "turn-ended"
   stop_hook true >> "$state/turn-end-out" 2>&1 &
+  local i
+  for i in $(seq 1 500); do
+    [ -f "$state/.claude-captain-turn" ] && ! grep -q '^closed' "$state/.claude-captain-turn" || break
+    sleep 0.02
+  done
+  clock 10
 }
 transcript_entry() {  # <epoch> <content json>
   jq -cn --argjson t "$1" --argjson c "$2" \
@@ -191,7 +198,7 @@ run_session() {
   local dir=$1
   printf '%s\n' "$2" > "$dir/scenario.sh"
   write_driver "$dir"
-  env FM_HOME="$dir" PATH="$FAKEBIN:$PATH" FM_CLAUDE_REWAKE_TURN_SETTLE=1 \
+  env FM_HOME="$dir" PATH="$FAKEBIN:$PATH" \
     CAPTAIN_PROMPT='is the monbot fix merged yet?' \
     "$FAKE_CLAUDE" "$dir/driver.sh" > "$dir/state/driver-out" 2>&1 || true
 }
@@ -353,7 +360,7 @@ wake 2; wait_owner'
 # The supervision host has no successor watcher, and a drain not yet
 # acknowledged must not read as a failed hand-back.
 test_a_host_wake_drained_but_unacked_rearms_without_an_alarm() {
-  local dir park
+  local dir
   dir=$(make_host_home "$TMP_ROOT/drained-host")
   run_session "$dir" 'start_owner; prompt "$CAPTAIN_PROMPT"; wake 1; expect_held turn
 fm_recovery_marker_begin_handling "$state/.watcher-down"
@@ -363,10 +370,28 @@ wake 2; wait_owner'
   assert_event "$dir" "owner-exit rc=2" "the next wake must be delivered"
   assert_not_contains "$(cat "$dir/state/owner-out")" "FAILED" "a drained wake raised a false failure alarm"
   assert_absent "$dir/state/.claude-autoarm-failure-notified" "a drained wake started a failure episode"
-  park=$(sed -n '2p' "$dir/state/park-seconds")
-  [ "$park" != unset ] && [ "$park" -lt 27000 ] \
-    || fail "the second park must fit what is left of the hook's lifetime, got: $park"
   pass "notif-bury: a host wake drained during the captain turn arms again without an alarm"
+}
+
+# A hook already 10000 seconds old has 17000 of its 27000 second park bound left,
+# and every later park gets that, however many times it arms again.
+test_every_later_host_park_gets_what_is_left_of_the_hook_lifetime() {
+  local dir park n
+  dir=$(make_host_home "$TMP_ROOT/park-budget")
+  run_session "$dir" 'HOOK_AGE=10000; start_owner
+for n in 1 2 3; do
+  prompt "$CAPTAIN_PROMPT"; wake "$n"; expect_held "turn-$n"
+  fm_recovery_marker_begin_handling "$state/.watcher-down"
+  turn_end; wait_arms "$((n + 1))"
+done'
+  [ "$(wc -l < "$dir/state/park-seconds" | tr -d ' ')" = 4 ] \
+    || fail "expected three re-arms (events: $(events "$dir"))"
+  for n in 2 3 4; do
+    park=$(sed -n "${n}p" "$dir/state/park-seconds")
+    [ "$park" != unset ] && [ "$park" -le 17000 ] && [ "$park" -gt 16000 ] \
+      || fail "park $n must get what is left of the hook's lifetime, got: $park"
+  done
+  pass "notif-bury: every later host park gets what is left of the hook's lifetime"
 }
 
 # An open record with no sign of life, left by a turn that never reported its
@@ -392,4 +417,5 @@ fm_test_run \
   test_a_failure_notice_waits_for_the_captain_turn \
   test_a_wake_drained_during_the_turn_rearms \
   test_a_host_wake_drained_but_unacked_rearms_without_an_alarm \
+  test_every_later_host_park_gets_what_is_left_of_the_hook_lifetime \
   test_a_stale_turn_marker_never_holds_a_wake

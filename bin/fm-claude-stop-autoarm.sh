@@ -272,9 +272,7 @@ fm_primary_scope_matches "$FM_ROOT" "$STATE" || exit 0
 CAPTAIN_TURN="$STATE/.claude-captain-turn"
 # Longer than the 10 minutes one Claude command may run without a transcript write.
 CAPTAIN_TURN_SILENCE_MAX=660
-REWAKE_TURN_SETTLE=${FM_CLAUDE_REWAKE_TURN_SETTLE:-5}
-case "$REWAKE_TURN_SETTLE" in ''|*[!0-9]*) REWAKE_TURN_SETTLE=5 ;; esac
-REWAKE_TURN_SETTLE=$((10#$REWAKE_TURN_SETTLE))
+CAPTAIN_TURN_SETTLE=5
 
 captain_turn_write() {  # open|closed
   local tmp
@@ -319,7 +317,7 @@ captain_turn_holding() {
   read -r state ts rest < "$CAPTAIN_TURN" 2>/dev/null || return 1
   case "$ts" in ''|*[!0-9]*) return 1 ;; esac
   case "$state" in
-    closed) [ $(( $(date +%s) - ts )) -lt "$REWAKE_TURN_SETTLE" ] ;;
+    closed) [ $(( $(date +%s) - ts )) -lt "$CAPTAIN_TURN_SETTLE" ] ;;
     open)
       [ -n "$TURN_TRANSCRIPT" ] || return 1
       beat=$(fm_sup_stat_mtime "$TURN_TRANSCRIPT") || return 1
@@ -754,7 +752,10 @@ start_handling_successor() {  # <closed-arm-pid>
 
 OUT=
 HOST_MODE=0
-REARMED=0
+PARKED=0
+PARK_BOUND=${FM_SUPERVISION_HOST_PARK_SECONDS:-27000}
+case "$PARK_BOUND" in ''|0*|*[!0-9]*) PARK_BOUND=27000 ;; esac
+[ "$PARK_BOUND" -lt 28800 ] || PARK_BOUND=27000
 ACTIONABLE_RE='^(signal:|stale:|check:|heartbeat($|:))'
 # The home gate's owner decides (docs/configuration.md "Supervision host").
 if fm_supervision_host_enabled "$CONFIG" claude; then
@@ -782,12 +783,12 @@ while :; do
       HOST_RC=0
       # A later park in this process gets only what is left of the first one's
       # bound, so it still ends before the hook timeout.
-      if [ "$REARMED" -eq 1 ]; then
-        remaining_park=$(( ${FM_SUPERVISION_HOST_PARK_SECONDS:-27000} - SECONDS ))
+      if [ "$PARKED" -eq 1 ]; then
+        remaining_park=$(( PARK_BOUND - SECONDS ))
         [ "$remaining_park" -gt 0 ] || remaining_park=1
         export FM_SUPERVISION_HOST_PARK_SECONDS=$remaining_park
-        REARMED=0
       fi
+      PARKED=1
       FM_SUPERVISION_HOST_AUTOARM_GEN=$MY_GEN FM_SUPERVISION_HOST_OWNER_PID=$$ \
         FM_SUPERVISION_HOST_PRIMARY=claude FM_GUARD_GRACE="$GRACE" \
         FM_WARM_COMPACT_TRANSCRIPT=$TURN_TRANSCRIPT \
@@ -906,7 +907,6 @@ while :; do
   COMMIT_RC=$?
   if [ "$COMMIT_RC" -eq 3 ]; then
     [ -z "$OUT" ] || rm -f "$OUT" 2>/dev/null || true
-    REARMED=1
     continue
   fi
   printf '%s\n' "$BANNER" >&2

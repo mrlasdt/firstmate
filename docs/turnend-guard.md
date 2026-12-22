@@ -407,7 +407,7 @@ It tracks the turn in `state/.claude-captain-turn`:
 - A synchronous `UserPromptSubmit` registration of the same script records `open <epoch> <session>` for a prompt the captain typed, then exits 0 without arming.
   A prompt that arrives inside `<task-notification>` (Claude's own rewake) or that `bin/fm-operational-input.sh` classifies as a watcher wake, guard follow-up, launch brief, or record-backed doorbell opens nothing.
 - Every Stop and StopFailure firing owned by this session records `closed <epoch>` when the record was open.
-- Before its exit 2, the hook waits while the record is open, or closed for less than `FM_CLAUDE_REWAKE_TURN_SETTLE` seconds (default 5, so the other Stop hooks finish first).
+- Before its exit 2, the hook waits while the record is open, or closed for less than 5 seconds (so the other Stop hooks finish first).
   It then re-checks away mode and the supervision need and delivers through the same exit 2 as always, which now opens its own turn after the answer.
 - A turn that never reports its end (Escape, or a dead session) is recognised from the session transcript named by the hook payload's `transcript_path`.
   An interrupt entry written since the prompt ends the wait at once.
@@ -418,7 +418,8 @@ No turn ends blind during the wait.
 The wake stays in the durable queue, the waiting hook keeps its generation claim fresh so the guard at that turn's Stop defers to it, and a handling successor watcher already runs in non-host mode.
 The pull guard (`bin/fm-guard.sh`) also treats that open claim as healthy while the captain's turn is open, because a supervision-host home has no watcher during the wait.
 
-The captain's turn may drain the waiting wake itself.
+Firstmate may still handle a waiting notification inside the turn before it answers; the notification then does not arrive again.
+An interrupted drain keeps today's behaviour: unacknowledged rows stay in the queue and the next drain shows them.
 When the recovery marker read downtime as the arm closed and has since moved to handling or acknowledged, the wake counts as handled.
 The same hook then arms the next cycle instead of rewaking or reporting a failed hand-back.
 A later supervision-host park gets only the time left from the first one's bound, so it still ends before the hook timeout.
