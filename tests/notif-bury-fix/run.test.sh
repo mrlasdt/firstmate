@@ -337,6 +337,26 @@ turn_end; wait_owner'
   pass "notif-bury: a failure notice waits for the captain turn to end"
 }
 
+# A signalled hook is being ended (Claude's timeout kill): it must not sit out
+# the captain's turn holding its claim, or that turn's Stop defers to it and
+# nothing is left armed.
+test_term_during_the_wait_releases_the_claim_and_stop_rearms() {
+  local dir
+  dir=$(make_home "$TMP_ROOT/term-during-wait")
+  run_session "$dir" 'start_owner; prompt "$CAPTAIN_PROMPT"; wake 1; expect_held turn
+fm_autoarm_ledger_read "$state"; kill -TERM "$FM_AUTOARM_OWNER"
+wait_owner
+fm_autoarm_claim_open "$state" 300 || log claim-released
+turn_end; wait_arms 2'
+  assert_event "$dir" held-turn "the wake did not wait before the TERM"
+  assert_before "$dir" owner-exit turn-ended "a signalled hook waited for the captain's turn"
+  assert_event "$dir" claim-released "a signalled hook kept its claim open"
+  [ "$(wc -l < "$dir/state/arm-ran" | tr -d ' ')" = 2 ] \
+    || fail "the turn's Stop did not arm again (events: $(events "$dir"))"
+  assert_grep 'fixture wake 1' "$dir/state/.wake-queue" "the held wake left the queue"
+  pass "notif-bury: a TERM during the wait releases the claim and the turn's Stop arms again"
+}
+
 # The captain's turn drained and acknowledged the held wake: nothing is left to
 # say, so the same hook arms again and delivers the next wake.
 test_a_wake_drained_during_the_turn_rearms() {
@@ -400,7 +420,7 @@ test_a_stale_turn_marker_never_holds_a_wake() {
   local dir
   dir=$(make_home "$TMP_ROOT/stale-marker")
   run_session "$dir" 'start_owner
-printf "open %s sess-old\n" "$(( $(real_now) - 3600 ))" > "$state/.claude-captain-turn"
+printf "open %s\n""$(( $(real_now) - 3600 ))" > "$state/.claude-captain-turn"
 : > "$transcript"; set_mtime "$transcript" "$(( $(real_now) - 3600 ))"
 wake 1; wait_owner'
   assert_before "$dir" "owner-exit rc=2" cleanup "a stale open-turn marker held a wake"
@@ -415,6 +435,7 @@ fm_test_run \
   test_an_interrupted_turn_gets_its_wake_at_once \
   test_a_dead_turn_gets_its_wake_after_the_silence_bound \
   test_a_failure_notice_waits_for_the_captain_turn \
+  test_term_during_the_wait_releases_the_claim_and_stop_rearms \
   test_a_wake_drained_during_the_turn_rearms \
   test_a_host_wake_drained_but_unacked_rearms_without_an_alarm \
   test_every_later_host_park_gets_what_is_left_of_the_hook_lifetime \

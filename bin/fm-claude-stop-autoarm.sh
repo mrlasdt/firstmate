@@ -30,7 +30,9 @@
 #     script is also registered as a synchronous UserPromptSubmit hook
 #     (FM_AUTOARM_EVENT=UserPromptSubmit), which only records the turn in
 #     state/.claude-captain-turn and exits 0. A wake that turn already drained
-#     arms the next cycle instead of rewaking.
+#     arms the next cycle instead of rewaking. A hook ending on HUP, TERM, or
+#     INT never waits for the turn: it records its outcome, which gives up its
+#     claim, and exits.
 #     docs/turnend-guard.md "Captain turn" owns the contract.
 #   - AFK: while state/.afk exists the away daemon owns the watcher and triage;
 #     this hook exits 0 and NEVER rewakes the primary (checked again at
@@ -187,6 +189,7 @@ case "$STOPFAIL_REWAKE_COOLDOWN" in ''|*[!0-9]*) STOPFAIL_REWAKE_COOLDOWN=300 ;;
 STOPFAIL_REWAKE_COOLDOWN=$((10#$STOPFAIL_REWAKE_COOLDOWN))
 # Only this invocation's commit must survive an interruption as a final rewake.
 AUTOARM_COMMITTED_ALARM=0
+SIGNALLED=0
 # The guard's attended-block budget (bin/fm-turnend-guard.sh --claude owns the
 # accounting): the auto-arm reads this session's consumed count when its own
 # terminal continuation failure is reached, to decide whether it must also
@@ -277,7 +280,7 @@ CAPTAIN_TURN_SETTLE=5
 captain_turn_write() {  # open|closed
   local tmp
   tmp=$(mktemp "$STATE/.claude-captain-turn.XXXXXX" 2>/dev/null) || return 0
-  if printf '%s %s %s\n' "$1" "$(date +%s)" "${HOOK_SESSION_RECORD:-unknown}" > "$tmp" 2>/dev/null; then
+  if printf '%s %s\n' "$1" "$(date +%s)" > "$tmp" 2>/dev/null; then
     mv -f "$tmp" "$CAPTAIN_TURN" 2>/dev/null || rm -f "$tmp" 2>/dev/null
   else
     rm -f "$tmp" 2>/dev/null
@@ -312,9 +315,9 @@ captain_turn_interrupted() {  # <epoch>
 # while its transcript shows life: no interrupt, and a prompt or transcript
 # write within the silence bound.
 captain_turn_holding() {
-  local state ts rest beat
+  local state ts beat
   [ -f "$CAPTAIN_TURN" ] || return 1
-  read -r state ts rest < "$CAPTAIN_TURN" 2>/dev/null || return 1
+  read -r state ts < "$CAPTAIN_TURN" 2>/dev/null || return 1
   case "$ts" in ''|*[!0-9]*) return 1 ;; esac
   case "$state" in
     closed) [ $(( $(date +%s) - ts )) -lt "$CAPTAIN_TURN_SETTLE" ] ;;
@@ -331,7 +334,6 @@ captain_turn_holding() {
 
 if [ "$HOOK_EVENT_NAME" = UserPromptSubmit ]; then
   if command -v jq >/dev/null 2>&1 && fm_session_lock_owned_by_self "$STATE"; then
-    HOOK_SESSION_RECORD=$(printf '%s' "$PAYLOAD" | jq -r '.session_id // empty | strings' 2>/dev/null || true)
     captain_turn_typed "$(printf '%s' "$PAYLOAD" | jq -r '.prompt // empty | strings' 2>/dev/null || true)" \
       && captain_turn_write open
   fi
@@ -341,7 +343,6 @@ TURN_TRANSCRIPT=$(printf '%s' "$PAYLOAD" | jq -r '.transcript_path // empty | st
 if [ -f "$CAPTAIN_TURN" ] && fm_session_lock_owned_by_self "$STATE"; then
   read -r CAPTAIN_TURN_STATE _ < "$CAPTAIN_TURN" 2>/dev/null || CAPTAIN_TURN_STATE=
   if [ "$CAPTAIN_TURN_STATE" = open ]; then
-    HOOK_SESSION_RECORD=$(printf '%s' "$PAYLOAD" | jq -r '.session_id // empty | strings' 2>/dev/null || true)
     captain_turn_write closed
   fi
 fi
@@ -463,9 +464,9 @@ autoarm_record() {  # <outcome>
 
 # The one wait before every exit-2 continuation. A StopFailure firing first
 # waits out whatever remains of the previous one's cooldown (header
-# "StopFailure storm bound"; a Stop firing is never paced), then any firing
-# waits for the captain's turn to end, keeping its open claim fresh and going
-# silent if superseded. The waits are interruptible so the signal traps still
+# "StopFailure storm bound"; a Stop firing is never paced), then a firing not
+# ending on a signal waits for the captain's turn to end, keeping its open
+# claim fresh and going silent if superseded. The waits are interruptible so the signal traps still
 # run promptly, and a firing that waited goes silent when AFK appeared or the
 # supervision need vanished meanwhile.
 autoarm_hold() {
@@ -479,7 +480,7 @@ autoarm_hold() {
     wait "$!" 2>/dev/null || true
     waited=1
   fi
-  while captain_turn_holding; do
+  while [ "$SIGNALLED" -eq 0 ] && captain_turn_holding; do
     if ! fm_autoarm_still_owner "$STATE" "$MY_GEN"; then
       [ -z "${OUT:-}" ] || rm -f "$OUT" 2>/dev/null || true
       exit 0
@@ -646,6 +647,7 @@ autoarm_exit_suppressed() {  # <cause> [interrupted-session-identity]
 handle_autoarm_signal() {
   local signal=$1
   trap - HUP TERM INT
+  SIGNALLED=1
   if [ -n "${ARM_PID:-}" ]; then
     kill -TERM "$ARM_PID" 2>/dev/null || true
     wait "$ARM_PID" 2>/dev/null || true
@@ -656,7 +658,6 @@ handle_autoarm_signal() {
     exit 0
   fi
   if [ "$AUTOARM_COMMITTED_ALARM" -eq 1 ]; then
-    autoarm_hold
     autoarm_alarm_banner
     exit 2
   fi

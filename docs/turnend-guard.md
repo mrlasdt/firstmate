@@ -401,10 +401,12 @@ Its terminal ledger entry is superseded by a later firing, which retries the not
 A rewake that arrives while a turn the captain typed is still running is queued into that turn instead of opening its own.
 The model's final message is then about the notification, so the captain, who sees only the last message of a turn, never sees the answer that turn produced.
 The Stop auto-arm therefore waits to deliver any exit-2 continuation until the captain's own turn has ended, however long that turn runs.
-That covers the actionable rewake, the failure notice, the suppressed retry, the attended alarm, the interruption recovery, and the failed supervision-host hand-back.
+That covers the actionable rewake, the failure notice, the suppressed retry, the attended alarm, and the failed supervision-host hand-back.
+The one exception is a hook ending on HUP, TERM, or INT: it never waits for the turn, so its interruption recovery is not held.
+It records its outcome, which gives up its claim, and exits, so the turn's Stop arms again and the durable queue still holds the wake.
 It tracks the turn in `state/.claude-captain-turn`:
 
-- A synchronous `UserPromptSubmit` registration of the same script records `open <epoch> <session>` for a prompt the captain typed, then exits 0 without arming.
+- A synchronous `UserPromptSubmit` registration of the same script records `open <epoch>` for a prompt the captain typed, then exits 0 without arming.
   A prompt that arrives inside `<task-notification>` (Claude's own rewake) or that `bin/fm-operational-input.sh` classifies as a watcher wake, guard follow-up, launch brief, or record-backed doorbell opens nothing.
 - Every Stop and StopFailure firing owned by this session records `closed <epoch>` when the record was open.
 - Before its exit 2, the hook waits while the record is open, or closed for less than 5 seconds (so the other Stop hooks finish first).
@@ -422,7 +424,8 @@ Firstmate may still handle a waiting notification inside the turn before it answ
 An interrupted drain keeps today's behaviour: unacknowledged rows stay in the queue and the next drain shows them.
 When the recovery marker read downtime as the arm closed and has since moved to handling or acknowledged, the wake counts as handled.
 The same hook then arms the next cycle instead of rewaking or reporting a failed hand-back.
-A later supervision-host park gets only the time left from the first one's bound, so it still ends before the hook timeout.
+A later supervision-host park gets only the time left from the first one's bound, so later parks do not extend that bound.
+The captain-turn wait has no bound tied to the hook timeout, so a long turn can outlast it, and Claude then ends the hook with a signal.
 
 A continuation that is ready while no captain turn is open, including during every machine-started turn, is delivered at once.
 
@@ -659,7 +662,7 @@ That warning uses `bin/fm-supervision-instructions.sh --repair-line`, so it alwa
 - Malformed input.
 - Exactly-one-path safety.
 
-`tests/notif-bury-fix/run.test.sh` covers the [captain turn](#captain-turn) wait over real processes with an injected clock: wakes and failure notices during a long captain turn are delivered only after that turn's Stop, machine-started turns and idle wakes are delivered at once, interrupted, dead, and stale turns cannot starve a wake, and a wake the turn drained arms the next cycle.
+`tests/notif-bury-fix/run.test.sh` covers the [captain turn](#captain-turn) wait over real processes with an injected clock: wakes and failure notices during a long captain turn are delivered only after that turn's Stop, machine-started turns and idle wakes are delivered at once, interrupted, dead, and stale turns cannot starve a wake, a TERM during the wait releases the claim so the turn's Stop arms again, and a wake the turn drained arms the next cycle.
 
 `tests/fm-turnend-foreign-owner-arm-fix.test.sh` runs the extracted isolated executable reproduction against real auto-arm and turn-end guard scripts.
 It proves that a live foreign owner still prevents arming while repeated non-owner Stops receive a diagnostic and exit safely.
