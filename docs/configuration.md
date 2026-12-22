@@ -112,6 +112,7 @@ Each effective `FM_HOME` contains private operational directories.
 - Project and secondmate registries.
 - Captain preferences and optional shared captain preferences.
 - Learnings, backlog, briefs, per-decision write-ups under `data/captain-briefs/` (`docs/captain-hold-lifecycle.md` owns them), scout reports, optional task status archives, full copies of decision answers under `data/<id>/answers/` (`bin/fm-send.sh` owns them), and the optional per-task no-mistakes pipeline-spend ledger.
+- The record of pull requests merged without a task, `data/taskless-merges.log` (`bin/fm-merge-outcome-lib.sh` owns its line format).
 - Explicitly installed content-addressed extension packages under `data/extensions/packages/`.
 
 `state/` holds runtime records:
@@ -2791,6 +2792,7 @@ Firstmate passes it to `bin/fm-brief.sh --local-ci on` at intake the same way it
 The generated brief has the worker treat the pipeline's local run, or the repository's CI commands run locally on the PR head, as the CI, never wait on GitHub checks, and report `done: PR <url> local CI green` once the PR is open; a no-mistakes run is driven with `--skip ci`, so nothing watches, rebases, or fixes the PR after local CI verified its head.
 `bin/fm-dod-lib.sh` owns that text and its readiness acceptance.
 `bin/fm-pr-merge.sh` then merges that GitHub pull request without its checks reported and despite failed ones, records `merge_checks_waived=local-ci` in the task metadata, and keeps every other guard: it still refuses a draft, a conflicted or unmergeable PR, a PR behind its base, and a head other than the one recorded when the worker reported ready.
+Its `--project` form, for a pull request no task produced, reads the token from the registry and binds the merge to the caller's `--expected-head`.
 Merge authority is unchanged, so `+yolo` still decides whether firstmate or the captain approves the merge.
 The same waiver holds before merge: the contributions board shows such a PR's checks as waived by local CI rather than failed or missing, and a failing GitHub check on it raises no degraded-PR wake.
 
