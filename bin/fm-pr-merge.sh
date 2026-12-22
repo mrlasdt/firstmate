@@ -21,8 +21,9 @@
 #     --captain-approved [-- <forge merge flags>]
 #   fm-pr-merge.sh -h | --help
 #
-# The --project form merges a registered project's pull request that no task
-# produced, such as one a tool opened itself. Pass --captain-approved only on
+# The --project form merges a registered project's GitHub pull request that no
+# task produced, such as one a tool opened itself; it refuses a GitLab or
+# Forgejo URL. Pass --captain-approved only on
 # the captain's current merge word for that exact pull request: the form never
 # reads +yolo or any other standing permission as that word, and refuses
 # without the flag. --expected-head is required. The project must be in
@@ -30,13 +31,17 @@
 # must name the repository of its clone's origin remote (an SSH host alias is
 # resolved through "ssh -G"). A URL that any task record in this home holds as
 # pr= is refused, so that task's captain hold still applies through the task
-# form. +local-ci is read from the registry. Every live, lease, and away-posture
+# form. +local-ci is read from the registry and waives the project's GitHub
+# checks; no local CI run is known for such a head, so that merge rests on the
+# captain's word and --expected-head. Every live, lease, and away-posture
 # condition below applies unchanged, but the form takes no
 # --attended-override, --update-branch, or check waiver, and refuses a base
 # branch whose rules do not prove the absence of a merge queue. Success is
-# reported only once the forge says the pull request is merged; that merge is
-# then recorded by bin/fm-merge-outcome-lib.sh in data/taskless-merges.log and
-# published to supervision. The task-record steps below (pr=, the merge poll,
+# reported only once the forge says the pull request is merged, including after
+# a failed merge command; that merge is then recorded by
+# bin/fm-merge-outcome-lib.sh in data/taskless-merges.log and published to
+# supervision. When the outcome cannot be read, nothing is recorded and the
+# error says how to check it. The task-record steps below (pr=, the merge poll,
 # the captain hold, and the merge authority file) have no task to apply to.
 #
 # Merge method on GitHub defaults to --squash when the caller passes none of
@@ -350,6 +355,10 @@ PROJECT_URL="https://$FM_PR_HOST/$FM_PR_PATH"
 # rather than a capability limit, so it is enforced here rather than assumed.
 if [ "$PROVIDER" = gerrit ]; then
   echo "error: firstmate does not submit a Gerrit change: submitting requires an attributed human approval it must not manufacture, so a human submits the change on the server" >&2
+  exit 2
+fi
+if [ "$TASKLESS" = true ] && [ "$PROVIDER" != github ]; then
+  echo "error: a merge without a task supports only GitHub pull requests; $URL is a $PROVIDER URL, so nothing is merged" >&2
   exit 2
 fi
 shift 2
@@ -901,7 +910,7 @@ fi
 # The recorded head is read before bin/fm-pr-check.sh rewrites the metadata,
 # because that script re-records pr= and drops a pr_head= it cannot resolve.
 RECORDED_HEAD=
-if [ "$TASKLESS" = false ] && { [ "$PROVIDER" = gitlab ] || [ "$PROVIDER" = forgejo ]; }; then
+if [ "$PROVIDER" = gitlab ] || [ "$PROVIDER" = forgejo ]; then
   RECORDED_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
 fi
 # A +local-ci task (local_ci=on, recorded at dispatch from the project's
@@ -915,10 +924,12 @@ LOCAL_CI=
 LOCAL_CI_HEAD=
 # Without a task record the registry is the source of +local-ci, and the
 # required --expected-head is the head the merge is bound to.
+TASKLESS_WAIVER_NOTE=
 if [ "$TASKLESS" = true ]; then
-  if [ "$PROVIDER" = github ]; then
-    local_ci_posture=$(project_mode --local-ci) || exit 1
-    [ "$local_ci_posture" != on ] || LOCAL_CI=on
+  local_ci_posture=$(project_mode --local-ci) || exit 1
+  if [ "$local_ci_posture" = on ]; then
+    LOCAL_CI=on
+    TASKLESS_WAIVER_NOTE="GitHub checks waived by local-ci; no local CI run is known for this head, and the merge rests on the owner's word and the expected head"
   fi
 elif [ "$PROVIDER" = github ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
   LOCAL_CI=on
@@ -1436,7 +1447,10 @@ EOF
     [ -z "$unreported" ] || printf 'error: these required checks have not reported: %s\n' "$unreported" >&2
     return 1
   fi
-  if [ "$LOCAL_CI" = on ]; then
+  if [ -n "$TASKLESS_WAIVER_NOTE" ]; then
+    printf 'verified: %s is open and mergeable at head %s; %s\n' \
+      "$URL" "$live_head" "$TASKLESS_WAIVER_NOTE" >&2
+  elif [ "$LOCAL_CI" = on ]; then
     printf 'verified: %s is open and mergeable at head %s, the head local CI verified; GitHub checks waived by local-ci\n' \
       "$URL" "$live_head" >&2
   else
@@ -1589,7 +1603,7 @@ github_read_outcome_with_gh_axi() {
 
 github_read_outcome() {
   local kept='PR metadata and merge poll remain recorded'
-  [ "$TASKLESS" = false ] || kept='nothing was recorded, so check the pull request before retrying'
+  [ "$TASKLESS" = false ] || kept="the merge may have landed and nothing was recorded; check it with: gh pr view $URL --json state,mergedAt"
   if ! command -v gh >/dev/null 2>&1; then
     if github_read_outcome_with_gh_axi && [ "$FM_PR_GITHUB_MERGED" = true ]; then
       return 0
@@ -1954,19 +1968,17 @@ github_report_unmerged_outcome() {
 
 gitlab_confirm_merged() {
   local json state
-  local kept='the merge poll remains armed'
-  [ "$TASKLESS" = false ] || kept='nothing was recorded'
   if ! json=$(GITLAB_HOST="$FM_PR_HOST" glab mr view "$PR_NUMBER" \
     -R "$PROJECT_URL" -F json 2>/dev/null) || [ -z "$json" ]; then
-    printf 'actionable: GitLab accepted the merge request for %s but its landed state could not be confirmed; %s\n' \
-      "$URL" "$kept" >&2
+    printf 'actionable: GitLab accepted the merge request for %s but its landed state could not be confirmed; the merge poll remains armed\n' \
+      "$URL" >&2
     return 2
   fi
   if ! state=$(printf '%s' "$json" | jq -r \
     'if type == "object" and (.state | type == "string") then .state else error("invalid state") end' \
     2>/dev/null); then
-    printf 'actionable: GitLab accepted the merge request for %s but its landed state could not be confirmed; %s\n' \
-      "$URL" "$kept" >&2
+    printf 'actionable: GitLab accepted the merge request for %s but its landed state could not be confirmed; the merge poll remains armed\n' \
+      "$URL" >&2
     return 2
   fi
   [ "$state" = merged ]
@@ -2054,12 +2066,12 @@ case "$PROVIDER" in
     [ "$away_status" -eq 0 ] || exit "$away_status"
     refuse_github_queue_without_follow_up || exit 2
     if [ "$FM_PR_GITHUB_BEHIND" = true ]; then
-      if [ "$LOCAL_CI" = on ]; then
-        echo "error: $URL is behind its base; a +local-ci merge cannot update its source branch, because the updated head would not be the one local CI verified (update the branch and rerun local CI)" >&2
+      if [ "$TASKLESS" = true ]; then
+        echo "error: $URL is behind its base; a merge without a task never updates its source branch (update the branch, then pass its new head as --expected-head)${TASKLESS_WAIVER_NOTE:+; $TASKLESS_WAIVER_NOTE}" >&2
         exit 1
       fi
-      if [ "$TASKLESS" = true ]; then
-        echo "error: $URL is behind its base; a merge without a task never updates its source branch" >&2
+      if [ "$LOCAL_CI" = on ]; then
+        echo "error: $URL is behind its base; a +local-ci merge cannot update its source branch, because the updated head would not be the one local CI verified (update the branch and rerun local CI)" >&2
         exit 1
       fi
       if [ "$UPDATE_BRANCH" != true ]; then
@@ -2078,13 +2090,19 @@ case "$PROVIDER" in
       fm_afk_contract_lock_release || true
       fm_lock_release "$MERGE_CONTROL_LOCK" || true
       MERGE_CONTROL_LOCK=
+      if ! github_read_outcome; then
+        github_report_forge_output "$merge_output"
+        exit 1
+      fi
     else
       fm_afk_contract_lock_release || true
       fm_lock_release "$MERGE_CONTROL_LOCK" || true
       MERGE_CONTROL_LOCK=
       [ -z "$merge_output" ] || printf '%s\n' "$merge_output" >&2
       if github_read_outcome; then
-        if [ "$FM_PR_GITHUB_MERGED" != true ] && [ "$FM_PR_GITHUB_QUEUED" != true ]; then
+        if [ "$TASKLESS" = true ] && [ "$FM_PR_GITHUB_MERGED" = true ]; then
+          merge_status=0
+        elif [ "$FM_PR_GITHUB_MERGED" != true ] && [ "$FM_PR_GITHUB_QUEUED" != true ]; then
           github_report_unmerged_outcome
         else
           printf 'actionable: the merge command for %s failed, but the pull request reads back as state=%s, merged=%s, isInMergeQueue=%s\n' \
@@ -2092,11 +2110,7 @@ case "$PROVIDER" in
           [ "$TASKLESS" = false ] || echo "actionable: this run recorded nothing for $URL" >&2
         fi
       fi
-      exit "$merge_status"
-    fi
-    if ! github_read_outcome; then
-      github_report_forge_output "$merge_output"
-      exit 1
+      [ "$merge_status" -eq 0 ] || exit "$merge_status"
     fi
     if [ "$FM_PR_GITHUB_MERGED" = true ]; then
       printf 'verified: %s is merged (state=%s, merged=%s, isInMergeQueue=%s)\n' \
@@ -2129,7 +2143,7 @@ case "$PROVIDER" in
     [ "$away_status" -eq 0 ] || exit "$away_status"
     merge_status=0
     gitlab_merge_args=()
-    if [ "$FM_PR_AWAY_POSTURE" = true ] || [ "$TASKLESS" = true ]; then
+    if [ "$FM_PR_AWAY_POSTURE" = true ]; then
       gitlab_merge_args=(--auto-merge=false)
     fi
     GITLAB_HOST="$FM_PR_HOST" glab mr merge "$PR_NUMBER" -R "$PROJECT_URL" \
@@ -2146,10 +2160,6 @@ case "$PROVIDER" in
     MERGE_CONTROL_LOCK=
     gitlab_confirm_rc=0
     gitlab_confirm_merged || gitlab_confirm_rc=$?
-    if [ "$gitlab_confirm_rc" -ne 0 ] && [ "$TASKLESS" = true ]; then
-      echo "error: GitLab did not confirm $URL as merged; nothing was recorded" >&2
-      exit 1
-    fi
     [ "$gitlab_confirm_rc" -eq 0 ] || exit 0
     ;;
   forgejo)
@@ -2210,10 +2220,8 @@ esac
 # outcome while its existing poll remains armed.
 outcome_rc=0
 if [ "$TASKLESS" = true ]; then
-  # GitHub already printed its proof; GitLab and Forgejo confirmed silently.
-  [ "$PROVIDER" = github ] || printf 'verified: %s is merged\n' "$URL"
   checks=green
-  [ "$LOCAL_CI" != on ] || checks=waived-local-ci
+  [ "$LOCAL_CI" != on ] || checks=waived-no-local-ci-run
   fm_merge_outcome_report_taskless "$FM_HOME" "$STATE" "$DATA" "$PROJECT" "$URL" \
     "$FM_PR_MERGE_HEAD" "$FM_PR_MERGE_AUTHORITY" "$checks" || outcome_rc=$?
 else

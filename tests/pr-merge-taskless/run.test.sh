@@ -96,9 +96,55 @@ test_local_ci_project_waives_checks_and_says_so() {
 
   expect_code 0 "$RC" "local-ci: a +local-ci project should merge despite a failed check"
   assert_logged_gh_merge "$case_dir" 9 example/repo --squash
-  assert_grep 'checks=waived-local-ci' "$(ledger "$case_dir")" \
-    "local-ci: the ledger did not say the checks were waived"
-  pass "a +local-ci project merges without green checks and the record says so"
+  assert_grep 'checks=waived-no-local-ci-run basis=owner-word+expected-head' "$(ledger "$case_dir")" \
+    "local-ci: the ledger did not say the checks were waived with no local CI run"
+  assert_grep "GitHub checks waived by local-ci; no local CI run is known for this head, and the merge rests on the owner's word and the expected head" \
+    "$case_dir/stderr" "local-ci: the run did not say what the merge rests on"
+  assert_no_grep 'local CI verified' "$case_dir/stderr" "local-ci: the run claimed a local CI run"
+
+  case_dir=$(taskless_case local-ci-behind)
+  jq -c '.mergeStateStatus = "BEHIND"' "$case_dir/github-view.json" > "$case_dir/view.tmp"
+  mv "$case_dir/view.tmp" "$case_dir/github-view.json"
+  merge_taskless "$case_dir" local
+  assert_refused "$case_dir" behind-words 'never updates its source branch'
+  assert_no_grep 'local CI verified' "$case_dir/stderr" "local-ci behind: the run claimed a local CI run"
+  assert_no_grep 'rerun local CI' "$case_dir/stderr" "local-ci behind: the run asked to rerun a local CI that never ran"
+  pass "a +local-ci project merges without green checks and claims no local CI run"
+}
+
+test_a_failed_merge_command_is_settled_by_reading_the_pull_request() {
+  local case_dir
+  case_dir=$(taskless_case failed-but-merged)
+  printf '1\n' > "$case_dir/github-merge-rc"
+
+  merge_taskless "$case_dir" strict
+
+  expect_code 0 "$RC" "failed-but-merged: a merge GitHub reports as landed should succeed"
+  assert_grep "verified: $URL is merged" "$case_dir/stdout" "failed-but-merged: the merge was not reported"
+  assert_grep " $URL project=strict head=$HEAD_SHA " "$(ledger "$case_dir")" \
+    "failed-but-merged: the landed merge was not recorded"
+  assert_grep "check: merged without a task: strict $URL" "$case_dir/state/.wake-queue" \
+    "failed-but-merged: the landed merge was not published to supervision"
+
+  case_dir=$(taskless_case failed-and-open)
+  printf '1\n' > "$case_dir/github-merge-rc"
+  write_github_outcome "$case_dir" OPEN false false main
+  merge_taskless "$case_dir" strict
+  [ "$RC" -ne 0 ] || fail "failed-and-open: a failed merge was reported as success"
+  assert_absent "$(ledger "$case_dir")" "failed-and-open: an unmerged pull request was recorded"
+
+  local rc
+  for rc in 0 1; do
+    case_dir=$(taskless_case "unreadable-$rc")
+    printf '%s\n' "$rc" > "$case_dir/github-merge-rc"
+    : > "$case_dir/github-graphql-fail"
+    FM_TEST_GH_MERGE_STATE=open merge_taskless "$case_dir" strict
+    [ "$RC" -ne 0 ] || fail "unreadable-$rc: success was reported for an unreadable outcome"
+    assert_grep "the merge may have landed and nothing was recorded; check it with: gh pr view $URL --json state,mergedAt" \
+      "$case_dir/stderr" "unreadable-$rc: the error did not say how to check"
+    assert_absent "$(ledger "$case_dir")" "unreadable-$rc: an unproved merge was recorded"
+  done
+  pass "a failed merge command records a merge GitHub confirms, and says how to check one it cannot read"
 }
 
 test_ssh_alias_origin_names_the_same_repository() {
@@ -279,27 +325,24 @@ test_away_posture_is_recorded_as_the_authority() {
   pass "a taskless merge made while away is recorded under away authority"
 }
 
-test_gitlab_and_forgejo_merge_without_a_task() {
+test_gitlab_and_forgejo_are_refused_without_a_task() {
   local case_dir
   case_dir=$(make_gitlab_case gitlab)
-  add_project "$case_dir" lab '[direct-PR]' "git@$MR_HOST:$MR_PATH.git"
-  run_taskless "$case_dir" --project lab "$MR_URL" --expected-head "$MR_HEAD" --captain-approved
-  expect_code 0 "$RC" "gitlab: the taskless merge should succeed"
-  assert_grep " $MR_URL project=lab head=$MR_HEAD " "$(ledger "$case_dir")" "gitlab: not recorded"
-
-  case_dir=$(make_gitlab_case gitlab-open)
   add_project "$case_dir" lab '[direct-PR]' "$MR_PROJECT_URL.git"
-  : > "$case_dir/glab-stays-open"
   run_taskless "$case_dir" --project lab "$MR_URL" --expected-head "$MR_HEAD" --captain-approved
-  [ "$RC" -ne 0 ] || fail "gitlab-open: success was reported without state merged"
-  assert_absent "$(ledger "$case_dir")" "gitlab-open: an unproved merge was recorded"
+  [ "$RC" -ne 0 ] || fail "gitlab: a merge without a task was not refused"
+  assert_grep 'supports only GitHub pull requests' "$case_dir/stderr" "gitlab: the refusal did not name its reason"
+  assert_no_grep 'mr merge' "$case_dir/glab.log" "gitlab: the forge was asked to merge"
+  assert_absent "$(ledger "$case_dir")" "gitlab: a merge was recorded"
 
   case_dir=$(make_forgejo_case forgejo)
   add_project "$case_dir" forge '[direct-PR forge=forgejo]' "https://$FJ_HOST/$FJ_OWNER/$FJ_REPO.git"
   run_taskless "$case_dir" --project forge "$FJ_URL" --expected-head "$FJ_HEAD" --captain-approved
-  expect_code 0 "$RC" "forgejo: the taskless merge should succeed"
-  assert_grep " $FJ_URL project=forge head=$FJ_HEAD " "$(ledger "$case_dir")" "forgejo: not recorded"
-  pass "a taskless merge request on GitLab and Forgejo is proved and recorded the same way"
+  [ "$RC" -ne 0 ] || fail "forgejo: a merge without a task was not refused"
+  assert_grep 'supports only GitHub pull requests' "$case_dir/stderr" "forgejo: the refusal did not name its reason"
+  assert_no_grep '/merge' "$case_dir/tea.log" "forgejo: the forge was asked to merge"
+  assert_absent "$(ledger "$case_dir")" "forgejo: a merge was recorded"
+  pass "a merge without a task is refused for GitLab and Forgejo"
 }
 
 fm_test_run \
@@ -315,4 +358,5 @@ fm_test_run \
   test_an_unwritable_ledger_refuses_before_the_merge \
   test_secondmate_home_reports_the_merge_upward \
   test_away_posture_is_recorded_as_the_authority \
-  test_gitlab_and_forgejo_merge_without_a_task
+  test_a_failed_merge_command_is_settled_by_reading_the_pull_request \
+  test_gitlab_and_forgejo_are_refused_without_a_task

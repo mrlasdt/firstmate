@@ -117,7 +117,10 @@ fm_merge_outcome_report() {  # <home> <state> <task-id> <pr-url> <origin> [autho
 # A merge without a task has no task record to read it back from, so its
 # durable record is one line appended to <data>/taskless-merges.log:
 #   <UTC time> <pr-url> project=<name> head=<sha> authority=<a> checks=<c>
-# <authority> is away or attended, and <checks> is green or waived-local-ci.
+# <authority> is away or attended, and <checks> is green or
+# waived-no-local-ci-run: +local-ci waived the project's GitHub checks and no
+# local CI run is known for that head. A waived line ends with
+# basis=owner-word+expected-head, what the merge rested on instead.
 # A project name may hold spaces; every other field has none.
 fm_merge_ledger_path() {  # <data>
   printf '%s/taskless-merges.log\n' "${1%/}"
@@ -141,15 +144,16 @@ fm_merge_ledger_writable() {  # <data>
 # again. Returns 0, 1, 2, or 3 with that function's meanings.
 fm_merge_outcome_report_taskless() {  # <home> <state> <data> <project> <pr-url> <head> <authority> <checks>
   local home=$1 state=$2 data=$3 project=$4 url=$5 head=$6 authority=$7 checks=$8
-  local destination='' self_rc=0 key stamp suffix=
+  local destination='' self_rc=0 key stamp suffix='' basis=''
   # shellcheck disable=SC2034 # Sourced wake helpers consume these scoped globals.
   local STATE FM_WAKE_QUEUE FM_WAKE_QUEUE_LOCK
   fm_pr_url_parse "$url" || return 2
   [ "$authority" != away ] || suffix=" away"
   stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ) || return 1
   fm_merge_ledger_writable "$data" || return 1
-  printf '%s %s project=%s head=%s authority=%s checks=%s\n' \
-    "$stamp" "$FM_PR_URL" "$project" "$head" "$authority" "$checks" \
+  [ "$checks" = green ] || basis=' basis=owner-word+expected-head'
+  printf '%s %s project=%s head=%s authority=%s checks=%s%s\n' \
+    "$stamp" "$FM_PR_URL" "$project" "$head" "$authority" "$checks" "$basis" \
     >> "$(fm_merge_ledger_path "$data")" || return 1
 
   if destination=$(fm_parent_channel_destination "$home" "$state"); then
