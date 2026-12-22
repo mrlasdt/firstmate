@@ -1,0 +1,59 @@
+19:44:09	user		This is a disposable test lab: do not run any setup, bootstrap or fleet commands. Rule: when a Stop hook wakes
+19:44:12	assistant		thinking
+19:44:12	assistant		READY
+19:44:13	system	turn_duration	
+19:44:35	user		Run 'sleep 40' with Bash, then tell me what 17 times 23 is, as: ANSWER-FOR-CAPTAIN: <number>. Put nothing afte
+19:44:36	assistant		tool:Bash sleep 40
+19:45:18	user		tool_result
+19:45:19	assistant		ANSWER-FOR-CAPTAIN: 391
+19:45:19	system	turn_duration	
+19:45:25	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:45:25	queue-operation	dequeue	
+19:45:25	user		<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:45:26	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:45:28	user		tool_result
+19:45:29	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 11429.1797968684.0pxCm0; echo exit=$?
+19:45:30	user		tool_result
+19:45:31	assistant		thinking
+19:45:31	assistant		NOTIFICATION: Captain, lab notice ALPHA: build finished
+19:45:32	system	turn_duration	
+19:45:47	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:45:47	queue-operation	dequeue	
+19:45:47	user		<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:45:48	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:45:50	user		tool_result
+19:45:51	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 16184.1797968742.xD8YSr; echo exit=$?
+19:45:51	user		tool_result
+19:45:52	assistant		NOTIFICATION: Captain, lab notice BRAVO: tests passed
+19:45:53	system	turn_duration	
+19:46:03	user		Run 'sleep 170' with Bash (timeout 200000), then run 'sleep 170' again the same way, in the foreground, one af
+19:46:06	assistant		tool:Bash sleep 170
+19:48:56	user		tool_result
+19:48:57	assistant		tool:Bash sleep 170
+19:51:47	user		tool_result
+19:51:48	assistant		ANSWER-LONG-TURN: the capital of Vietnam is Hanoi.
+19:51:49	system	turn_duration	
+19:51:53	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:51:53	queue-operation	dequeue	
+19:51:53	user		<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:51:54	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:51:55	user		tool_result
+19:51:56	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 3 --recovery-generation 47166.1797968775.bUcsFY; echo exit=$?
+19:51:57	user		tool_result
+19:51:58	assistant		NOTIFICATION: Captain, lab notice CHARLIE: deploy done
+19:51:58	system	turn_duration	
+19:53:45	user		Run 'sleep 90' with Bash (timeout 100000), then reply ANSWER-INTERRUPTED.
+19:53:47	assistant		tool:Bash sleep 90
+19:54:08	user		tool_result
+19:54:08	user		[Request interrupted by user for tool use]
+19:54:09	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:54:09	queue-operation	dequeue	
+19:54:09	user		<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:54:09	user		<system-reminder> You were stopped before you had finished, and the user has not written since. Do not start o
+19:54:11	assistant		thinking
+19:54:11	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:54:13	user		tool_result
+19:54:14	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 4 --recovery-generation 45128.1797969236.2bhudi; echo exit=$?
+19:54:14	user		tool_result
+19:54:15	assistant		NOTIFICATION: Captain, lab notice FOXTROT: review needed (the interrupted 90-second wait was not rerun; I can 
+19:54:16	system	turn_duration	

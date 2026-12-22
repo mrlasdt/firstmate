@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8><style>body{background:#111;color:#ddd;font-family:Menlo,monospace;margin:16px;display:flex;gap:16px}.c{flex:1;min-width:0;border:1px solid #444;padding:10px}h2{font-size:15px;color:#ffd866;margin:0 0 8px}pre{font-size:11px;white-space:pre-wrap;margin:0}</style><div class=c><h2>BEFORE (f21d13ff): notification handled inside the captain&#x27;s turn</h2><pre>❯ Run &#x27;sleep 40&#x27; with Bash, then tell me what 17 times 23 is, as: ANSWER-FOR-CAPTAIN: &lt;number&gt;. Put nothing after it.
+
+  Ran 3 shell commands
+
+⏺ NOTIFICATION: captain, lab notice ALPHA: build finished
+  ANSWER-FOR-CAPTAIN: 391
+
+✻ Cooked for 52s · done 2:48 AM · 1 message hidden (/focus to show)</pre></div><div class=c><h2>AFTER (a963d0a4): answer ends its own turn, notification is a later turn</h2><pre>❯ Run &#x27;sleep 40&#x27; with Bash, then tell me what 17 times 23 is, as: ANSWER-FOR-CAPTAIN: &lt;number&gt;. Put nothing after it.
+
+  Ran 1 shell command
+
+⏺ ANSWER-FOR-CAPTAIN: 391
+
+✻ Churned for 44s · done 2:45 AM
+
+⏺ Stop hook feedback
+
+  Ran 2 shell commands
+
+⏺ NOTIFICATION: Captain, lab notice ALPHA: build finished
+
+✻ Sautéed for 7s · done 2:45 AM</pre></div>

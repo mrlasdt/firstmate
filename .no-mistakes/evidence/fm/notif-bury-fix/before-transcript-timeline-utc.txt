@@ -1,0 +1,62 @@
+19:46:57	user		This is a disposable test lab: do not run any setup, bootstrap or fleet commands. Rule: when a Stop hook wakes
+19:46:59	assistant		READY
+19:47:00	system	turn_duration	
+19:47:18	user		Run 'sleep 40' with Bash, then tell me what 17 times 23 is, as: ANSWER-FOR-CAPTAIN: <number>. Put nothing afte
+19:47:19	assistant		tool:Bash sleep 40
+19:47:33	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:48:01	user		tool_result
+19:48:01	queue-operation	remove	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:47:33	attachment	queued_command	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:48:03	assistant		thinking
+19:48:03	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:48:04	user		tool_result
+19:48:06	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 39016.1797968849.f77LiM; echo exit=$?
+19:48:07	user		tool_result
+19:48:10	assistant		thinking
+19:48:10	assistant		NOTIFICATION: captain, lab notice ALPHA: build finished ANSWER-FOR-CAPTAIN: 391
+19:48:10	system	turn_duration	
+19:48:28	user		Without using any tool, write out the numbers from 1 to 250 in English words, comma separated, then finish wit
+19:48:34	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:48:30	assistant		thinking
+19:48:39	assistant		one, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve, thirteen, fourteen, fifteen, sixtee
+19:48:39	queue-operation	dequeue	
+19:48:39	system	turn_duration	
+19:48:39	user		<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:48:40	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:48:42	user		tool_result
+19:48:43	assistant		thinking
+19:48:44	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 38928.1797968911.qnBHBD; echo exit=$?
+19:48:45	user		tool_result
+19:48:46	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:48:46	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:48:47	user		tool_result
+19:48:47	queue-operation	remove	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:48:46	attachment	queued_command	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:48:48	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:48:50	user		tool_result
+19:48:51	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 0 --recovery-generation 79845.1797968922.alw2nY; echo exit=$?
+19:48:52	user		tool_result
+19:48:53	assistant		NOTIFICATION: captain, lab notice DELTA: review ready
+19:48:53	system	turn_duration	
+19:49:09	user		Without using any tool, write out the numbers from 1 to 700 in English words, comma separated, then finish wit
+19:49:19	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:49:10	assistant		thinking
+19:49:39	assistant		one, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve, thirteen, fourteen, fifteen, sixtee
+19:49:39	queue-operation	dequeue	
+19:49:39	system	turn_duration	
+19:49:39	user		<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:49:40	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:49:42	user		tool_result
+19:49:43	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 3 --recovery-generation 2336.1797968955.OpFeFa; echo exit=$?
+19:49:45	user		tool_result
+19:49:46	queue-operation	enqueue	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:49:46	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:49:47	user		tool_result
+19:49:47	queue-operation	remove	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:49:46	attachment	queued_command	<task-notification> <summary>Stop hook feedback</summary> </task-notification> <system-reminder> Stop hook blo
+19:49:48	assistant		tool:Bash bin/fm-wake-drain.sh; echo exit=$?
+19:49:49	user		tool_result
+19:49:50	assistant		tool:Bash bin/fm-wake-drain.sh --ack-through 0 --recovery-generation 62137.1797968981.xVvMex; echo exit=$?
+19:49:51	user		tool_result
+19:49:52	assistant		NOTIFICATION: captain, lab notice ECHO: merge ready
+19:49:52	system	turn_duration	

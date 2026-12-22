@@ -1,0 +1,7 @@
+Real headless Claude 2.1.355, tests/notif-bury-fix/live-e2e.test.sh
+BEFORE (f21d13ff):
+not ok - the wake never arrived as its own later turn after the captain's turn
+exit=1
+AFTER (a963d0a4):
+ok - the captain answer was its own turn result and the mid-turn wake arrived as a later turn
+exit=0

@@ -1,0 +1,50 @@
+
+ ▐▛███▛█   Claude Code v2.1.355
+▝▜██████▀  Sonnet 5.6 with low effort · Claude Ultra
+ ▝▝   ▝▝   /private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab-bury.SKmSjl/before
+
+
+❯ /snow
+  ⎿  Snow is on
+
+❯ This is a disposable test lab: do not run any setup, bootstrap or fleet commands. Rule: when a Stop hook wakes you, run bin/fm-wake-drain.sh, then
+  the exact ack command it prints, and reply with one line starting NOTIFICATION: that repeats the notice. Now reply with exactly READY.
+
+⏺ READY
+
+✻ Cogitated for 3s · done 2:47 AM
+
+❯ Run 'sleep 40' with Bash, then tell me what 17 times 23 is, as: ANSWER-FOR-CAPTAIN: <number>. Put nothing after it.
+
+  Ran 3 shell commands
+
+⏺ NOTIFICATION: captain, lab notice ALPHA: build finished
+  ANSWER-FOR-CAPTAIN: 391
+
+✻ Cooked for 52s · done 2:48 AM · 1 message hidden (/focus to show)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Sonnet 5.6 | before | ctx 15% | $0.18
+  ⏵⏵ don't ask on (shift+tab to cycle) · ← 1 agent
