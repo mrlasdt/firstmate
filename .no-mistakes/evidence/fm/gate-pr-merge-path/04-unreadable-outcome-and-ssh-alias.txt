@@ -1,0 +1,79 @@
+
+
+================ S11a post-merge GraphQL read fails, the gh-axi fallback view still proves MERGED ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 70891b7802c7e2c23799f286d62b1cf432aa6ba1 --captain-approved 
+verified: https://github.com/acme/agentic-setup/pull/12 is open and mergeable, with every unwaived required check reported and every unwaived check green at head 70891b7802c7e2c23799f286d62b1cf432aa6ba1
+verified: https://github.com/acme/agentic-setup/pull/12 is merged (state=MERGED, merged=true, isInMergeQueue=false)
+[exit 0]
+--- remote main: 359081a instr-gate: rule change u12 (#12)
+--- ledger: 2026-12-22T18:27:52Z https://github.com/acme/agentic-setup/pull/12 project=agentic-setup head=70891b7802c7e2c23799f286d62b1cf432aa6ba1 authority=attended checks=green
+--- wake queue: check	merged-https://github.com/acme/agentic-setup/pull/12	check: merged without a task: agentic-setup https://github.com/acme/agentic-setup/pull/12
+--- forge requests: 
+      POST /graphql query pr=12
+      GET /event-subscriptions?per_page=1
+      GET /repos/acme/agentic-setup/branches/main
+      GET /repos/acme/agentic-setup/rules/branches/main?per_page=100
+      GET /repos/acme/agentic-setup/rules/branches/main?per_page=100
+      POST /graphql schema introspection
+      POST /graphql schema introspection
+      POST /graphql query pr=12
+      POST /graphql mutation mergePullRequest pr=12 method=SQUASH expectedHeadOid=70891b7802c7e2c23799f286d62b1cf432aa6ba1
+      POST /graphql query pr=12 (post-merge outcome read)
+      POST /graphql query pr=12
+
+
+================ S11b merge lands but GitHub cannot be read at all afterwards ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 75633619162f7309718e3a22e5c776c00dbe68db --captain-approved 
+verified: https://github.com/acme/agentic-setup/pull/12 is open and mergeable, with every unwaived required check reported and every unwaived check green at head 75633619162f7309718e3a22e5c776c00dbe68db
+error: could not read the GitHub pull request outcome after the merge attempt: the gh read failed and the gh-axi view could not prove the outcome either; the merge may have landed and nothing was recorded; check it with: gh pr view https://github.com/acme/agentic-setup/pull/12 --json state,mergedAt
+[exit 1]
+--- remote main: 875c163 instr-gate: rule change u12 (#12)
+--- ledger: (none)
+--- wake queue: (none)
+--- forge requests: 
+      POST /graphql query pr=12
+      GET /event-subscriptions?per_page=1
+      GET /repos/acme/agentic-setup/branches/main
+      GET /repos/acme/agentic-setup/rules/branches/main?per_page=100
+      GET /repos/acme/agentic-setup/rules/branches/main?per_page=100
+      POST /graphql schema introspection
+      POST /graphql schema introspection
+      POST /graphql query pr=12
+      POST /graphql mutation mergePullRequest pr=12 method=SQUASH expectedHeadOid=75633619162f7309718e3a22e5c776c00dbe68db
+      POST /graphql query pr=12 (post-merge outcome read)
+      POST /graphql query pr=12
+
+--- following the error's own instruction once GitHub is readable again:
+
+$ gh pr view https://github.com/acme/agentic-setup/pull/12 --json state\,mergedAt 
+{"mergedAt":"2026-01-02T00:00:00Z","state":"MERGED"}
+[exit 0]
+
+
+================ S15 clone origin written with an SSH host alias (real ssh, disposable ssh config) ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 3b82578cd1a3a53c86a38cf399481a54e60035e0 --captain-approved 
+error: https://github.com/acme/agentic-setup/pull/12 is not project agentic-setup's repository, which is its clone's origin remote
+[exit 1]
+--- merge mutations sent to forge: 0
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 3b82578cd1a3a53c86a38cf399481a54e60035e0 --captain-approved 
+verified: https://github.com/acme/agentic-setup/pull/12 is open and mergeable, with every unwaived required check reported and every unwaived check green at head 3b82578cd1a3a53c86a38cf399481a54e60035e0
+verified: https://github.com/acme/agentic-setup/pull/12 is merged (state=MERGED, merged=true, isInMergeQueue=false)
+[exit 0]
+--- remote main: 7074693 instr-gate: rule change u12 (#12)
+--- ledger: 2026-12-22T18:27:56Z https://github.com/acme/agentic-setup/pull/12 project=agentic-setup head=3b82578cd1a3a53c86a38cf399481a54e60035e0 authority=attended checks=green
+--- wake queue: check	merged-https://github.com/acme/agentic-setup/pull/12	check: merged without a task: agentic-setup https://github.com/acme/agentic-setup/pull/12
+--- forge requests: 
+      POST /graphql query pr=12
+      GET /event-subscriptions?per_page=1
+      GET /repos/acme/agentic-setup/branches/main
+      GET /repos/acme/agentic-setup/rules/branches/main?per_page=100
+      GET /repos/acme/agentic-setup/rules/branches/main?per_page=100
+      POST /graphql schema introspection
+      POST /graphql schema introspection
+      POST /graphql query pr=12
+      POST /graphql mutation mergePullRequest pr=12 method=SQUASH expectedHeadOid=3b82578cd1a3a53c86a38cf399481a54e60035e0
+      POST /graphql query pr=12 (post-merge outcome read)

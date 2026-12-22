@@ -1,0 +1,20 @@
+$ bash tests/fm-pr-merge-taskless.test.sh
+ok - a taskless merge passes every guard, merges at the expected head, and is recorded
+ok - a +local-ci project merges without green checks and claims no local CI run
+ok - an origin written with an SSH host alias is read as its real host
+ok - a taskless merge needs the captain's approval flag and a full expected head, +yolo or not
+ok - a taskless merge takes no waiver or override, and the task form takes no approval flag
+ok - a taskless merge is bound to a registered project's own repository
+ok - a pull request a task owns is merged through that task, so its captain hold still applies
+ok - a taskless merge refuses on each failing live guard
+ok - a taskless merge reports and records success only once the forge says MERGED
+ok - a merge that could not be recorded is never started
+ok - a secondmate home reports a taskless merge on its parent channel
+ok - a taskless merge made while away is recorded under away authority
+ok - a failed merge command records a merge GitHub confirms, and says how to check one it cannot read
+ok - a merge without a task is refused for GitLab and Forgejo
+exit=0
+
+$ bash tests/fm-pr-merge.test.sh
+exit=0
+ok lines: 144

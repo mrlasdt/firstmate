@@ -1,0 +1,51 @@
+=== S1: captain-approved merge of a tool-opened rule PR (branch instr-gate/u12), no task record ===
+--- remote main: 9a371cc base
+--- ledger: (none)
+--- wake queue: (none)
+--- forge requests: (none)
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 939f00812676e8ec138f740d8cd72e0db06c08e3 --captain-approved 
+verified: https://github.com/acme/agentic-setup/pull/12 is open and mergeable, with every unwaived required check reported and every unwaived check green at head 939f00812676e8ec138f740d8cd72e0db06c08e3
+verified: https://github.com/acme/agentic-setup/pull/12 is merged (state=MERGED, merged=true, isInMergeQueue=false)
+[exit 0]
+--- remote main: d1d9872 instr-gate: rule change u12 (#12)
+--- ledger: 2026-12-22T18:25:39Z https://github.com/acme/agentic-setup/pull/12 project=agentic-setup head=939f00812676e8ec138f740d8cd72e0db06c08e3 authority=attended checks=green
+--- wake queue: check	merged-https://github.com/acme/agentic-setup/pull/12	check: merged without a task: agentic-setup https://github.com/acme/agentic-setup/pull/12
+--- forge requests: 
+      POST /graphql query pr=12
+      GET /event-subscriptions?per_page=1
+      GET /repos/acme/agentic-setup/branches/main
+      GET /repos/acme/agentic-setup/rules/branches/main?per_page=100
+      GET /repos/acme/agentic-setup/rules/branches/main?per_page=100
+      POST /graphql schema introspection
+      POST /graphql schema introspection
+      POST /graphql query pr=12
+      POST /graphql mutation mergePullRequest pr=12 method=SQUASH expectedHeadOid=939f00812676e8ec138f740d8cd72e0db06c08e3
+      POST /graphql query pr=12 (post-merge outcome read)
+
+--- merged tree on remote main: AGENTS.md rule-u12.md 
+
+=== what the supervisor drains ===
+
+$ bin/fm-wake-drain.sh 
+1797963939	1	check	merged-https://github.com/acme/agentic-setup/pull/12	check: merged without a task: agentic-setup https://github.com/acme/agentic-setup/pull/12
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 56449.1797963939.PAXCkT
+[exit 0]
+
+=== local copy sync through the existing guarded fleet-sync (origin fetch redirected to the bare repo) ===
+local copy before: 9a371cc base
+
+$ env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.$W/remote.git.insteadOf GIT_CONFIG_VALUE_0=https://github.com/acme/agentic-setup.git bin/fm-fleet-sync.sh agentic-setup 
+agentic-setup: synced 9a371cc..d1d9872
+[exit 0]
+local copy after:  d1d9872 instr-gate: rule change u12 (#12)
+
+=== repeat the same merge ===
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 939f00812676e8ec138f740d8cd72e0db06c08e3 --captain-approved 
+error: refusing to merge https://github.com/acme/agentic-setup/pull/12
+  - state is "MERGED", not open
+  - mergeable is "UNKNOWN", not MERGEABLE
+[exit 1]
+--- ledger lines: 1
+--- merge mutations sent to forge: 1

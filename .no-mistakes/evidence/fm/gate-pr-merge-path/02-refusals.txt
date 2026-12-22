@@ -1,0 +1,174 @@
+
+
+================ S2 project is +yolo, but no captain approval flag / bad approval spellings / no expected head ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head d1a1bec33264bf38a4bedd8ce8848fbad058c5b3 
+error: a merge without a task needs --captain-approved, passed only on the captain's current merge word for this pull request; a project's standing +yolo permission is not that word
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head d1a1bec33264bf38a4bedd8ce8848fbad058c5b3 --captain-approved=true 
+error: --captain-approved takes no value
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head d1a1bec33264bf38a4bedd8ce8848fbad058c5b3 -- --captain-approved 
+error: a merge without a task needs --captain-approved, passed only on the captain's current merge word for this pull request; a project's standing +yolo permission is not that word
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --captain-approved 
+error: a merge without a task needs --expected-head <full-sha>, the head the caller reviewed
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --captain-approved --expected-head d1a1bec33264 
+error: --expected-head requires a full lowercase commit sha
+[exit 2]
+--- forge requests made: 0
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S3 the branch is pushed to after the captain reviewed it ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head ab5b077c9dfc1993783dff4680a36a1f1c7f8df1 --captain-approved 
+error: refusing to merge https://github.com/acme/agentic-setup/pull/12
+  - the live head is "d854e1fa35b96a5fa71199c1b9addb1acadcf699", not the expected head ab5b077c9dfc1993783dff4680a36a1f1c7f8df1
+[exit 1]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S4a a check is failing ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head e1ada809a96ec50ad4fc9cc94e606065144bab37 --captain-approved 
+error: refusing to merge https://github.com/acme/agentic-setup/pull/12
+  - check 'ci' is not green
+error: these checks are not green: ci
+[exit 1]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S4b a required check has not reported ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 2abd723cc485a5487b0705444dbce3455ec81dca --captain-approved 
+error: refusing to merge https://github.com/acme/agentic-setup/pull/12
+  - required check 'release' has not reported at head 2abd723cc485a5487b0705444dbce3455ec81dca
+error: these required checks have not reported: release
+[exit 1]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S4c draft pull request ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head fe303d82da6b1458dd8a9405ea04090f60234c64 --captain-approved 
+error: refusing to merge https://github.com/acme/agentic-setup/pull/12
+  - the pull request is a draft
+[exit 1]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S4d behind its base ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head c701802eb85363ee77ab1b3f890a532d578f5f33 --captain-approved 
+verified: https://github.com/acme/agentic-setup/pull/12 is open and mergeable, with every unwaived required check reported and every unwaived check green at head c701802eb85363ee77ab1b3f890a532d578f5f33
+error: https://github.com/acme/agentic-setup/pull/12 is behind its base; a merge without a task never updates its source branch (update the branch, then pass its new head as --expected-head)
+[exit 1]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S5 waivers, protection bypass and target overrides ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved --allow-red ci 
+error: a merge without a task does not take --attended-override, --update-branch, or any check waiver
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved --allow-missing ci 
+error: a merge without a task does not take --attended-override, --update-branch, or any check waiver
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved --attended-override 
+error: a merge without a task does not take --attended-override, --update-branch, or any check waiver
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved --update-branch 
+error: a merge without a task does not take --attended-override, --update-branch, or any check waiver
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved -- --admin 
+error: extra merge arguments must not request auto-merge, a protection bypass, or branch deletion; pass --attended-override only for an explicit captain instruction
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved -- --auto 
+error: extra merge arguments must not request auto-merge, a protection bypass, or branch deletion; pass --attended-override only for an explicit captain instruction
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved -- -d 
+error: extra merge arguments must not request auto-merge, a protection bypass, or branch deletion; pass --attended-override only for an explicit captain instruction
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved -- --delete-branch 
+error: extra merge arguments must not request auto-merge, a protection bypass, or branch deletion; pass --attended-override only for an explicit captain instruction
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved -- -R other/repo 
+error: extra merge arguments must not override the repository
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved -- --repo=other/repo 
+error: extra merge arguments must not override the repository
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 00cf4efc60ea0de12d330bc13d6ebc3637e2759e --captain-approved -- --match-head-commit=6b31296ab55e8e84411aa23fb1cfbba92b1624cb 
+error: extra merge arguments must not override the head commit
+[exit 1]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S6 the pull request is recorded by a live task (different letter case in pr=) ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 67b9928c27868df23a81ded0fbfd216a1af33de9 --captain-approved 
+error: https://github.com/acme/agentic-setup/pull/12 belongs to task rule-task-a1; merge it with bin/fm-pr-merge.sh rule-task-a1 https://github.com/acme/agentic-setup/pull/12 so that task's captain hold and merge record apply
+[exit 1]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S7 wrong repository, unregistered project, path-like project name, forge=external ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/some-other-repo/pull/12 --expected-head 2404836d98aaa03656ea8e8248b2a6f87f046bf7 --captain-approved 
+error: https://github.com/acme/some-other-repo/pull/12 is not project agentic-setup's repository, which is its clone's origin remote
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/other-owner/agentic-setup/pull/12 --expected-head 2404836d98aaa03656ea8e8248b2a6f87f046bf7 --captain-approved 
+error: https://github.com/other-owner/agentic-setup/pull/12 is not project agentic-setup's repository, which is its clone's origin remote
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project nope https://github.com/acme/agentic-setup/pull/12 --expected-head 2404836d98aaa03656ea8e8248b2a6f87f046bf7 --captain-approved 
+warn: project "nope" not in registry; defaulting to no-mistakes off
+error: project nope is not registered in $W/lab/data/projects.md
+[exit 1]
+
+$ bin/fm-pr-merge.sh --project ../agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 2404836d98aaa03656ea8e8248b2a6f87f046bf7 --captain-approved 
+error: invalid PR merge request
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://gitlab.com/acme/agentic-setup/-/merge_requests/12 --expected-head 2404836d98aaa03656ea8e8248b2a6f87f046bf7 --captain-approved 
+error: a merge without a task supports only GitHub pull requests; https://gitlab.com/acme/agentic-setup/-/merge_requests/12 is a gitlab URL, so nothing is merged
+[exit 2]
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 2404836d98aaa03656ea8e8248b2a6f87f046bf7 --captain-approved 
+error: project agentic-setup is registered forge=external, whose reviews firstmate never merges
+[exit 1]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S8 base branch uses a merge queue (merge would only be queued) ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head ca5403d022b28db41dd05e9d62ec1fc05884be69 --captain-approved 
+verified: https://github.com/acme/agentic-setup/pull/12 is open and mergeable, with every unwaived required check reported and every unwaived check green at head ca5403d022b28db41dd05e9d62ec1fc05884be69
+error: GitHub merge refused because the base branch's merge-queue state does not prove an immediate merge, and nothing would follow a queued merge without a task; nothing was handed to the forge
+[exit 2]
+--- remote main: base | ledger: none | --- merge mutations sent to forge: 0
+
+
+================ S8b the merge ledger cannot be written ================
+
+$ bin/fm-pr-merge.sh --project agentic-setup https://github.com/acme/agentic-setup/pull/12 --expected-head 1945b6094aa10bb386df2f8a650e91cb2e649948 --captain-approved 
+error: the merge ledger $W/lab/data/taskless-merges.log cannot be written, so nothing is merged
+[exit 1]
+--- merge mutations sent to forge: 0

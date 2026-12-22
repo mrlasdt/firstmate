@@ -1,0 +1,4 @@
+=== S16 contributions snapshot still resolves each task's merge authority (attended, then away) ===
+{"id":"rule-a1","merge_authority":"attended","pr":"https://github.com/acme/agentic-setup/pull/13"}
+(away record written)
+{"id":"rule-a1","merge_authority":"away","pr":"https://github.com/acme/agentic-setup/pull/13"}
