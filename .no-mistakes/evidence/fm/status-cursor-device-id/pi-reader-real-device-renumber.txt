@@ -1,0 +1,11 @@
+##### B. Pi supervision reader (.pi/extensions/lib/fm-branch-dispatch.ts) over a drain-written cursor
+  [control] cursor saved by base drain: mate	strong:16777239:21592:1797967333.825293017	80  (log is 80 bytes)
+  [control] BEFORE reboot, base Pi reader: eligibleSeqs=["1"] -> only the new done: line is unread; wake goes to the side session
+  [upgrade] cursor saved by base drain: mate	strong:16777239:21651:1797967336.073680571	80  (log is 80 bytes)
+  [upgrade] BEFORE reboot, new Pi reader: eligibleSeqs=["1"] -> only the new done: line is unread; wake goes to the side session
+  [steady] cursor saved by new drain: mate	born:21710:1797967338.858161859	80  (log is 80 bytes)
+  [steady] BEFORE reboot, new Pi reader: eligibleSeqs=["1"] -> only the new done: line is unread; wake goes to the side session
+--- simulated reboot: device number of the disk holding state/ changed 16777239 -> 16777241
+  [control] AFTER reboot, base Pi reader: eligibleSeqs=[] -> old captain hold read as unread again; wake withheld from the side session
+  [upgrade] AFTER reboot, new Pi reader: eligibleSeqs=["1"] -> only the new done: line is unread; wake goes to the side session
+  [steady] AFTER reboot, new Pi reader: eligibleSeqs=["1"] -> only the new done: line is unread; wake goes to the side session

@@ -1,0 +1,111 @@
+
+=== [control] BEFORE reboot, base release: fm-wake-drain.sh
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: history one - migrated the database
+STATUS OUTCOME BACKSTOP (newest captain-facing task event has no covering branch outcome):
+task done: history two - PR #12 merged
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+  saved cursor: task	strong:16777239:24:1797965848.467330149	119
+
+=== [upgrade] BEFORE reboot, base release: fm-wake-drain.sh
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: history one - migrated the database
+STATUS OUTCOME BACKSTOP (newest captain-facing task event has no covering branch outcome):
+task done: history two - PR #12 merged
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+  saved cursor: task	strong:16777239:32:1797965848.476714713	119
+
+=== [steady] BEFORE reboot, new release: fm-wake-drain.sh
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: history one - migrated the database
+STATUS OUTCOME BACKSTOP (newest captain-facing task event has no covering branch outcome):
+task done: history two - PR #12 merged
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+  saved cursor: task	born:40:1797965848.485753359	119
+
+--- simulated reboot: device number of the disk holding state/ changed 16777239 -> 16777241
+
+=== [control] AFTER reboot, base release, nothing appended: fm-wake-drain.sh
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: history one - migrated the database
+STATUS OUTCOME BACKSTOP (newest captain-facing task event has no covering branch outcome):
+task done: history two - PR #12 merged
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+=== [control] one line appended: fm-wake-drain.sh
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: written after the reboot
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+=== [control] drain again
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+  saved cursor: task	strong:16777241:24:1797965848.467330149	150
+
+=== [upgrade] AFTER reboot, new release, nothing appended: fm-wake-drain.sh
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+=== [upgrade] one line appended: fm-wake-drain.sh
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: written after the reboot
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+=== [upgrade] drain again
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+  saved cursor: task	born:32:1797965848.476714713	150
+
+=== [steady] AFTER reboot, new release, nothing appended: fm-wake-drain.sh
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+=== [steady] one line appended: fm-wake-drain.sh
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: written after the reboot
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+=== [steady] drain again
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+  saved cursor: task	born:40:1797965848.485753359	150
+
+=== adversarial [upgrade]: status log REPLACED by a new file with identical bytes (must be read from the start)
+  inode before: 32
+  inode after: 302
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: history one - migrated the database
+task note: written after the reboot
+OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+task [key=pick] needs-decision: choose a target
+OPEN DECISIONS: close one by answering it: bin/fm-send.sh <task> --resolve-key <key> '<answer>'
+OPEN DECISIONS: <key> is the [key=...] printed before the verb; a token inside a note is prose, not a key.
+=== adversarial [steady]: status log TRUNCATED and rewritten shorter, then reboot (must be read)
+--- simulated reboot: device number of the disk holding state/ changed 16777241 -> 16777243
+UNREAD STATUS (new since last drain, not re-printed after this presentation):
+task note: fresh after truncation

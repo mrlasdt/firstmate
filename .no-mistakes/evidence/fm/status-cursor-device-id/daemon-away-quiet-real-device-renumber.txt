@@ -1,0 +1,42 @@
+=== [control, away mode] BEFORE reboot, base daemon
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): task.status: done: history one - PR #12 merged ; needs-decision [key=pick]: history two - choose a target (catch-all scan) (pre-read; re-arm not needed — watcher daemon-managed)
+    saved daemon position: .subsuper-seen-status-task: 91@strong:16777239:12715:1797966879.022966256
+=== [upgrade, away mode] BEFORE reboot, base daemon
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): task.status: done: history one - PR #12 merged ; needs-decision [key=pick]: history two - choose a target (catch-all scan) (pre-read; re-arm not needed — watcher daemon-managed)
+    saved daemon position: .subsuper-seen-status-task: 91@strong:16777239:12724:1797966879.062108240
+=== [steady, away mode] BEFORE reboot, new daemon
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): task.status: done: history one - PR #12 merged ; needs-decision [key=pick]: history two - choose a target (catch-all scan) (pre-read; re-arm not needed — watcher daemon-managed)
+    saved daemon position: .subsuper-seen-status-task: 91@born:12733:1797966879.102806691
+=== [quiet, quiet mode] BEFORE reboot, base daemon
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): task.status: done: history one - PR #12 merged ; needs-decision [key=pick]: history two - choose a target (catch-all scan) (pre-read; re-arm not needed — watcher daemon-managed)
+    saved daemon position: .subsuper-seen-status-task: 91@strong:16777239:12748:1797966880.068937612
+
+--- simulated reboot: device number of the disk holding state/ changed 16777239 -> 16777241
+=== [control, away mode] AFTER reboot, base daemon, nothing appended (30s)
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (2 event(s)): task.status: done: history one - PR #12 merged ; needs-decision [key=pick]: history two - choose a target (catch-all scan) | check: rearm-resurface (pre-read; re-arm not needed — watcher daemon-managed)
+=== [upgrade, away mode] AFTER reboot, new daemon, nothing appended (30s)
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): check: rearm-resurface (pre-read; re-arm not needed — watcher daemon-managed)
+=== [steady, away mode] AFTER reboot, new daemon, nothing appended (30s)
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): check: rearm-resurface (pre-read; re-arm not needed — watcher daemon-managed)
+=== [quiet, quiet mode] AFTER reboot, new daemon, nothing appended (30s)
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): check: rearm-resurface (pre-read; re-arm not needed — watcher daemon-managed)
+=== [control, away mode] one line appended (30s)
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): task.status: blocked [key=new]: written after the reboot (catch-all scan) (pre-read; re-arm not needed — watcher daemon-managed)
+=== [upgrade, away mode] one line appended (30s)
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): task.status: blocked [key=new]: written after the reboot (catch-all scan) (pre-read; re-arm not needed — watcher daemon-managed)
+=== [steady, away mode] one line appended (30s)
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): task.status: blocked [key=new]: written after the reboot (catch-all scan) (pre-read; re-arm not needed — watcher daemon-managed)
+=== [quiet, quiet mode] one line appended (30s)
+    DELIVERED: FIRSTMATE_OP: v1 away-supervisor: Supervisor escalate (1 event(s)): task.status: blocked [key=new]: written after the reboot (catch-all scan) (pre-read; re-arm not needed — watcher daemon-managed)
+
+=== daemon log [control] (catch-all / inject lines)
+[2026-12-23T02:14:41+0700] daemon starting (pid 78859); target=%1; target_source=FM_SUPERVISOR_TARGET; backend=tmux; backend_source=FM_SUPERVISOR_BACKEND; afk=on; inject_skip='heartbeat'; stale_escalate=999999s; batch=4s
+[2026-12-23T02:14:50+0700] self-handle: needs-decision: $DISK/d-control/state/task.status -> signal already escalated (catch-all scan): task.status: needs-decision [key=pick]: history two - choose a target
+[2026-12-23T02:15:13+0700] daemon starting (pid 35921); target=%1; target_source=FM_SUPERVISOR_TARGET; backend=tmux; backend_source=FM_SUPERVISOR_BACKEND; afk=on; inject_skip='heartbeat'; stale_escalate=999999s; batch=4s
+[2026-12-23T02:15:24+0700] self-handle: needs-decision: $DISK/d-control/state/task.status -> signal already escalated (catch-all scan): task.status: needs-decision [key=pick]: history two - choose a target
+[2026-12-23T02:15:52+0700] self-handle: signal: $DISK/d-control/state/task.status -> signal already escalated (catch-all scan): task.status: blocked [key=new]: written after the reboot
+=== daemon log [upgrade] (catch-all / inject lines)
+[2026-12-23T02:14:41+0700] daemon starting (pid 78863); target=%2; target_source=FM_SUPERVISOR_TARGET; backend=tmux; backend_source=FM_SUPERVISOR_BACKEND; afk=on; inject_skip='heartbeat'; stale_escalate=999999s; batch=4s
+[2026-12-23T02:14:48+0700] self-handle: needs-decision: $DISK/d-upgrade/state/task.status -> signal already escalated (catch-all scan): task.status: needs-decision [key=pick]: history two - choose a target
+[2026-12-23T02:15:13+0700] daemon starting (pid 35923); target=%2; target_source=FM_SUPERVISOR_TARGET; backend=tmux; backend_source=FM_SUPERVISOR_BACKEND; afk=on; inject_skip='heartbeat'; stale_escalate=999999s; batch=4s
+[2026-12-23T02:15:52+0700] self-handle: signal: $DISK/d-upgrade/state/task.status -> signal already escalated (catch-all scan): task.status: blocked [key=new]: written after the reboot

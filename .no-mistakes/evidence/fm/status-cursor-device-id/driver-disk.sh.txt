@@ -1,0 +1,29 @@
+# Real device renumber: detach the APFS image holding the lab homes, occupy a
+# device slot with a spacer image, attach again. Same inodes, birth times, bytes.
+LAB=/private/var/folders/mb/jqbqnzls7wb0ylrhs862s1bh0000gn/T/fm-lab.8rrhLl
+WT={run-worktree}
+BASE=$LAB/base
+MNT=$LAB/mnt
+dev() { /usr/bin/stat -f %d "$MNT"; }
+mount_disk() { hdiutil attach -quiet -nobrowse -mountpoint "$MNT" "$LAB/disk.dmg"; }
+unmount_all() {
+  local d
+  mount | grep -q " $MNT " && hdiutil detach -quiet "$MNT"
+  for d in "$LAB"/spacer*; do [ -d "$d" ] && mount | grep -q " $d " && hdiutil detach -quiet "$d"; done
+  return 0
+}
+reboot_disk() {  # changes the st_dev of everything under $MNT
+  local before n
+  before=$(dev); hdiutil detach -quiet "$MNT" || return 1
+  n=$(ls -d "$LAB"/spacer[0-9]* 2>/dev/null | grep -vc dmg)
+  cp "$LAB/spacer.dmg" "$LAB/s$n.dmg"; mkdir -p "$LAB/spacer$n"
+  hdiutil attach -quiet -nobrowse -mountpoint "$LAB/spacer$n" "$LAB/s$n.dmg" || return 1
+  mount_disk || return 1
+  echo "--- simulated reboot: device number of the disk holding state/ changed $before -> $(dev)"
+  [ "$before" != "$(dev)" ]
+}
+newhome() {  # <name>
+  bash "$WT/bin/fm-lab-home.sh" create "$MNT/$1" >/dev/null && : > "$MNT/$1/config/supervision-host-off"
+}
+# run a script of one release (base|new) against a lab home
+rel() { if [ "$1" = base ]; then echo "$BASE"; else echo "$WT"; fi; }

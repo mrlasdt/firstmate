@@ -1,0 +1,74 @@
+set -u
+. "$(dirname "$0")/disk.sh"
+unset TMUX TMUX_PANE
+mkdir -p "$LAB/tm"; export TMUX_TMPDIR="$LAB/tm"
+SOCK="$TMUX_TMPDIR/tmux-$(id -u)/default"
+trap '[ -S "$SOCK" ] && tmux -S "$SOCK" kill-server 2>/dev/null; unmount_all' EXIT
+
+watch() {  # <release> <home> [seconds]  - run the real watcher; report whether it woke
+  local out="$LAB/watch.$$.out" i=0 limit=$(( ${3:-9} * 10 )) pid
+  env FM_HOME="$MNT/$2" FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 \
+    FM_SECONDMATE_LIVENESS_SECS=99999999 FM_PAUSE_RESURFACE_SECS=3600 \
+    "$(rel "$1")/bin/fm-watch.sh" >"$out" 2>"$out.err" &
+  pid=$!
+  while kill -0 $pid 2>/dev/null && [ $i -lt $limit ]; do sleep 0.1; i=$((i+1)); done
+  if kill -0 $pid 2>/dev/null; then
+    kill $pid; wait $pid 2>/dev/null
+    echo "  [$1 watcher] QUIET for ${3:-9}s (no wake)"
+  else
+    wait $pid; echo "  [$1 watcher] WOKE rc=$?: $(sed "s|$MNT|\$DISK|g" "$out")"
+  fi
+  [ -s "$out.err" ] && sed 's/^/    stderr: /' "$out.err" | head -5
+}
+consume() {  # <release> <home> - drain and acknowledge the queued wakes
+  local err="$LAB/c.err" seq gen
+  FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" >/dev/null 2>"$err"
+  seq=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--ack-through \([0-9]*\) .*/\1/p' "$err")
+  gen=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--recovery-generation \([A-Za-z0-9._-]*\)$/\1/p' "$err")
+  [ -z "$seq" ] || FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" --ack-through "$seq" --recovery-generation "$gen" >/dev/null 2>&1
+}
+marker() { echo "  saved $2: $(head -c 400 "$MNT/$1/state/$2" | python3 -I -c '
+import sys,re
+s=sys.stdin.read()
+def dec(m):
+    try: t=bytes.fromhex(m.group(1)).replace(b"\0",b" | ").decode()
+    except Exception: return m.group(0)
+    return "r1:{"+t+"}"
+print(re.sub(r"r1:([0-9a-f]+)",dec,s).replace("\t"," ; "))')"; }
+
+mount_disk || exit 1
+show() { FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" 2>"$LAB/c.err" | grep -v '^OPEN DECISIONS:' | sed "s|$MNT|\$DISK|g; s/^/      /"
+  seq=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--ack-through \([0-9]*\) .*/\1/p' "$LAB/c.err")
+  gen=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--recovery-generation \([A-Za-z0-9._-]*\)$/\1/p' "$LAB/c.err")
+  [ -z "$seq" ] || FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" --ack-through "$seq" --recovery-generation "$gen" >/dev/null 2>&1; }
+
+echo "##### A. signal position (.seen-*): a status log that was already reported"
+for c in control:base:base upgrade:base:new steady:new:new noreboot:new:new; do IFS=: read -r n b a <<<"$c"; newhome "x-$n"
+  printf 'blocked: old history - waiting on credentials\n' > "$MNT/x-$n/state/task.status"
+  echo "=== [$n] before reboot"; watch "$b" "x-$n" 30; consume "$b" "x-$n"; watch "$b" "x-$n" 6
+done
+echo "##### B. recheck timer of a declared wait (.paused-resurfaced-*), real tmux window"
+tmux new-session -d -s fm -x 120 -y 30 'sleep 900' || exit 1
+for c in control:base:base upgrade:base:new steady:new:new noreboot:new:new; do IFS=: read -r n b a <<<"$c"; newhome "q-$n"
+  tmux new-window -d -t fm: -n "fm-q$n" 'printf "vendor wait\n"; exec sleep 900' || exit 1
+  printf 'window=fm:fm-q%s\nworktree=%s\nkind=ship\nharness=claude\n' "$n" "$MNT/q-$n" > "$MNT/q-$n/state/q$n.meta"
+  printf 'paused: waiting on the vendor\n' > "$MNT/q-$n/state/q$n.status"
+  touch -t "$(date -v-2H +%Y%m%d%H%M.%S)" "$MNT/q-$n/state/q$n.status"
+  echo "=== [$n] before reboot"
+  for round in 1 2 3; do watch "$b" "q-$n" 15; consume "$b" "q-$n"; done
+  ls -a "$MNT/q-$n/state/" | grep -E 'paused|stale-' | sed 's/^/    record: /'
+done
+
+run_a() { local n=$1 a=$2 i
+  echo "=== [$n] signal position, log unchanged"
+  for i in 1 2; do watch "$a" "x-$n" 12; echo "    drain shows:"; show "$a" "x-$n"; done
+  printf 'blocked: written after the restart\n' >> "$MNT/x-$n/state/task.status"
+  echo "    ...one line appended"; watch "$a" "x-$n" 30; echo "    drain shows:"; show "$a" "x-$n"
+}
+echo; echo "##### no-reboot control first"; run_a noreboot new
+echo "=== [noreboot] declared wait"; watch new q-noreboot 15
+echo; reboot_disk || exit 1
+for c in control:base upgrade:new steady:new; do IFS=: read -r n a <<<"$c"; run_a "$n" "$a"; done
+for c in control:base upgrade:new steady:new; do IFS=: read -r n a <<<"$c"
+  echo "=== [$n] after reboot, declared wait unchanged and inside its 1h recheck window"; watch "$a" "q-$n" 15; echo "    drain shows:"; show "$a" "q-$n"
+done

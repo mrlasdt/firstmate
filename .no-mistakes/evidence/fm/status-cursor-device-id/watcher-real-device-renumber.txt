@@ -1,0 +1,125 @@
+##### A. signal position (.seen-*): a status log that was already reported
+=== [control] before reboot
+  [base watcher] WOKE rc=0: signal: $DISK/x-control/state/task.status
+  [base watcher] QUIET for 6s (no wake)
+=== [upgrade] before reboot
+  [base watcher] WOKE rc=0: signal: $DISK/x-upgrade/state/task.status
+  [base watcher] QUIET for 6s (no wake)
+=== [steady] before reboot
+  [new watcher] WOKE rc=0: signal: $DISK/x-steady/state/task.status
+  [new watcher] QUIET for 6s (no wake)
+=== [noreboot] before reboot
+  [new watcher] WOKE rc=0: signal: $DISK/x-noreboot/state/task.status
+  [new watcher] QUIET for 6s (no wake)
+##### B. recheck timer of a declared wait (.paused-resurfaced-*), real tmux window
+=== [control] before reboot
+  [base watcher] WOKE rc=0: signal: $DISK/q-control/state/qcontrol.status
+  [base watcher] WOKE rc=0: stale: fm:fm-qcontrol
+  [base watcher] QUIET for 15s (no wake)
+    record: .paused-resurfaced-v3.16c0651aff2313ac20bb3741abeabccfd6270aa71dfc9c03f348ad310dc1333e
+    record: .paused-v3.16c0651aff2313ac20bb3741abeabccfd6270aa71dfc9c03f348ad310dc1333e
+    record: .stale-v3.16c0651aff2313ac20bb3741abeabccfd6270aa71dfc9c03f348ad310dc1333e
+=== [upgrade] before reboot
+  [base watcher] WOKE rc=0: signal: $DISK/q-upgrade/state/qupgrade.status
+  [base watcher] WOKE rc=0: stale: fm:fm-qupgrade
+  [base watcher] QUIET for 15s (no wake)
+    record: .paused-resurfaced-v3.920911f01f65e9f30b70c2df23731a8d1906dd9fd98cb442da8fe25a7c5e16e7
+    record: .paused-v3.920911f01f65e9f30b70c2df23731a8d1906dd9fd98cb442da8fe25a7c5e16e7
+    record: .stale-v3.920911f01f65e9f30b70c2df23731a8d1906dd9fd98cb442da8fe25a7c5e16e7
+=== [steady] before reboot
+  [new watcher] WOKE rc=0: signal: $DISK/q-steady/state/qsteady.status
+  [new watcher] WOKE rc=0: stale: fm:fm-qsteady
+  [new watcher] QUIET for 15s (no wake)
+    record: .paused-resurfaced-v3.6c255ebaa3d06dee11ce4b3bb5094cdbe2526e7dc23b0ee79acdb9819778e9dc
+    record: .paused-v3.6c255ebaa3d06dee11ce4b3bb5094cdbe2526e7dc23b0ee79acdb9819778e9dc
+    record: .stale-v3.6c255ebaa3d06dee11ce4b3bb5094cdbe2526e7dc23b0ee79acdb9819778e9dc
+=== [noreboot] before reboot
+  [new watcher] WOKE rc=0: signal: $DISK/q-noreboot/state/qnoreboot.status
+  [new watcher] WOKE rc=0: stale: fm:fm-qnoreboot
+  [new watcher] QUIET for 15s (no wake)
+    record: .paused-resurfaced-v3.17d13f42a867e412f3fe057b4642af0e5f3c5eebb2d439b98d64861bc5b63173
+    record: .paused-v3.17d13f42a867e412f3fe057b4642af0e5f3c5eebb2d439b98d64861bc5b63173
+    record: .stale-v3.17d13f42a867e412f3fe057b4642af0e5f3c5eebb2d439b98d64861bc5b63173
+
+##### no-reboot control first
+=== [noreboot] signal position, log unchanged
+  [new watcher] WOKE rc=0: check: rearm-resurface
+    drain shows:
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: old history - waiting on credentials
+  [new watcher] QUIET for 12s (no wake)
+    drain shows:
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: old history - waiting on credentials
+    ...one line appended
+  [new watcher] WOKE rc=0: signal: $DISK/x-noreboot/state/task.status
+    drain shows:
+      1797966625	4	signal	task.status	signal: $DISK/x-noreboot/state/task.status
+      wake annotation: latest wake-EVENT observed at drain, not current state: task.status: blocked: written after the restart
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: written after the restart
+=== [noreboot] declared wait
+  [new watcher] QUIET for 15s (no wake)
+
+--- simulated reboot: device number of the disk holding state/ changed 16777239 -> 16777241
+=== [control] signal position, log unchanged
+  [base watcher] WOKE rc=0: check: rearm-resurface
+    drain shows:
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: old history - waiting on credentials
+  [base watcher] WOKE rc=0: signal: $DISK/x-control/state/task.status
+    drain shows:
+      1797966670	4	signal	task.status	signal: $DISK/x-control/state/task.status
+      wake annotation: latest wake-EVENT observed at drain, not current state: task.status: blocked: old history - waiting on credentials
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: old history - waiting on credentials
+    ...one line appended
+  [base watcher] WOKE rc=0: signal: $DISK/x-control/state/task.status
+    drain shows:
+      1797966686	6	signal	task.status	signal: $DISK/x-control/state/task.status
+      wake annotation: latest wake-EVENT observed at drain, not current state: task.status: blocked: written after the restart
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: written after the restart
+=== [upgrade] signal position, log unchanged
+  [new watcher] WOKE rc=0: check: rearm-resurface
+    drain shows:
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: old history - waiting on credentials
+  [new watcher] QUIET for 12s (no wake)
+    drain shows:
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: old history - waiting on credentials
+    ...one line appended
+  [new watcher] WOKE rc=0: signal: $DISK/x-upgrade/state/task.status
+    drain shows:
+      1797966726	4	signal	task.status	signal: $DISK/x-upgrade/state/task.status
+      wake annotation: latest wake-EVENT observed at drain, not current state: task.status: blocked: written after the restart
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: written after the restart
+=== [steady] signal position, log unchanged
+  [new watcher] WOKE rc=0: check: rearm-resurface
+    drain shows:
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: old history - waiting on credentials
+  [new watcher] QUIET for 12s (no wake)
+    drain shows:
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: old history - waiting on credentials
+    ...one line appended
+  [new watcher] WOKE rc=0: signal: $DISK/x-steady/state/task.status
+    drain shows:
+      1797966762	4	signal	task.status	signal: $DISK/x-steady/state/task.status
+      wake annotation: latest wake-EVENT observed at drain, not current state: task.status: blocked: written after the restart
+      OPEN DECISIONS (still open, folded from the durable status logs - not just the latest line):
+      task [key=default] blocked: written after the restart
+=== [control] after reboot, declared wait unchanged and inside its 1h recheck window
+  [base watcher] WOKE rc=0: signal: $DISK/q-control/state/qcontrol.status
+    drain shows:
+      1797966769	5	signal	qcontrol.status	signal: $DISK/q-control/state/qcontrol.status
+      wake annotation: latest wake-EVENT observed at drain, not current state: qcontrol.status: paused: waiting on the vendor
+=== [upgrade] after reboot, declared wait unchanged and inside its 1h recheck window
+  [new watcher] QUIET for 15s (no wake)
+    drain shows:
+=== [steady] after reboot, declared wait unchanged and inside its 1h recheck window
+  [new watcher] QUIET for 15s (no wake)
+    drain shows:

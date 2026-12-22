@@ -1,0 +1,51 @@
+##### A. overdue declared wait (config/pause-ceiling): the blocker must close when the worker moves on
+=== [control] before reboot, base watcher
+  [base watcher] WOKE rc=0: signal: $DISK/o-control/state/ocontrol.status
+  [base watcher] WOKE rc=0: stale: fm:fm-ocontrol (paused 108006s, wait overdue - decide or release)
+  [base watcher] QUIET for 15s (no wake)
+    status: paused: waiting on the vendor
+    status: blocked [key=paused-overdue-ocontrol] [at=1797967006]: paused 108006s, wait overdue - decide or release
+    saved overdue position: 16777239 17098:30
+=== [upgrade] before reboot, base watcher
+  [base watcher] WOKE rc=0: signal: $DISK/o-upgrade/state/oupgrade.status
+  [base watcher] WOKE rc=0: stale: fm:fm-oupgrade (paused 108007s, wait overdue - decide or release)
+  [base watcher] QUIET for 15s (no wake)
+    status: paused: waiting on the vendor
+    status: blocked [key=paused-overdue-oupgrade] [at=1797967055]: paused 108007s, wait overdue - decide or release
+    saved overdue position: 16777239 17795:30
+=== [steady] before reboot, new watcher
+  [new watcher] WOKE rc=0: signal: $DISK/o-steady/state/osteady.status
+  [new watcher] WOKE rc=0: stale: fm:fm-osteady (paused 108006s, wait overdue - decide or release)
+  [new watcher] QUIET for 15s (no wake)
+    status: paused: waiting on the vendor
+    status: blocked [key=paused-overdue-osteady] [at=1797967099]: paused 108006s, wait overdue - decide or release
+    saved overdue position: born:18515:1797859093.000000000:30
+
+--- simulated reboot: device number of the disk holding state/ changed 16777239 -> 16777241
+=== [control] after reboot, worker appended 'working:', base watcher
+  [base watcher] WOKE rc=0: signal: $DISK/o-control/state/ocontrol.status
+  [base watcher] QUIET for 10s (no wake)
+  [base watcher] QUIET for 10s (no wake)
+    status: paused: waiting on the vendor
+    status: blocked [key=paused-overdue-ocontrol] [at=1797967006]: paused 108006s, wait overdue - decide or release
+    status: working: the vendor answered
+    => overdue blocker STILL OPEN
+=== [upgrade] after reboot, worker appended 'working:', new watcher
+  [new watcher] WOKE rc=0: signal: $DISK/o-upgrade/state/oupgrade.status
+  [new watcher] QUIET for 10s (no wake)
+  [new watcher] QUIET for 10s (no wake)
+    status: paused: waiting on the vendor
+    status: blocked [key=paused-overdue-oupgrade] [at=1797967055]: paused 108007s, wait overdue - decide or release
+    status: working: the vendor answered
+    status: resolved [key=paused-overdue-oupgrade] [at=1797967200]: worker pause changed
+    => overdue blocker CLOSED
+=== [steady] after reboot, worker appended 'working:', new watcher
+  [new watcher] WOKE rc=0: signal: $DISK/o-steady/state/osteady.status
+  [new watcher] QUIET for 10s (no wake)
+  [new watcher] QUIET for 10s (no wake)
+    status: paused: waiting on the vendor
+    status: blocked [key=paused-overdue-osteady] [at=1797967099]: paused 108006s, wait overdue - decide or release
+    status: working: the vendor answered
+    status: resolved [key=paused-overdue-osteady] [at=1797967255]: worker pause changed
+    => overdue blocker CLOSED
+

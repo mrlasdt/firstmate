@@ -1,0 +1,57 @@
+set -u
+. "$(dirname "$0")/disk.sh"
+unset TMUX TMUX_PANE HERDR_ENV HERDR_PANE_ID
+mkdir -p "$LAB/td"; export TMUX_TMPDIR="$LAB/td"
+SOCK="$TMUX_TMPDIR/tmux-$(id -u)/default"
+CASES="control:base:base:away upgrade:base:new:away steady:new:new:away quiet:base:new:quiet"
+PIDS=""
+trap 'for p in $PIDS; do kill $p 2>/dev/null; done; sleep 2; [ -S "$SOCK" ] && tmux -S "$SOCK" kill-server 2>/dev/null; unmount_all' EXIT
+pane() { tmux list-panes -a -F '#{window_name} #{pane_id}' | awk -v w="sup-$1" '$1==w{print $2}'; }
+start() {  # <name> <release>
+  env FM_HOME="$MNT/d-$1" FM_DAEMON_PRIMARY_HARNESS=unknown FM_SUPERVISOR_TARGET="$(pane $1)" FM_SUPERVISOR_BACKEND=tmux \
+    FM_ESCALATE_BATCH_SECS=4 FM_HOUSEKEEPING_TICK=1 FM_HEARTBEAT_SCAN_SECS=3 FM_POLL=1 FM_SIGNAL_GRACE=1 \
+    FM_HEARTBEAT=999999 FM_CHECK_INTERVAL=999999 FM_STALE_ESCALATE_SECS=999999 FM_SECONDMATE_LIVENESS_SECS=99999999 \
+    FM_INJECT_CONFIRM_SLEEP=0.3 FM_WEDGE_ALARM_EXEC=discard \
+    "$(rel $2)/bin/fm-supervise-daemon.sh" >"$LAB/d-$1.out" 2>"$LAB/d-$1.err" &
+  PIDS="$PIDS $!"
+}
+stop_all() { for p in $PIDS; do kill -TERM $p 2>/dev/null; done; for p in $PIDS; do wait $p 2>/dev/null; done; PIDS=""; }
+delivered() {  # <name> <from-line>
+  local t; t=$(tail -n +$(( $2 + 1 )) "$LAB/sub-$1.log" | cut -f2 | sed "s/$(printf '\342\201\243')//g; s|$MNT|\$DISK|g")
+  if [ -z "$t" ]; then echo "    (nothing delivered to the supervisor pane)"; else printf '%s\n' "$t" | sed 's/^/    DELIVERED: /'; fi
+}
+count() { wc -l < "$LAB/sub-$1.log" | tr -d ' '; }
+
+mount_disk || exit 1
+tmux new-session -d -s sup -x 220 -y 50 'sleep 900' || exit 1
+for c in $CASES; do IFS=: read -r n b a mode <<<"$c"
+  newhome "d-$n"; : > "$LAB/sub-$n.log"
+  tmux new-window -d -t sup: -n "sup-$n" "bash '$LAB/scripts/composer.sh' '$LAB/sub-$n.log'" || exit 1
+  [ "$mode" != quiet ] || FM_HOME="$MNT/d-$n" FM_AFK_MODE=quiet "$(rel $b)/bin/fm-afk-contract.sh" enter >/dev/null || exit 1
+  date +%s > "$MNT/d-$n/state/.afk"
+  printf 'done: history one - PR #12 merged\nneeds-decision [key=pick]: history two - choose a target\n' > "$MNT/d-$n/state/task.status"
+done
+sleep 1
+for c in $CASES; do IFS=: read -r n b a mode <<<"$c"; start $n $b; done
+sleep 30; stop_all
+for c in $CASES; do IFS=: read -r n b a mode <<<"$c"
+  echo "=== [$n, $mode mode] BEFORE reboot, $b daemon"; delivered $n 0
+  echo "    saved daemon position: $(ls -a "$MNT/d-$n/state" | grep -E 'subsuper-seen' | head -1): $(cat "$MNT/d-$n/state/"*subsuper-seen* "$MNT/d-$n/state/".subsuper-seen* 2>/dev/null | head -1 | grep -oE '[0-9]+@[a-z]+:[0-9:.]+' | head -1)"
+  eval "n0_$n=$(count $n)"
+done
+echo; reboot_disk || exit 1
+for c in $CASES; do IFS=: read -r n b a mode <<<"$c"; start $n $a; done
+sleep 30
+for c in $CASES; do IFS=: read -r n b a mode <<<"$c"
+  echo "=== [$n, $mode mode] AFTER reboot, $a daemon, nothing appended (30s)"; eval "s=\$n0_$n"; delivered $n $s
+  eval "n1_$n=$(count $n)"
+done
+for c in $CASES; do IFS=: read -r n b a mode <<<"$c"; printf 'blocked [key=new]: written after the reboot\n' >> "$MNT/d-$n/state/task.status"; done
+sleep 30
+for c in $CASES; do IFS=: read -r n b a mode <<<"$c"
+  echo "=== [$n, $mode mode] one line appended (30s)"; eval "s=\$n1_$n"; delivered $n $s
+done
+echo; echo "=== supervisor pane as rendered [upgrade]"; tmux capture-pane -p -J -S -60 -t "$(pane upgrade)" | sed "s|$MNT|\$DISK|g" | grep -v '^$'
+echo "=== supervisor pane as rendered [control]"; tmux capture-pane -p -J -S -60 -t "$(pane control)" | sed "s|$MNT|\$DISK|g" | grep -v '^$'
+stop_all
+for n in control upgrade; do echo "=== daemon log [$n] (catch-all / inject lines)"; grep -E 'catch-all|inject|daemon starting' "$MNT/d-$n/state/.supervise-daemon.log" | tail -8 | sed "s|$MNT|\$DISK|g"; done

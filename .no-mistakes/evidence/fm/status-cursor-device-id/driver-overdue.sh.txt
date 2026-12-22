@@ -1,0 +1,71 @@
+set -u
+. "$(dirname "$0")/disk.sh"
+unset TMUX TMUX_PANE
+mkdir -p "$LAB/tm"; export TMUX_TMPDIR="$LAB/tm"
+SOCK="$TMUX_TMPDIR/tmux-$(id -u)/default"
+trap '[ -S "$SOCK" ] && tmux -S "$SOCK" kill-server 2>/dev/null; unmount_all' EXIT
+
+watch() {  # <release> <home> [seconds]  - run the real watcher; report whether it woke
+  local out="$LAB/watch.$$.out" i=0 limit=$(( ${3:-9} * 10 )) pid
+  env FM_HOME="$MNT/$2" FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 \
+    FM_SECONDMATE_LIVENESS_SECS=99999999 FM_PAUSE_RESURFACE_SECS=3600 \
+    "$(rel "$1")/bin/fm-watch.sh" >"$out" 2>"$out.err" &
+  pid=$!
+  while kill -0 $pid 2>/dev/null && [ $i -lt $limit ]; do sleep 0.1; i=$((i+1)); done
+  if kill -0 $pid 2>/dev/null; then
+    kill $pid; wait $pid 2>/dev/null
+    echo "  [$1 watcher] QUIET for ${3:-9}s (no wake)"
+  else
+    wait $pid; echo "  [$1 watcher] WOKE rc=$?: $(sed "s|$MNT|\$DISK|g" "$out")"
+  fi
+  [ -s "$out.err" ] && sed 's/^/    stderr: /' "$out.err" | head -5
+}
+consume() {  # <release> <home> - drain and acknowledge the queued wakes
+  local err="$LAB/c.err" seq gen
+  FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" >/dev/null 2>"$err"
+  seq=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--ack-through \([0-9]*\) .*/\1/p' "$err")
+  gen=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--recovery-generation \([A-Za-z0-9._-]*\)$/\1/p' "$err")
+  [ -z "$seq" ] || FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" --ack-through "$seq" --recovery-generation "$gen" >/dev/null 2>&1
+}
+mount_disk || exit 1
+drainq() { FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" >/dev/null 2>"$LAB/c.err"; consume "$1" "$2"; }
+overdue_marker() { local f; f=$(ls "$MNT/$1"/state/.paused-overdue-* 2>/dev/null | head -1); if [ -n "$f" ]; then echo "    saved overdue position: $(head -1 "$f")"; else echo "    saved overdue position: (none)"; fi; }
+echo "##### A. overdue declared wait (config/pause-ceiling): the blocker must close when the worker moves on"
+tmux new-session -d -s fm -x 120 -y 30 'sleep 900' || exit 1
+for c in control:base:base upgrade:base:new steady:new:new; do IFS=: read -r n b a <<<"$c"; newhome "o-$n"; : > "$MNT/o-$n/config/pause-ceiling"
+  tmux new-window -d -t fm: -n "fm-o$n" 'printf "vendor wait\n"; exec sleep 900' || exit 1
+  printf 'window=fm:fm-o%s\nworktree=%s\nkind=ship\nharness=claude\n' "$n" "$MNT/o-$n" > "$MNT/o-$n/state/o$n.meta"
+  printf 'paused: waiting on the vendor\n' > "$MNT/o-$n/state/o$n.status"
+  touch -t "$(date -v-30H +%Y%m%d%H%M.%S)" "$MNT/o-$n/state/o$n.status"
+  echo "=== [$n] before reboot, $b watcher"
+  for r in 1 2 3; do watch "$b" "o-$n" 15; consume "$b" "o-$n"; done
+  sed 's/^/    status: /' "$MNT/o-$n/state/o$n.status"; overdue_marker "o-$n"
+done
+echo; reboot_disk || exit 1
+for c in control:base upgrade:new steady:new; do IFS=: read -r n a <<<"$c"
+  printf 'working: the vendor answered\n' >> "$MNT/o-$n/state/o$n.status"
+  echo "=== [$n] after reboot, worker appended 'working:', $a watcher"
+  for r in 1 2 3; do watch "$a" "o-$n" 10; consume "$a" "o-$n"; done
+  sed 's/^/    status: /' "$MNT/o-$n/state/o$n.status"
+  if grep -q '^resolved \[key=paused-overdue-' "$MNT/o-$n/state/o$n.status"; then echo "    => overdue blocker CLOSED"; else echo "    => overdue blocker STILL OPEN"; fi
+done
+
+echo; echo "##### B. Pi supervision reader (.pi/extensions/lib/fm-branch-dispatch.ts) over a drain-written cursor"
+for c in control:base:base upgrade:base:new steady:new:new; do IFS=: read -r n b a <<<"$c"; newhome "pi-$n"
+  h="$MNT/pi-$n"; mkdir -p "$h/projects/approved"
+  printf 'project=%s/projects/approved\nwindow=mate-window\nkind=secondmate\n' "$h" > "$h/state/mate.meta"
+  printf 'needs-decision [key=old-hold]: deferred captain call\n' > "$h/state/mate.status"
+  drainq "$b" "pi-$n"
+  echo "  [$n] cursor saved by $b drain: $(cut -f1-3 "$h/state/.status-presentation-cursor")"
+done
+reboot_disk || exit 1
+for c in control:base upgrade:new steady:new; do IFS=: read -r n a <<<"$c"; h="$MNT/pi-$n"
+  printf 'done: sample PR merged\n' >> "$h/state/mate.status"
+  printf '1\t1\tsignal\tmate.status\tsignal: mate.status\n' > "$h/state/.wake-queue"
+  LIB="$(rel $a)/.pi/extensions/lib/fm-branch-dispatch.ts" H="$h" N="$n" A="$a" node --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const { scopeForUnreadWake } = await import(pathToFileURL(process.env.LIB).href);
+    const s = scopeForUnreadWake(`${process.env.H}/state`, false, false, false);
+    console.log(`  [${process.env.N}] after reboot, ${process.env.A} Pi reader: eligibleSeqs=${JSON.stringify(s.eligibleSeqs)} -> ${s.eligibleSeqs.includes("1") ? "only the new \"done:\" line is unread; wake goes to side session" : "old captain hold read as unread again; wake withheld from side session"}`);
+  ' 2>&1
+done

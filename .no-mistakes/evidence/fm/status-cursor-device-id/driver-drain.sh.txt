@@ -1,0 +1,41 @@
+set -u
+. "$(dirname "$0")/disk.sh"
+drain() {  # <release> <home>
+  local err out seq gen
+  err=$(mktemp "$LAB/err.XXXXXX")
+  out=$(FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" 2>"$err"); echo "${out:-(drain printed nothing)}"
+  [ -s "$err" ] && grep -v '^WAKE_ACK_REQUIRED' "$err" | sed 's/^/  [stderr] /'
+  seq=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--ack-through \([0-9]*\) .*/\1/p' "$err")
+  gen=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--recovery-generation \([A-Za-z0-9._-]*\)$/\1/p' "$err")
+  [ -z "$seq" ] || FM_HOME="$MNT/$2" "$(rel "$1")/bin/fm-wake-drain.sh" --ack-through "$seq" --recovery-generation "$gen" >/dev/null 2>&1
+  rm -f "$err"
+}
+cursor() { echo "  saved cursor: $(cut -f1-3 "$MNT/$1/state/.status-presentation-cursor")"; }
+
+mount_disk || exit 1
+# case = <name> <release before reboot> <release after reboot>
+for c in "control base base" "upgrade base new" "steady new new"; do
+  set -- $c; newhome "drain-$1"
+  printf 'note: history one - migrated the database\nneeds-decision [key=pick]: choose a target\ndone: history two - PR #12 merged\n' > "$MNT/drain-$1/state/task.status"
+done
+for c in "control base base" "upgrade base new" "steady new new"; do
+  set -- $c; echo; echo "=== [$1] BEFORE reboot, $2 release: fm-wake-drain.sh"; drain "$2" "drain-$1"; cursor "drain-$1"
+done
+echo; reboot_disk || { echo "device did not change"; exit 1; }
+for c in "control base base" "upgrade base new" "steady new new"; do
+  set -- $c
+  echo; echo "=== [$1] AFTER reboot, $3 release, nothing appended: fm-wake-drain.sh"; drain "$3" "drain-$1"
+  printf 'note: written after the reboot\n' >> "$MNT/drain-$1/state/task.status"
+  echo "=== [$1] one line appended: fm-wake-drain.sh"; drain "$3" "drain-$1"
+  echo "=== [$1] drain again"; drain "$3" "drain-$1"; cursor "drain-$1"
+done
+echo
+echo "=== adversarial [upgrade]: status log REPLACED by a new file with identical bytes (must be read from the start)"
+s="$MNT/drain-upgrade/state/task.status"
+ls -i "$s" | awk '{print "  inode before: "$1}'; cp "$s" "$s.new"; mv -f "$s.new" "$s"; ls -i "$s" | awk '{print "  inode after: "$1}'
+drain new drain-upgrade
+echo "=== adversarial [steady]: status log TRUNCATED and rewritten shorter, then reboot (must be read)"
+printf 'note: fresh after truncation\n' > "$MNT/drain-steady/state/task.status"
+reboot_disk || exit 1
+drain new drain-steady
+unmount_all
