@@ -13,7 +13,9 @@
 #   - a main home reports to the captain through the durable wake queue.
 # A poll observed in a secondmate home also receives a local durable wake after
 # the upward write, so the mate can handle its own poll observation.
-# No new state file and no new transport are involved.
+# A task's merge needs no new state file and no new transport. A merge without a
+# task has no marker to keep and is recorded in the data ledger instead, as
+# fm_merge_outcome_report_taskless below documents.
 #
 # Normal operation deduplicates the task's latest canonical PR identity through
 # the merge-notification marker owned by bin/fm-pr-lib.sh. Main-home wake keys
