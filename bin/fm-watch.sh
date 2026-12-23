@@ -1596,7 +1596,7 @@ _wedge_cap_rollback() {
 resurface_absorbed() {  # <window> <throttle-marker> <age> <reason> [scope] [min-age] [status-file] [blocked-line] [overdue-marker]
   local win=$1 throttle=$2 age=$3 reason=$4 scope=${5-} min_age=${6:-$PAUSE_RESURFACE_SECS} statusf=${7-} blocked_line=${8-} overdue_marker=${9-} snapshot=${10-} append_rc task
   if [ -z "$scope" ] || [ ! -e "$throttle" ] \
-    || [ "$(cat "$throttle" 2>/dev/null || true)" = "$scope" ]; then
+    || [ "$(status_saved_scope "$throttle")" = "$scope" ]; then
     [ "$age" -ge "$min_age" ] || return 0
     [ "$(age_of "$throttle")" -ge "$PAUSE_RESURFACE_SECS" ] || return 0   # 999999 when no prior re-surface
   fi
@@ -2690,7 +2690,7 @@ paused_recheck_silent() {  # <window> <statusf> <key> <declaration> <status-age>
   marker="$STATE/.paused-resurfaced-$key"
   [ -e "$CONFIG/paused-recheck-silent" ] \
     && [ "$age" -ge "$PAUSE_RESURFACE_SECS" ] \
-    && [ "$(cat "$marker" 2>/dev/null || true)" = "$declaration" ] \
+    && [ "$(status_saved_scope "$marker")" = "$declaration" ] \
     && [ "$(age_of "$marker")" -ge "$PAUSE_RESURFACE_SECS" ] \
     && { [ "$(window_kind "$win")" = secondmate ] || [ "$(fm_backend_agent_alive "$(window_backend "$win")" "$win" 2>/dev/null || true)" = alive ]; } \
     && [ -z "$(status_own_open_decisions "$statusf")" ] \
@@ -2730,7 +2730,7 @@ handle_paused_stale() {  # <window> <task> <hash>
   wedge_episode_end "$key"
   clear_write_tracking "$key"
   statusf="$STATE/$task.status"
-  snapshot="$(stat_devino "$statusf"):$(_fm_status_file_size "$statusf")"
+  snapshot="$(_fm_open_decisions_file_ident "$statusf"):$(_fm_status_file_size "$statusf")"
   mtime=$(stat_mtime "$statusf")
   case "$mtime" in ''|*[!0-9]*) mtime=$(date +%s) ;; esac
   now=$(date +%s)
@@ -2852,7 +2852,7 @@ busy_turn_bound_check() {  # <window> <task> <hash> <since-file> <escalation-fil
         triage_log "absorbed busy over-age pane (captain-held, never rechecked while the away-posture record exists): $win"
         return 0
       fi
-      if [ "$(cat "$STATE/.stale-$key" 2>/dev/null || true)" != "$declared" ]; then
+      if [ "$(status_saved_scope "$STATE/.stale-$key")" != "$declared" ]; then
         fm_wake_append stale "$win" "stale: $win" || exit 1
         printf '%s' "$declared" > "$STATE/.stale-$key"
         wake "stale: $win"
@@ -2945,15 +2945,16 @@ clear_pause_tracking() {  # <window-key>
 # Keep the overdue decision open until the worker appends another status event.
 # Without config/pause-ceiling every marker reads as absent.
 pause_overdue_reconcile() {  # <task> <status-file> -> 0 unchanged, 1 cleared or absent
-  local task=$1 statusf=$2 marker="$STATE/.paused-overdue-$1" identity marker_identity offset actual added line verb key append_rc resume=0 prior_pause new_pause pause_line pause_verb=${FM_CLASSIFY_PAUSED_VERB:-$FM_CLASSIFY_PAUSED_VERB_DEFAULT} resolve_verb=${FM_CLASSIFY_RESOLVE_VERB:-$FM_CLASSIFY_RESOLVE_VERB_DEFAULT} legacy_re="^[[:space:]]*(${FM_CAPTAIN_RE:-$FM_CLASSIFY_CAPTAIN_RE_DEFAULT})"
+  local task=$1 statusf=$2 marker="$STATE/.paused-overdue-$1" identity offset actual added line verb key append_rc resume=0 prior_pause new_pause pause_line pause_verb=${FM_CLASSIFY_PAUSED_VERB:-$FM_CLASSIFY_PAUSED_VERB_DEFAULT} resolve_verb=${FM_CLASSIFY_RESOLVE_VERB:-$FM_CLASSIFY_RESOLVE_VERB_DEFAULT} legacy_re="^[[:space:]]*(${FM_CAPTAIN_RE:-$FM_CLASSIFY_CAPTAIN_RE_DEFAULT})"
   fm_pause_ceiling_enabled || return 1
   [ -f "$marker" ] || return 1
   [ -f "$statusf" ] || { rm -f "$marker"; return 1; }
-  identity=$(stat_devino "$statusf") || return 0
-  IFS=: read -r marker_identity offset < "$marker" || [ -n "$offset" ] || { rm -f "$marker"; return 1; }
+  identity=$(_fm_open_decisions_file_ident "$statusf") || return 0
+  status_overdue_position "$marker" "$identity" || { rm -f "$marker"; return 1; }
+  offset=$REPLY
   actual=$(_fm_status_file_size "$statusf") || return 0
-  case "$offset:$actual" in *[!0-9:]*) rm -f "$marker"; return 1 ;; esac
-  if [ "$identity" != "$marker_identity" ] || [ "$actual" -lt "$offset" ]; then
+  case "$actual" in *[!0-9]*) rm -f "$marker"; return 1 ;; esac
+  if [ "$actual" -lt "$offset" ]; then
     rm -f "$marker"
     return 1
   fi
@@ -3318,7 +3319,7 @@ captain_call_declaration() {  # <task> <call-identity>
 # so the throttle is never advanced by a sighting it just absorbed.
 stale_wait_throttled() {  # <window-key> <declaration>
   local throttle="$STATE/.paused-resurfaced-$1"
-  [ "$(cat "$throttle" 2>/dev/null || true)" = "$2" ] \
+  [ "$(status_saved_scope "$throttle")" = "$2" ] \
     && [ "$(age_of "$throttle")" -lt "$PAUSE_RESURFACE_SECS" ]
 }
 
@@ -3426,7 +3427,7 @@ finished_parked_stale_bound() {  # <window-key> <task> <tail40> <crew-state-line
   gen=$(fm_busy_current_gen "$STATE" "$task") || gen=
   STALE_WAIT_DECLARATION="finished-parked:$state:$sig:$gen:${record##* }"
   FINISHED_PARKED_VERDICT="crew state $state from $src, busy-state $busy, no open decision or blocker, no visible background work"
-  [ "$(cat "$STATE/.paused-resurfaced-$key" 2>/dev/null || true)" = "$STALE_WAIT_DECLARATION" ]
+  [ "$(status_saved_scope "$STATE/.paused-resurfaced-$key")" = "$STALE_WAIT_DECLARATION" ]
 }
 
 # Drop a finished-and-parked bound once its pane is seen busy: the worker ran a

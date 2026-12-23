@@ -1407,7 +1407,7 @@ arm_pause_ceiling() {  # <home-dir>
 }
 
 test_housekeeping_overdue_pause_opens_one_decision_in_away_mode() {
-  local dir state fakebin task win pane key statusf marker identity offset blocked actual_identity rc pause_size
+  local dir state fakebin task win pane key statusf marker identity offset blocked actual_identity rc pause_size position
   dir=$(make_supercase overdue-pause-away-mode)
   arm_pause_ceiling "$dir"
   state="$dir/state"; fakebin="$dir/fakebin"
@@ -1437,12 +1437,10 @@ test_housekeeping_overdue_pause_opens_one_decision_in_away_mode() {
     || fail "away-mode housekeeping did not append exactly one overdue decision: $(cat "$statusf")"
   marker="$state/.paused-overdue-$task"
   [ -f "$marker" ] || fail "away-mode housekeeping did not preserve the overdue marker"
-  IFS=: read -r identity offset < "$marker"
-  if [ "$(uname)" = Darwin ]; then
-    actual_identity=$(/usr/bin/stat -f '%d %i' "$statusf")
-  else
-    actual_identity=$(stat -c '%d %i' "$statusf")
-  fi
+  # The identity may itself hold colons; the offset follows the last one.
+  IFS= read -r position < "$marker"
+  identity=${position%:*} offset=${position##*:}
+  actual_identity=$(_fm_open_decisions_file_ident "$statusf")
   [ "$identity" = "$actual_identity" ] \
     || fail "away-mode marker is not bound to the status-log identity"
   [ "$offset" = "$pause_size" ] \
@@ -1539,7 +1537,7 @@ test_watcher_overdue_marker_does_not_hide_blocker_from_daemon() {
   fm_write_meta "$state/$task.meta" "window=$win" "worktree=$dir/wt" "kind=ship" "harness=pi"
   (
     FM_HOME="$dir" FM_STATE_OVERRIDE="$state" FM_ESCALATE_BATCH_SECS=999999 . "$ROOT/bin/fm-wake-lib.sh"
-    if [ "$(uname)" = Darwin ]; then identity=$(/usr/bin/stat -f '%d %i' "$statusf"); else identity=$(stat -c '%d %i' "$statusf"); fi
+    identity=$(_fm_open_decisions_file_ident "$statusf")
     printf '%s:%s\n' "$identity" "$size" > "$state/.paused-overdue-$task"
     [ -z "$(overdue_delivered_key "$state" "$task")" ] || fail "an undelivered marker hid its blocker"
     handle_wake "stale: $win (paused 90s, wait overdue - decide or release)" "$state"
@@ -1633,7 +1631,7 @@ test_overdue_reconcile_ignores_unrelated_and_repeated_pause() {
     if [ "$event" = custom ]; then printf 'holding [at=100]: waiting for dependency\n' > "$statusf"; else printf 'paused [at=100]: waiting for dependency\n' > "$statusf"; fi
     offset=$(wc -c < "$statusf" | tr -d ' ')
     printf 'blocked [key=paused-overdue-%s]: overdue\n' "$task" >> "$statusf"
-    if [ "$(uname)" = Darwin ]; then identity=$(/usr/bin/stat -f '%d %i' "$statusf"); else identity=$(stat -c '%d %i' "$statusf"); fi
+    identity=$(_fm_open_decisions_file_ident "$statusf")
     printf '%s:%s\n' "$identity" "$offset" > "$state/.paused-overdue-$task"
     case "$event" in
       blocked) printf 'blocked [key=other]: another decision\n' >> "$statusf" ;;

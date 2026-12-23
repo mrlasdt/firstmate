@@ -339,7 +339,8 @@ EOF
     && [ "$seq" -le 9007199254740991 ] && [ "$endpoint" -le 9007199254740991 ] \
     || { BRANCH_OUTCOME_INDEX_STATE=invalid; return 0; }
   BRANCH_OUTCOME_INDEX_ENDPOINT=$endpoint
-  BRANCH_OUTCOME_INDEX_IDENT=$ident
+  status_identity_current_form "$ident"
+  BRANCH_OUTCOME_INDEX_IDENT=$REPLY
 }
 
 print_status_outcome_backstop_section() {  # <task-and-endpoint-snapshot>

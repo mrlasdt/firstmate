@@ -342,7 +342,7 @@ test_weak_identity_still_presents_and_advances() {
   local dir state out second reader
   dir=$(make_case weak-identity); state="$dir/state"
   out="$dir/first.out"; second="$dir/second.out"; reader="$dir/identity-reader"
-  printf '#!/usr/bin/env bash\nprintf "weak:7:8"\n' > "$reader"; chmod +x "$reader"
+  printf '#!/usr/bin/env bash\nprintf "inode:8"\n' > "$reader"; chmod +x "$reader"
   printf 'needs-decision [key=release]: choose target\nnote: release context attached\n' > "$state/weak.status"
   FM_STATUS_IDENTITY_READER="$reader" FM_STATE_OVERRIDE="$state" "$DRAIN" > "$out" \
     || fail "drain failed with the platform-strength fallback identity"

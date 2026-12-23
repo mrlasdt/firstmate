@@ -1442,7 +1442,7 @@ test_pause_ceiling_absent_keeps_old_pauses_on_the_recheck() {
   FM_STATE_OVERRIDE="$state" FM_HOME="$dir" FM_PAUSE_UNDATED_MAX_SECS=1 bash -c '
     . "$1"
     wake() { :; }
-    printf "%s:%s\n" "$(stat_devino "$2")" "$(_fm_status_file_size "$2")" > "$STATE/.paused-overdue-until"
+    printf "%s:%s\n" "$(_fm_open_decisions_file_ident "$2")" "$(_fm_status_file_size "$2")" > "$STATE/.paused-overdue-until"
     status_pause_is_overdue "paused: waiting for an external dependency" 90000 "$(date +%s)" && exit 3
     pause_overdue_reconcile until "$2" && exit 4
     handle_paused_stale test:fm-until until hash
@@ -1520,7 +1520,7 @@ test_overdue_marker_survives_reconcile_and_closes_on_working() {
     wake() { :; }
     resurface_absorbed test:fm-overdue "$STATE/.paused-resurfaced-overdue-marker-eof" 90000 overdue "" 0 "$2" \
       "blocked [key=paused-overdue-overdue-marker-eof]: paused 90000s, wait overdue - decide or release" \
-      "$STATE/.paused-overdue-overdue-marker-eof" "$(stat_devino "$2"):$(_fm_status_file_size "$2")"
+      "$STATE/.paused-overdue-overdue-marker-eof" "$(_fm_open_decisions_file_ident "$2"):$(_fm_status_file_size "$2")"
     [ -s "$STATE/.paused-overdue-overdue-marker-eof" ] || exit 1
     pause_overdue_reconcile overdue-marker-eof "$2"; [ "$?" -eq 0 ] || exit 1
     printf "blocked [key=other]: unrelated decision\n" >> "$2"
@@ -1539,7 +1539,7 @@ test_overdue_marker_survives_reconcile_and_closes_on_working() {
     ! FM_CLASSIFY_RESOLVE_VERB=answered status_open_decisions "$2" | grep -Fq paused-overdue-overdue-marker-eof || exit 1
     printf "holding: waiting for an external dependency\n" >> "$2"
     offset=$(_fm_status_file_size "$2")
-    identity=$(stat_devino "$2")
+    identity=$(_fm_open_decisions_file_ident "$2")
     printf "%s:%s\n" "$identity" "$offset" > "$STATE/.paused-overdue-overdue-marker-eof"
     printf "blocked [key=paused-overdue-overdue-marker-eof]: overdue\n" >> "$2"
     printf "merged\n" >> "$2"
@@ -1547,7 +1547,7 @@ test_overdue_marker_survives_reconcile_and_closes_on_working() {
     [ ! -e "$STATE/.paused-overdue-overdue-marker-eof" ] || exit 1
     printf "holding: waiting for an external dependency\n" >> "$2"
     offset=$(_fm_status_file_size "$2")
-    identity=$(stat_devino "$2")
+    identity=$(_fm_open_decisions_file_ident "$2")
     printf "%s:%s\n" "$identity" "$offset" > "$STATE/.paused-overdue-overdue-marker-eof"
     printf "blocked [key=paused-overdue-overdue-marker-eof]: overdue\n" >> "$2"
     printf "holding [at=300]: waiting for an external dependency\n" >> "$2"
@@ -1595,7 +1595,7 @@ test_reused_task_id_does_not_inherit_overdue_pause() {
     fm_wake_status_append_self_announced() { printf "%s\n" "$3" >> "$2"; }
     fm_wake_append() { :; }
     wake() { :; }
-    resurface_absorbed test:fm-until "$STATE/.paused-resurfaced-reused" 90000 overdue "" 0 "$2" "blocked [key=paused-overdue-until]: paused 90000s, wait overdue - decide or release" "$STATE/.paused-overdue-until" "$(stat_devino "$2"):$(_fm_status_file_size "$2")"
+    resurface_absorbed test:fm-until "$STATE/.paused-resurfaced-reused" 90000 overdue "" 0 "$2" "blocked [key=paused-overdue-until]: paused 90000s, wait overdue - decide or release" "$STATE/.paused-overdue-until" "$(_fm_open_decisions_file_ident "$2"):$(_fm_status_file_size "$2")"
     mv "$2" "$2.retired"
     printf "working: fresh task\n" > "$2"
     result=$(pause_state_class test:fm-until until)

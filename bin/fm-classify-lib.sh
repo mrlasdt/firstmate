@@ -1392,7 +1392,7 @@ EOF
 # appended to (`>>`) - never replaced, renamed, or rewritten in place. So the
 # ways a cursor can go stale are a fold-version mismatch, a shrink (truncated),
 # or the file at this path being a different file than before
-# (replaced/rotated/recreated), which a changed device+inode makes an O(1) check
+# (replaced/rotated/recreated), which a changed inode or birth time makes an O(1) check
 # via a single `stat` call - no content hashing, no re-reading the consumed
 # prefix. Any signal falls back to a full re-fold of the whole current file from
 # byte 0 - byte for byte what status_open_decisions itself would compute - and
@@ -1445,7 +1445,66 @@ _fm_open_decisions_cursor_path() {  # <status-file>
 # discarded and rebuilt from byte 0 under the new reading.
 FM_OPEN_DECISIONS_FOLD_VERSION=9
 
-# Portable device:inode identity for the rotation/recreation check below.
+# A status identity names one file object by inode, plus its birth time where the
+# filesystem records one: `born:<inode>:<birth>`, else `inode:<inode>`. It carries
+# no device number, because macOS can report a different one for the same disk
+# after a reboot, which would orphan every saved read position at once. A status
+# log stays in one state directory, so the inode and birth time are enough to tell
+# a replaced file from the same file.
+#
+# Earlier releases saved `strong:<device>:<inode>:<birth>` and
+# `weak:<device>:<inode>`. Every reader of a persisted identity, signature, or
+# signature-bound marker passes the saved bytes through the functions below, so an
+# old record keeps its position with no separate migration step.
+status_identity_current_form() {  # <saved-identity>; sets REPLY
+  local rest
+  case "$1" in
+    strong:*) rest=${1#strong:}; REPLY="born:${rest#*:}" ;;
+    weak:*) rest=${1#weak:}; REPLY="inode:${rest#*:}" ;;
+    *) REPLY=$1 ;;
+  esac
+}
+
+# The same for a reported signature, or any marker embedding one, where the
+# identity is the hex of the NUL-led field "strong:" or "weak:" plus the device.
+status_signature_current_form() {  # <saved-bytes>; sets REPLY
+  local old new tail
+  REPLY=$1
+  case "$1" in
+    *007374726f6e673a*) old=007374726f6e673a new=00626f726e3a ;;
+    *007765616b3a*) old=007765616b3a new=00696e6f64653a ;;
+    *) return 0 ;;
+  esac
+  tail=${1#*"$old"}
+  while :; do case "$tail" in 3[0-9]*) tail=${tail#??} ;; *) break ;; esac; done
+  REPLY=${1%%"$old"*}$new${tail#3a}
+}
+
+# A marker the watcher binds to a reported signature, read in current form.
+status_saved_scope() {  # <file>; prints nothing when unreadable
+  local raw
+  raw=$(cat "$1" 2>/dev/null) || return 0
+  status_signature_current_form "$raw"
+  printf '%s' "$REPLY"
+}
+
+# Line 1 of state/.paused-overdue-<task> is `<status-identity>:<offset>`; earlier
+# releases wrote `<device> <inode>:<offset>`. Sets REPLY to the offset when the
+# saved identity still names the same file, else returns 1.
+status_overdue_position() {  # <marker> <current-identity>
+  local line='' saved inode
+  { IFS= read -r line < "$1" || [ -n "$line" ]; } 2>/dev/null || return 1
+  saved=${line%:*}
+  REPLY=${line##*:}
+  case "$REPLY" in ''|*[!0-9]*) return 1 ;; esac
+  case "$saved" in
+    *:*) [ "$saved" = "$2" ] ;;
+    *) inode=${saved#* }
+       case "$2" in "born:$inode:"*|"inode:$inode") return 0 ;; *) return 1 ;; esac ;;
+  esac
+}
+
+# Portable identity for the rotation/recreation check below.
 _fm_open_decisions_file_ident() {  # <file> -> strongest available identity
   local f=$1 epoch birth ident
   if [ -n "${FM_STATUS_IDENTITY_READER:-}" ]; then
@@ -1460,21 +1519,21 @@ _fm_open_decisions_file_ident() {  # <file> -> strongest available identity
 # the drain reads identity and size of every status file several times and
 # each exec is slow on a loaded host.
 _fm_status_stat_fields() {  # <file>
-  local out dev_ino epoch birth rest
+  local out inode epoch birth rest
   if [ "$_FM_CLASSIFY_UNAME_S" = Darwin ]; then
-    out=$(LC_ALL=C /usr/bin/stat -f '%d:%i%t%z%t%B%t%FB' "$1" 2>/dev/null) || return 1
+    out=$(LC_ALL=C /usr/bin/stat -f '%i%t%z%t%B%t%FB' "$1" 2>/dev/null) || return 1
   else
-    out=$(LC_ALL=C stat -c $'%d:%i\t%s\t%W\t%w' "$1" 2>/dev/null) || return 1
+    out=$(LC_ALL=C stat -c $'%i\t%s\t%W\t%w' "$1" 2>/dev/null) || return 1
   fi
-  dev_ino=${out%%$'\t'*}; rest=${out#*$'\t'}
+  inode=${out%%$'\t'*}; rest=${out#*$'\t'}
   _FM_STAT_SIZE=${rest%%$'\t'*}; rest=${rest#*$'\t'}
   epoch=${rest%%$'\t'*}; birth=${rest#*$'\t'}
   [ "$epoch" != 0 ] || birth=''
-  case "$dev_ino$birth" in *$'\t'*|*$'\n'*|'') return 1 ;; esac
+  case "$inode$birth" in *$'\t'*|*$'\n'*|'') return 1 ;; esac
   if [ -n "$birth" ]; then
-    _FM_STAT_IDENTITY="strong:$dev_ino:$birth"
+    _FM_STAT_IDENTITY="born:$inode:$birth"
   else
-    _FM_STAT_IDENTITY="weak:$dev_ino"
+    _FM_STAT_IDENTITY="inode:$inode"
   fi
 }
 
@@ -1579,7 +1638,7 @@ status_open_decisions_incremental() {  # <status-file> [<captured-end-offset>] [
                   ident_line=${rest%%$'\n'*}
                   case "$ident_line" in
                     ident=*)
-                      ident=${ident_line#ident=}
+                      status_identity_current_form "${ident_line#ident=}"; ident=$REPLY
                       case "$rest" in
                         *$'\n'*) open=${rest#*$'\n'} ;;
                       esac
@@ -1800,7 +1859,7 @@ EOF
       printf '0'
       return 0
     fi
-    ident=$cur_ident
+    status_identity_current_form "$cur_ident"; ident=$REPLY
   else
     legacy=$(_fm_open_decisions_cursor_path "$f")
     if [ -e "$legacy" ] || [ -L "$legacy" ]; then
@@ -1836,7 +1895,8 @@ status_outcome_backstop_cursor_offset() {  # <status-file>
       _fm_status_read_ident_size "$f" || return 1
       current=$_FM_STAT_IDENTITY size=${_FM_STAT_SIZE//[[:space:]]/}
       case "$size" in ''|*[!0-9]*) return 1 ;; esac
-      [ "$ident" = "$current" ] || { printf '0'; return 0; }
+      status_identity_current_form "$ident"
+      [ "$REPLY" = "$current" ] || { printf '0'; return 0; }
       backstop=${row_backstop:-0}
       [ "$backstop" -le "$size" ] || backstop=0
       printf '%s' "$backstop"
@@ -1869,7 +1929,8 @@ status_shown_spans() {  # <status-file>
     _fm_status_read_ident_size "$f" || return 1
     size=${_FM_STAT_SIZE//[[:space:]]/}
     case "$size" in ''|*[!0-9]*) return 1 ;; esac
-    [ "$ident" = "$_FM_STAT_IDENTITY" ] && [ "${spans##*-}" -le "$size" ] || return 0
+    status_identity_current_form "$ident"
+    [ "$REPLY" = "$_FM_STAT_IDENTITY" ] && [ "${spans##*-}" -le "$size" ] || return 0
     printf '%s' "$spans"
     return 0
   done <<EOF
@@ -1952,8 +2013,17 @@ status_presentation_marker_parse() {
       classified=$raw
       ;;
   esac
-  STATUS_PRESENTATION_REPORTED=$reported
-  STATUS_PRESENTATION_CLASSIFIED=$classified
+  _status_presentation_value_current_form "$reported"; STATUS_PRESENTATION_REPORTED=$REPLY
+  _status_presentation_value_current_form "$classified"; STATUS_PRESENTATION_CLASSIFIED=$REPLY
+}
+
+_status_presentation_value_current_form() {  # <marker-field>; sets REPLY
+  local size
+  case "$1" in
+    r1:*) status_signature_current_form "$1" ;;
+    *@*) size=${1%%@*}; status_identity_current_form "${1#*@}"; REPLY="$size@$REPLY" ;;
+    *) REPLY=$1 ;;
+  esac
 }
 
 _status_observed_path_state() {
@@ -1972,7 +2042,7 @@ _status_observed_darwin_fields() {  # <file>; sets path_state size ident
   local out epoch birth
   [ "$_FM_CLASSIFY_UNAME_S" = Darwin ] || return 1
   [ -z "${FM_STATUS_SIZE_READER:-}${FM_STATUS_IDENTITY_READER:-}" ] || return 1
-  if ! out=$(LC_ALL=C /usr/bin/stat -f '%HT:%p|%z|%d:%i|%B|%FB' "$1" 2>/dev/null); then
+  if ! out=$(LC_ALL=C /usr/bin/stat -f '%HT:%p|%z|%i|%B|%FB' "$1" 2>/dev/null); then
     path_state=stat-error size=size-error ident=identity-error
     return 0
   fi
@@ -1985,7 +2055,7 @@ _status_observed_darwin_fields() {  # <file>; sets path_state size ident
   case "$size" in ''|*[!0-9]*) size='size-error' ;; esac
   case "$ident$birth" in
     *$'\t'*|*$'\n'*|'') ident=identity-error ;;
-    *) if [ -n "$birth" ]; then ident="strong:$ident:$birth"; else ident="weak:$ident"; fi ;;
+    *) if [ -n "$birth" ]; then ident="born:$ident:$birth"; else ident="inode:$ident"; fi ;;
   esac
 }
 
@@ -2353,7 +2423,7 @@ status_open_decisions_cursor_offset() {  # <status-file>
                   ident_line=${rest%%$'\n'*}
                   case "$ident_line" in
                     ident=*)
-                      ident=${ident_line#ident=}
+                      status_identity_current_form "${ident_line#ident=}"; ident=$REPLY
                       case "$rest" in *$'\n'*) open=${rest#*$'\n'} ;; esac
                       ;;
                     *) offset=0; version='' ;;
@@ -2847,7 +2917,8 @@ status_home_appends_ranges() {  # <status-file> -> start<TAB>end lines
   [ "$rest" != "$data" ] || return 0
   line=${rest%%$'\n'*}
   case "$line" in ident=*) ;; *) return 0 ;; esac
-  [ "${line#ident=}" = "$ident" ] || return 0
+  status_identity_current_form "${line#ident=}"
+  [ "$REPLY" = "$ident" ] || return 0
   case "$rest" in
     *$'\n'*) rest=${rest#*$'\n'} ;;
     *) return 0 ;;
