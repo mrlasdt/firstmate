@@ -308,7 +308,7 @@ PATH="$2:$PATH"
 . "$1/bin/fm-classify-lib.sh"
 ident=$(_fm_open_decisions_file_ident "$4") || printf 'identity unreadable\n'
 size=$(_fm_status_file_size "$4")
-case "$ident" in strong:*:*:*|weak:*:*) ;; *) printf 'identity %q\n' "$ident" ;; esac
+case "$ident" in born:*:*|inode:*) ;; *) printf 'identity %q\n' "$ident" ;; esac
 : > "$3"
 _fm_status_read_ident_size "$4" || printf 'paired read failed\n'
 [ "$_FM_STAT_IDENTITY" = "$ident" ] || printf 'paired identity %q, single %q\n' "$_FM_STAT_IDENTITY" "$ident"
@@ -322,7 +322,7 @@ FM_STATUS_IDENTITY_READER=echo FM_STATUS_SIZE_READER=echo _fm_status_read_ident_
   || printf 'injected read failed\n'
 [ "$_FM_STAT_IDENTITY:$_FM_STAT_SIZE" = "$4:$4" ] || printf 'injected readers ignored\n'
 if [ "$(uname -s)" != Darwin ]; then
-  want="weak:$(stat -c '%d:%i' "$4")"
+  want="inode:$(stat -c '%i' "$4")"
   PATH="$5:$PATH"
   ident=$(_fm_open_decisions_file_ident "$4") || printf 'weak identity unreadable\n'
   [ "$ident" = "$want" ] || printf 'weak identity %q, want %q\n' "$ident" "$want"

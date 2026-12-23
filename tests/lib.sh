@@ -423,14 +423,34 @@ fm_test_remove_tree() {
 
 # --- fixture-root process reaping -------------------------------------------
 #
-# A fixture process whose command line names a fixture root - a stub, a script
-# run from a fixture checkout whose bin links back here, or a fake harness
-# session - can reparent to init and keep polling after its test ends, and
-# removing the root only turns its wait into one that can never finish. Before a
-# root is removed, every process naming that exact mktemp root is signalled,
-# TERM and then KILL, each followed by a bounded 2s wait. The match is the
-# unique per-run root path, never a script or process name, so it cannot reach
-# another home's processes; this shell and its ancestors are never signalled.
+# A fixture process can reparent to init and keep going after its test ends. A
+# stub or fake harness session that polls for a file then waits forever, and a
+# detached listener that is still starting recreates "$home/state" under the
+# removal, which fails it with "Directory not empty". Before a root is removed,
+# every process naming that exact mktemp root is signalled, TERM and then KILL,
+# each followed by a bounded 2s wait until none is left. A process names it on
+# its command line or, for a listener running the repository's own scripts, in
+# the firstmate home, state or claim root in its environment, which is read
+# where /proc shows it. The match is the unique per-run root path, never a
+# script or process name, so it cannot reach another home's processes; this
+# shell and its ancestors are never signalled.
+
+# One pid per line. Call it in a subshell: it drops the caller's own exports of
+# those variables so the scan's own processes never match.
+fm_test_root_pids() {  # <root> <excluded-pid-chain>
+  local root=$1 chain=$2 pattern
+  unset FM_HOME FM_STATE_OVERRIDE FM_PROCEVENT_CLAIM_ROOT
+  {
+    ps -ww -eo pid=,args= 2>/dev/null \
+      | FM_TEST_REAP_ROOT="$root/" awk 'index($0, ENVIRON["FM_TEST_REAP_ROOT"]) { print $1 }'
+    if [ -r /proc/self/environ ]; then
+      pattern=$(printf '%s\n' "$root" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+      grep -lszaE "^(FM_HOME|FM_STATE_OVERRIDE|FM_PROCEVENT_CLAIM_ROOT)=$pattern(/|\$)" \
+        /proc/[0-9]*/environ | awk -F/ '{ print $3 }'
+    fi
+  } | awk -v chain="$chain" 'index(chain, " " $1 " ") == 0 && !seen[$1]++'
+}
+
 fm_test_reap_root_processes() {  # <root>
   local root=${1%/} chain pid pids signal i
   [ -n "$root" ] && [ "$root" != / ] || return 0
@@ -443,12 +463,11 @@ fm_test_reap_root_processes() {  # <root>
   for signal in TERM KILL; do
     i=0
     while [ "$i" -lt 20 ]; do
-      pids=$(ps -ww -eo pid=,args= 2>/dev/null \
-        | FM_TEST_REAP_ROOT="$root/" awk -v chain="$chain" \
-          'index($0, ENVIRON["FM_TEST_REAP_ROOT"]) && index(chain, " " $1 " ") == 0 { print $1 }')
+      # Cleanup runs under whatever `set -e` and pipefail the test left on.
+      pids=$(fm_test_root_pids "$root" "$chain") || true
       [ -n "$pids" ] || return 0
       # shellcheck disable=SC2086 # one argument per pid
-      [ "$i" -gt 0 ] || kill -s "$signal" $pids 2>/dev/null
+      [ "$i" -gt 0 ] || kill -s "$signal" $pids 2>/dev/null || true
       sleep 0.1
       i=$((i + 1))
     done

@@ -1416,19 +1416,16 @@ _oldest_line_age() {  # <buf> -> seconds since the oldest buffered item first ar
 #  3) heartbeat scan: every HEARTBEAT_SCAN_SECS, run the catch-all status scan in
 #     the block below and escalate what it finds; that block owns its file set.
 reconcile_overdue_pause() {  # <state> <task> -> reconcile worker events after overdue decision
-  local state=$1 task=$2 statusf="$1/$2.status" marker="$1/.paused-overdue-$2" identity marker_identity offset size added line verb key resume=0 rc prior_pause new_pause pause_verb=${FM_CLASSIFY_PAUSED_VERB:-$FM_CLASSIFY_PAUSED_VERB_DEFAULT} resolve_verb=${FM_CLASSIFY_RESOLVE_VERB:-$FM_CLASSIFY_RESOLVE_VERB_DEFAULT} legacy_re="^[[:space:]]*(${FM_CAPTAIN_RE:-$FM_CLASSIFY_CAPTAIN_RE_DEFAULT})"
+  local state=$1 task=$2 statusf="$1/$2.status" marker="$1/.paused-overdue-$2" identity offset size added line verb key resume=0 rc prior_pause new_pause pause_verb=${FM_CLASSIFY_PAUSED_VERB:-$FM_CLASSIFY_PAUSED_VERB_DEFAULT} resolve_verb=${FM_CLASSIFY_RESOLVE_VERB:-$FM_CLASSIFY_RESOLVE_VERB_DEFAULT} legacy_re="^[[:space:]]*(${FM_CAPTAIN_RE:-$FM_CLASSIFY_CAPTAIN_RE_DEFAULT})"
   fm_pause_ceiling_enabled || return 1
   [ -f "$marker" ] || return 1
   [ -f "$statusf" ] || return 2
-  if [ "$(uname)" = Darwin ]; then
-    identity=$(/usr/bin/stat -f '%d %i' "$statusf" 2>/dev/null) || return 2
-  else
-    identity=$(stat -c '%d %i' "$statusf" 2>/dev/null) || return 2
-  fi
-  IFS=: read -r marker_identity offset < "$marker" || [ -n "$offset" ] || { rm -f "$marker"; return 1; }
+  identity=$(_fm_open_decisions_file_ident "$statusf") || return 2
+  status_overdue_position "$marker" "$identity" || { rm -f "$marker"; return 1; }
+  offset=$REPLY
   size=$(_fm_status_file_size "$statusf") || return 2
-  case "$offset:$size" in *[!0-9:]*) rm -f "$marker"; return 1 ;; esac
-  if [ "$identity" != "$marker_identity" ] || [ "$size" -lt "$offset" ]; then
+  case "$size" in *[!0-9]*) rm -f "$marker"; return 1 ;; esac
+  if [ "$size" -lt "$offset" ]; then
     rm -f "$marker"; return 1
   fi
   [ "$size" -gt "$offset" ] || return 0
@@ -1578,11 +1575,7 @@ housekeeping() {  # <state>
     fi
     task=$(window_to_task "$win" "$state")
     if fm_pause_ceiling_enabled; then
-      if [ "$(uname)" = Darwin ]; then
-        pause_identity=$(/usr/bin/stat -f '%d %i' "$state/$task.status" 2>/dev/null) || continue
-      else
-        pause_identity=$(stat -c '%d %i' "$state/$task.status" 2>/dev/null) || continue
-      fi
+      pause_identity=$(_fm_open_decisions_file_ident "$state/$task.status") || continue
       pause_size=$(_fm_status_file_size "$state/$task.status") || continue
     fi
     last=$(status_declared_wait_line "$state/$task.status")
