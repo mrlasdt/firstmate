@@ -2367,8 +2367,8 @@ test_roots_sidecar_records_per_root_lifecycle() {
       || fail "the sidecar did not record the perl timing mechanism"
     grep -q $'^meta\troot_deadline_seconds\t1200$' "$roots_log" \
       || fail "the sidecar did not record the root deadline"
-    grep -q $'^meta\troot_memory_limit_kib\t8388608$' "$roots_log" \
-      || fail "the sidecar did not record the Darwin RSS memory limit"
+    grep -q $'^meta\troot_memory_limit_kib\t6291456$' "$roots_log" \
+      || fail "the sidecar did not record the Darwin memory limit"
   else
     grep -q $'^meta\tbounds_enforced\t0$' "$roots_log" \
       || fail "the sidecar did not record the unenforced bounds state"
@@ -2547,15 +2547,18 @@ SH
 
   cat > "$fakebin/ps" <<SH
 #!/usr/bin/env bash
-if [ "\$*" = "-axo pgid=,rss=" ]; then
-  "$real_ps" -axo pgid=,comm= | awk -v rss="\${FM_TEST_INJECTED_RSS_KIB:-1024}" '
-    /sleep|shellcheck/ { print \$1, rss }
+if [ "\$*" = "-axo pid=,pgid=,rss=" ]; then
+  "$real_ps" -axo pid=,pgid=,comm= | awk -v rss="\${FM_TEST_INJECTED_RSS_KIB:-1024}" '
+    /sleep|shellcheck/ { print \$1, \$2, rss }
   '
   exit 0
 fi
 exec "$real_ps" "\$@"
 SH
   chmod +x "$fakebin/ps"
+  # No footprint reading, so the watchdog judges the injected resident figure.
+  printf '#!/usr/bin/env bash\nexit 66\n' > "$fakebin/footprint"
+  chmod +x "$fakebin/footprint"
 
   rc=0
   out=$(env -u FM_LINT_REQUIRE_BOUNDS PATH="$fakebin:$PATH" \
@@ -2577,7 +2580,7 @@ SH
   assert_contains "$out" "balloon.sh" \
     "Darwin RSS guard failure did not name the root"
   assert_contains "$out" "750000 KiB" \
-    "Darwin RSS guard failure did not report the measured resident size"
+    "Darwin RSS guard failure did not report the measured size"
   awk -F '\t' '$1 == "end" && $3 ~ /balloon\.sh$/ && $10 == "memory" && $11 == "750000" { found=1 } END { exit !found }' \
     "$tmp/over.roots.tsv" \
     || fail "Darwin RSS guard did not record reason=memory and rss_kib=750000"$'\n'"$(cat "$tmp/over.roots.tsv")"

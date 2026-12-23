@@ -45,9 +45,11 @@
 #       group at the bound, and KILL once <grace-seconds> more have passed,
 #       for a command that ignores TERM or is mid-way through work it will not
 #       abandon. If FM_EXEC_TIMED_MAX_RSS_KIB is set to a positive integer,
-#       the perl watchdog also polls the group's resident memory via ps and
-#       starts the same TERM-then-KILL escalation with exit 251 past the
-#       ceiling. A TERM, INT, or HUP delivered to the bounding process is
+#       the perl watchdog also polls the group's memory and starts the same
+#       TERM-then-KILL escalation with exit 251 past the ceiling. Where
+#       `footprint` is on PATH (macOS) the measure is the physical footprint,
+#       which counts compressed and swapped pages; otherwise, or when it reads
+#       nothing, it is resident memory from ps. A TERM, INT, or HUP delivered to the bounding process is
 #       forwarded to the group and starts the same grace. The perl watchdog
 #       also starts that escalation when its own parent dies before it could
 #       be signalled (an owner torn down by an outer group-kill cannot leave
@@ -389,17 +391,41 @@ fm_exec_timed() {  # <seconds> <grace-seconds> <command...>
       kill $pending, -$pid if $pending;
       my $deadline = time + $bound;
       my $next_rss_check = $max_rss_kib ? time + 0.05 : 0;
-      sub group_rss_kib {
+      # macOS compresses and swaps out most of a growing process, so resident
+      # memory stays small while its real use fills the machine. `footprint`
+      # counts those pages; hosts without it are judged on resident memory.
+      my $has_footprint = grep { -x "$_/footprint" } split /:/, $ENV{PATH};
+      sub footprint_kib {
+        my %want = map { $_ => 1 } @_;
+        local $?;
+        my $reader = open(my $out, "-|");
+        return unless defined $reader;
+        if (!$reader) {
+          open STDERR, ">", "/dev/null";
+          exec "footprint", "-f", "bytes", map { ("-p", $_) } @_;
+          POSIX::_exit(127);
+        }
+        my ($sum, $read) = (0, 0);
+        while (<$out>) {
+          next unless /\[(\d+)\]: .*\bFootprint: (\d+) B\b/ && $want{$1};
+          $sum += $2;
+          $read = 1;
+        }
+        close $out;
+        return $read ? int($sum / 1024) : undef;
+      }
+      sub group_memory_kib {
         my ($pgid) = @_;
-        open my $ps, "-|", "ps", "-axo", "pgid=,rss=" or return 0;
-        my $sum = 0;
+        open my $ps, "-|", "ps", "-axo", "pid=,pgid=,rss=" or return 0;
+        my ($resident, @pids) = (0);
         while (<$ps>) {
-          if (/^\s*(\d+)\s+(\d+)\s*$/) {
-            $sum += $2 if $1 == $pgid;
-          }
+          next unless /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/ && $2 == $pgid;
+          push @pids, $1;
+          $resident += $3;
         }
         close $ps;
-        return $sum;
+        my $footprint = $has_footprint && @pids ? footprint_kib(@pids) : undef;
+        return $footprint // $resident;
       }
       sub finish {
         my $status = shift;
@@ -426,14 +452,15 @@ fm_exec_timed() {  # <seconds> <grace-seconds> <command...>
           $kill_at = time + $grace;
           kill "TERM", -$pid;
         } elsif ($max_rss_kib && time >= $next_rss_check) {
-          my $rss_kib = group_rss_kib($pid);
+          my $rss_kib = group_memory_kib($pid);
           if ($rss_kib > $max_rss_kib) {
             $rss_exceeded = 1;
             $kill_at = time + $grace;
-            print STDERR "fm_exec_timed: resident memory $rss_kib KiB exceeded ceiling $max_rss_kib KiB\n";
+            print STDERR "fm_exec_timed: process memory $rss_kib KiB exceeded ceiling $max_rss_kib KiB\n";
             kill "TERM", -$pid;
           } else {
-            $next_rss_check = time + 0.25;
+            # A footprint reading costs tens of milliseconds, a ps reading few.
+            $next_rss_check = time + ($has_footprint ? 1 : 0.25);
           }
         }
         select undef, undef, undef, 0.05;

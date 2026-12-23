@@ -56,6 +56,12 @@ set -eu
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
+ORIG_ARGS=("$@")
+# A fixture copy of this harness may carry no limiter library; it then runs as is.
+if [ -r "$ROOT/bin/fm-test-slot-lib.sh" ]; then
+  # shellcheck source=bin/fm-test-slot-lib.sh
+  . "$ROOT/bin/fm-test-slot-lib.sh"
+fi
 
 JOBS=4
 JSON_PATH=
@@ -397,6 +403,12 @@ fi
 for s in "${CANDIDATES[@]}"; do
   [ -f "$s" ] || die "candidate not found: $s"
 done
+
+# The proof runs a whole candidate pool, so it takes a host test slot
+# (bin/fm-test-slot-lib.sh).
+if declare -F fm_test_slot_enter >/dev/null; then
+  fm_test_slot_enter "$ROOT/bin/fm-test-isolation-proof.sh" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
+fi
 
 PROOF_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/fm-isolation-proof.XXXXXX")
 chmod 0700 "$PROOF_ROOT" || die "could not chmod 0700 proof root $PROOF_ROOT"
