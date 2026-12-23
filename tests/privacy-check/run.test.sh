@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Behavior tests for bin/fm-privacy-check.sh: a push that would publish a
 # private word is refused with the commit, file and line but never the word, in
-# the repository and in the no-mistakes gate clone; a lane gets a neutral commit
-# identity where git would otherwise build one from the machine. Every word here
-# is invented.
+# the repository and in the no-mistakes gate clone; a lane or home of this
+# repository gets the same check, and a neutral commit identity where git would
+# otherwise build one from the machine or the configured one holds a listed
+# word. Every word here is invented.
 set -u
 
 SUITE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -67,6 +68,15 @@ fresh_topic() {
 }
 
 short() { g rev-parse --short HEAD; }
+
+# fake_gh <dir>: a gh that applies the caller's --jq filter to one account.
+fake_gh() {
+  cat > "$1/gh" <<'EOF'
+#!/bin/sh
+printf '{"id":42,"login":"acct","name":"Account Name"}' | jq -r "$4"
+EOF
+  chmod +x "$1/gh"
+}
 
 test_refuses_added_line_with_commit_file_and_line() {
   new_case line
@@ -218,11 +228,10 @@ test_identity_fills_only_what_git_would_guess() {
   "$CHECK" identity "$target" "$source" || fail "a second run failed"
   assert_equals kept@example.invalid "$(git -C "$target" config user.email)" "a configured identity is kept"
 
-  printf '#!/bin/sh\nprintf "42\\nacct\\nAccount Name\\n"\n' > "$fake/gh"
-  chmod +x "$fake/gh"
+  fake_gh "$fake"
   git init -q "$target-gh"
   PATH="$fake:$PATH" "$CHECK" identity "$target-gh" || fail "deriving an identity failed"
-  assert_equals 'Account Name' "$(git -C "$target-gh" config user.name)" "account name"
+  assert_equals acct "$(git -C "$target-gh" config user.name)" "account login, not the display name"
   assert_equals 42+acct@users.noreply.github.com "$(git -C "$target-gh" config user.email)" "noreply address"
 
   printf '#!/bin/sh\nexit 1\n' > "$fake/gh"
@@ -234,29 +243,173 @@ test_identity_fills_only_what_git_would_guess() {
   pass "privacy check: identity fills only what git would guess"
 }
 
-test_new_lane_takes_this_copys_identity() {
-  local dir="$TMP_ROOT/spawn" code home proj wt fakebin out rc id=privacy-lane-a1
-  code="$dir/code"
-  home="$dir/home"
+test_skips_history_origin_already_has() {
+  new_case entry
+  : > "$FM_HOME/config/private-words"
+  commit_file old.txt zanzibar
+  g push -q origin HEAD:refs/heads/main
+  g fetch -q origin
+  printf 'zanzibar\n' > "$FM_HOME/config/private-words"
+  git init -q --bare "$CASE/gate.git"
+  g remote add no-mistakes "$CASE/gate.git"
+
+  commit_file b.txt clean
+  RC=0
+  OUT=$(g push no-mistakes topic 2>&1) || RC=$?
+  expect_code 0 "$RC" "a push into the gate skips what origin already has: $OUT"
+  RC=0
+  OUT=$(g push "file://$CASE/remote.git" HEAD:refs/heads/spelled 2>&1) || RC=$?
+  expect_code 0 "$RC" "a by-URL push skips what origin already has: $OUT"
+
+  commit_file c.txt zanzibar
+  git clone -q "$WORK" "$CASE/clone"
+  "$CHECK" install "$CASE/clone" || fail "install in a local clone failed"
+  RC=0
+  OUT=$(git -C "$CASE/clone" push "$CASE/remote.git" HEAD:refs/heads/fromclone 2>&1) || RC=$?
+  assert_refused "c.txt line 1" "a checkout used as origin has published nothing"
+  RC=0
+  OUT=$(g push no-mistakes topic 2>&1) || RC=$?
+  assert_refused "c.txt line 1" "a new commit pushed into the gate"
+  pass "privacy check: history origin already has is not scanned again"
+}
+
+test_install_never_writes_outside_the_repository() {
+  new_case shared
+  rm "$WORK/.git/hooks/pre-push"
+  mkdir -p "$CASE/shared-hooks"
+  git config -f "$CASE/global" core.hooksPath "$CASE/shared-hooks"
+  RC=0
+  OUT=$(GIT_CONFIG_GLOBAL="$CASE/global" "$CHECK" install "$WORK" 2>&1) || RC=$?
+  [ "$RC" -ne 0 ] || fail "install under a shared hooks directory should report failure"
+  [ ! -e "$CASE/shared-hooks/pre-push" ] || fail "a hook was written into the shared hooks directory"
+  assert_contains "$OUT" "outside its git directory" "the refusal says why"
+  pass "privacy check: a shared core.hooksPath directory is never written"
+}
+
+test_identity_replaces_only_one_that_holds_a_listed_word() {
+  local dir="$TMP_ROOT/private-identity" repo global before
+  export FM_HOME="$dir/home"
+  mkdir -p "$FM_HOME/config" "$dir/fake"
+  printf 'zanzibar\n' > "$FM_HOME/config/private-words"
+  fake_gh "$dir/fake"
+  global="$dir/global"
+  git config -f "$global" user.name 'Zanzibar Person'
+  git config -f "$global" user.email person@example.invalid
+  before=$(cat "$global")
+
+  repo="$dir/from-global"
+  git init -q "$repo"
+  PATH="$dir/fake:$PATH" GIT_CONFIG_GLOBAL="$global" "$CHECK" identity "$repo" \
+    || fail "replacing a global identity failed"
+  assert_equals acct "$(git -C "$repo" config --local user.name)" "login replaces a listed name"
+  assert_equals 42+acct@users.noreply.github.com "$(git -C "$repo" config --local user.email)" \
+    "noreply address goes with it"
+  assert_equals "$before" "$(cat "$global")" "global config is never written"
+
+  git init -q "$dir/source"
+  git -C "$dir/source" config user.name Neutral
+  git -C "$dir/source" config user.email 7+neutral@users.noreply.github.com
+  repo="$dir/from-source"
+  git init -q "$repo"
+  GIT_CONFIG_GLOBAL="$global" "$CHECK" identity "$repo" "$dir/source" \
+    || fail "copying over a listed identity failed"
+  assert_equals Neutral "$(git -C "$repo" config --local user.name)" "a lane takes the neutral name"
+
+  repo="$dir/from-local"
+  git init -q "$repo"
+  git -C "$repo" config user.name Ordinary
+  git -C "$repo" config user.email me@zanzibar.example
+  PATH="$dir/fake:$PATH" "$CHECK" identity "$repo" || fail "replacing a local identity failed"
+  assert_equals acct "$(git -C "$repo" config user.name)" "a listed address replaces the name too"
+  assert_equals 42+acct@users.noreply.github.com "$(git -C "$repo" config user.email)" "listed address replaced"
+
+  rm "$FM_HOME/config/private-words"
+  repo="$dir/no-list"
+  git init -q "$repo"
+  PATH="$dir/fake:$PATH" GIT_CONFIG_GLOBAL="$global" "$CHECK" identity "$repo" || fail "a run with no list failed"
+  [ -z "$(git -C "$repo" config --local user.name || true)" ] || fail "with no list nothing is overridden"
+  pass "privacy check: only an identity holding a listed word is replaced"
+}
+
+# new_code_copy <dir>: a stand-in for this repository that has a neutral
+# identity, a home whose list holds one word, and a bare public remote.
+new_code_copy() {
+  CODE="$1/code"
+  HOME_DIR="$1/home"
+  mkdir -p "$CODE"
+  cp -R "$ROOT/bin" "$CODE/bin"
+  printf '# Firstmate\n' > "$CODE/AGENTS.md"
+  git init -q -b main "$CODE"
+  git -C "$CODE" add -A
+  git -C "$CODE" "${ID[@]}" commit -qm code
+  git -C "$CODE" config user.name Neutral
+  git -C "$CODE" config user.email 7+neutral@users.noreply.github.com
+  fm_test_spawn_home "$HOME_DIR" codex
+  printf 'zanzibar\n' > "$HOME_DIR/config/private-words"
+  git init -q --bare "$1/public.git"
+}
+
+# assert_lane_push_refused <lane> <public-remote> <label>
+assert_lane_push_refused() {
+  printf 'zanzibar\n' > "$1/l.txt"
+  git -C "$1" add l.txt
+  git -C "$1" commit -qm add
+  RC=0
+  OUT=$(git -C "$1" push "$2" HEAD:refs/heads/lane 2>&1) || RC=$?
+  assert_refused "l.txt line 1" "$3"
+}
+
+test_new_lane_of_this_repository_is_checked_and_neutral() {
+  local dir="$TMP_ROOT/spawn" proj wt fakebin out rc id=privacy-lane-a1
+  new_code_copy "$dir"
   proj="$dir/project"
   wt="$dir/wt"
-  mkdir -p "$code"
-  cp -R "$ROOT/bin" "$code/bin"
-  git init -q -b main "$code"
-  git -C "$code" "${ID[@]}" commit -qm code --allow-empty
-  git -C "$code" config user.name Neutral
-  git -C "$code" config user.email 7+neutral@users.noreply.github.com
+  git clone -q "$CODE" "$proj"
+  git -C "$proj" worktree add -q -b wt-privacy "$wt"
   fakebin=$(fm_test_make_spawn_fakebin "$dir/fake")
-  fm_test_spawn_home "$home" codex
-  fm_test_spawn_brief "$home" "$id"
-  fm_git_worktree "$proj" "$wt" wt-privacy
+  fm_test_spawn_brief "$HOME_DIR" "$id"
 
   rc=0
-  out=$(ROOT="$code" fm_test_run_spawn "$home" "$wt" "$fakebin" "$id" "$proj" --mode no-mistakes --yolo off) || rc=$?
+  out=$(ROOT="$CODE" fm_test_run_spawn "$HOME_DIR" "$wt" "$fakebin" "$id" "$proj" --mode local-only --yolo off) || rc=$?
   expect_code 0 "$rc" "spawn should succeed: $out"
   assert_equals 7+neutral@users.noreply.github.com "$(git -C "$wt" config user.email)" \
     "the new lane's commits use this copy's neutral address"
-  pass "privacy check: a new lane takes this copy's neutral identity"
+  assert_lane_push_refused "$wt" "$dir/public.git" "a lane of a separate clone"
+  pass "privacy check: a new lane of a separate clone is checked and neutral"
+}
+
+test_new_lane_of_another_project_is_left_alone() {
+  local dir="$TMP_ROOT/spawn-other" proj wt fakebin out rc id=privacy-other-a1
+  new_code_copy "$dir"
+  proj="$dir/project"
+  wt="$dir/wt"
+  fm_git_worktree "$proj" "$wt" wt-other
+  fakebin=$(fm_test_make_spawn_fakebin "$dir/fake")
+  fm_test_spawn_brief "$HOME_DIR" "$id"
+
+  rc=0
+  out=$(ROOT="$CODE" fm_test_run_spawn "$HOME_DIR" "$wt" "$fakebin" "$id" "$proj" --mode no-mistakes --yolo off) || rc=$?
+  expect_code 0 "$rc" "spawn should succeed: $out"
+  [ -z "$(git -C "$proj" config --local user.email || true)" ] || fail "another project was given an identity"
+  [ ! -e "$proj/.git/hooks/pre-push" ] || fail "another project was given the push check"
+  pass "privacy check: another project's lane is left alone"
+}
+
+test_secondmate_home_of_this_repository_is_checked() {
+  local dir="$TMP_ROOT/secondmate" sm fakebin out rc id=privacy-mate
+  new_code_copy "$dir"
+  sm="$dir/sm"
+  git clone -q "$CODE" "$sm"
+  mkdir -p "$sm/data" "$sm/state" "$sm/config" "$sm/projects"
+  printf '%s\n' "$id" > "$sm/.fm-secondmate-home"
+  printf 'charter\n' > "$sm/data/charter.md"
+  fakebin=$(fm_test_make_spawn_fakebin "$dir/fake")
+
+  rc=0
+  out=$(ROOT="$CODE" fm_test_run_spawn "$HOME_DIR" "$sm" "$fakebin" "$id" "$sm" codex --secondmate) || rc=$?
+  expect_code 0 "$rc" "secondmate spawn should succeed: $out"
+  assert_lane_push_refused "$sm" "$dir/public.git" "a secondmate home"
+  pass "privacy check: a secondmate home of this repository is checked"
 }
 
 test_refuses_added_line_with_commit_file_and_line
@@ -267,4 +420,9 @@ test_missing_list_says_so_and_passes
 test_covers_linked_worktrees_and_the_gate_clone
 test_install_keeps_a_foreign_hook
 test_identity_fills_only_what_git_would_guess
-test_new_lane_takes_this_copys_identity
+test_skips_history_origin_already_has
+test_install_never_writes_outside_the_repository
+test_identity_replaces_only_one_that_holds_a_listed_word
+test_new_lane_of_this_repository_is_checked_and_neutral
+test_new_lane_of_another_project_is_left_alone
+test_secondmate_home_of_this_repository_is_checked

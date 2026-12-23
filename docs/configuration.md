@@ -89,11 +89,13 @@ Each line is one term, matched without regard to ASCII case anywhere in a line; 
 Blank lines and lines starting with `#` are ignored.
 
 With the file present, a locked session start installs a `pre-push` hook in this repository, which all of its worktrees run, and in the local no-mistakes gate repository, so the pipeline's pushes are checked too.
+Spawning a lane or secondmate home that is another copy of Firstmate's own repository installs the same hook there.
 The hook refuses a push whose new commits, ref names, or annotated tag text hold a listed word, naming the commit, file, and line but never the word; [`bin/fm-privacy-check.sh`](../bin/fm-privacy-check.sh) owns exactly what it scans.
 With no list on the machine the hook says so in one line and lets the push through, and a home without the file installs nothing.
 
-The same session start gives this repository a repository-local `user.name` and `user.email` (the signed-in GitHub account's name and noreply address) when git has none configured, and each spawned lane whose repository has none takes a copy, so git never builds an identity from the machine's user and host name.
-A configured identity is kept, and global git config is never written.
+The same session start gives this repository a repository-local `user.name` and `user.email` (the signed-in GitHub account's login and noreply address) when git has none configured, so git never builds an identity from the machine's user and host name, or when the configured name or address holds a listed word.
+A lane or home of Firstmate's own repository in the same state takes a copy; other projects are left alone.
+Any other configured identity is kept, and global git config is never written.
 
 Not covered: `git push --no-verify`; pull request, issue, and comment text, and edits made through the forge's website or API; the contents of binary files; a copy of this repository on another machine that has no list; and any repository other than this one.
 

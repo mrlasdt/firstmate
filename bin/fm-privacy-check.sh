@@ -7,25 +7,30 @@
 #   fm-privacy-check.sh pre-push <remote-name> <remote-url>
 #       Git pre-push mode, with git's "<local-ref> <local-oid> <remote-ref>
 #       <remote-oid>" lines on stdin. Scans what the push would publish: each
-#       pushed ref name, an annotated tag's text, and for every commit the remote
-#       does not have yet its author and committer, message, added file names and
-#       added lines, including what a merge resolution adds. Exits 0 when nothing
-#       matches. Exits 1 naming each commit, file and line, never the word. With
-#       no list on this machine it says so in one line and exits 0; a list that
-#       cannot be read, or a scan that fails, refuses the push.
-#   fm-privacy-check.sh install <repo>
+#       pushed ref name, an annotated tag's text, and for every commit that neither
+#       the remote nor origin has yet (an origin that is a checkout on this
+#       machine does not count) its author and committer, message, added file
+#       names and added lines, including what a merge resolution adds. Exits 0
+#       when nothing matches. Exits 1 naming each commit, file and line, never
+#       the word. With no list on this machine it says so in one line and exits
+#       0; a list that cannot be read, or a scan that fails, refuses the push.
+#   fm-privacy-check.sh install <repo> [<source-repo>]
 #       Write <repo>'s pre-push hook, which every worktree of it runs, and the
 #       same hook in the no-mistakes gate repository <repo> names as a remote,
 #       so the pipeline's own pushes are checked too. Records the list's path in
 #       each as git config fm.privateWordsFile. A pre-push hook this script did
-#       not write is left alone and reported.
+#       not write is left alone and reported, and nothing is written when
+#       core.hooksPath points outside the repository's git directory. With
+#       <source-repo> the list and checker are that repository's, and nothing
+#       happens when it has no list.
 #   fm-privacy-check.sh identity <repo> [<source-repo>]
 #       Give <repo> a repository-local user.name and user.email where git has
 #       none configured, so it never builds one from the machine's user and host
-#       name. The values are <source-repo>'s repository-local ones (nothing
-#       happens when it has none), or without <source-repo> the signed-in GitHub
-#       account's name and noreply address. A configured identity is kept and
-#       global git config is never written.
+#       name, and replace both where the configured name or address holds a
+#       listed word. The values are <source-repo>'s repository-local ones
+#       (nothing happens when it has none), or without <source-repo> the
+#       signed-in GitHub account's login and noreply address. Any other
+#       configured identity is kept and global git config is never written.
 #
 # The list is git config fm.privateWordsFile, else private-words in this home's
 # config directory (FM_CONFIG_OVERRIDE, else FM_HOME/config, else the config
@@ -41,7 +46,7 @@ usage() {
   cat >&2 <<'EOF'
 usage:
   fm-privacy-check.sh pre-push <remote-name> <remote-url>
-  fm-privacy-check.sh install <repo>
+  fm-privacy-check.sh install <repo> [<source-repo>]
   fm-privacy-check.sh identity <repo> [<source-repo>]
 EOF
   exit 2
@@ -66,13 +71,13 @@ home_list_path() {  # <repo>
   printf '%s/private-words\n' "$config"
 }
 
-list_path() {
+list_path() {  # <repo>
   local recorded
-  recorded=$(git config --type=path --get fm.privateWordsFile 2>/dev/null) || recorded=
+  recorded=$(git -C "$1" config --type=path --get fm.privateWordsFile 2>/dev/null) || recorded=
   if [ -n "$recorded" ]; then
     printf '%s\n' "$recorded"
   else
-    home_list_path .
+    home_list_path "$1"
   fi
 }
 
@@ -189,9 +194,9 @@ report() {  # <hit-line-numbers-file>
 }
 
 pre_push() {  # <remote-name> <remote-url>
-  local remote=$1 url=$2 list local_oid remote_ref remote_oid name line number r
+  local remote=$1 url=$2 list local_oid remote_ref remote_oid name line number r origin
   local -a tips=() known=()
-  list=$(list_path)
+  list=$(list_path .)
   if [ ! -e "$list" ]; then
     cat >/dev/null
     say "no private word list on this machine, so this push was not checked"
@@ -234,7 +239,10 @@ pre_push() {  # <remote-name> <remote-url>
   done
 
   if [ "${#tips[@]}" -gt 0 ]; then
-    # Commits already on this remote are not published by this push.
+    # Commits already on this remote, or on a published origin, are not published
+    # by this push. An origin that is a checkout on this machine publishes nothing.
+    origin=$(git remote get-url origin 2>/dev/null) || origin=
+    [ -z "$origin" ] || [ -e "$origin/.git" ] || known+=(--remotes=origin)
     for r in $(git remote); do
       if [ "$r" = "$remote" ] || [ "$(git remote get-url "$r" 2>/dev/null)" = "$url" ] \
         || [ "$(git remote get-url --push "$r" 2>/dev/null)" = "$url" ]; then
@@ -261,11 +269,19 @@ quote_for_hook() {
 }
 
 install_hook() {  # <repo> <script> <list>
-  local repo=$1 script=$2 list=$3 hooks hook tmp
+  local repo=$1 script=$2 list=$3 common hooks hook tmp
   # The launch environment may point core.hooksPath at a per-task directory, so
   # ask for the repository's own.
   hooks=$(env -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS \
     git -C "$repo" rev-parse --path-format=absolute --git-path hooks) || return 1
+  common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir) || return 1
+  case "$hooks" in
+    "$common"/*) ;;
+    *)
+      say "core.hooksPath points $repo at $hooks, outside its git directory; nothing written"
+      return 1
+      ;;
+  esac
   hook="$hooks/pre-push"
   if [ -e "$hook" ] && ! grep -qxF "$HOOK_MARKER" "$hook"; then
     say "$hook already exists and was not written by this check; left unchanged"
@@ -290,16 +306,22 @@ EOF
   chmod 755 "$tmp" && mv -f "$tmp" "$hook"
 }
 
-install_hooks() {  # <repo>
-  local repo=$1 list script gate status=0
+install_hooks() {  # <repo> [<source-repo>]
+  local repo=$1 source=${2:-} list script gate status=0
   git -C "$repo" rev-parse --git-dir >/dev/null || return 1
-  list=$(home_list_path "$repo")
+  if [ -n "$source" ]; then
+    list=$(list_path "$source")
+    [ -e "$list" ] || return 0
+  else
+    source=$repo
+    list=$(home_list_path "$repo")
+  fi
   case "$list" in
     /*) ;;
     *) list="$(pwd -P)/$list" ;;
   esac
   # The main worktree outlives the task and secondmate worktrees.
-  script="$(main_worktree "$repo")/bin/fm-privacy-check.sh"
+  script="$(main_worktree "$source")/bin/fm-privacy-check.sh"
   [ -x "$script" ] || script=$SELF
   install_hook "$repo" "$script" "$list" || status=1
   gate=$(git -C "$repo" remote get-url no-mistakes 2>/dev/null) || gate=
@@ -310,30 +332,43 @@ install_hooks() {  # <repo>
 }
 
 identity() {  # <repo> [<source-repo>]
-  local repo=$1 source=${2:-} key value account account_id login full name='' email=''
-  local -a missing=()
+  local repo=$1 source=${2:-} key value list account account_id login email=''
+  local -a wanted=()
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || return 0
   for key in user.name user.email; do
-    git -C "$repo" config --get "$key" >/dev/null || missing+=("$key")
+    git -C "$repo" config --get "$key" >/dev/null || wanted+=("$key")
   done
-  [ "${#missing[@]}" -gt 0 ] || return 0
+  list=$(list_path "$repo")
+  if [ -e "$list" ]; then
+    TMP=$(mktemp -d "${TMPDIR:-/tmp}/fm-privacy-check.XXXXXX") || return 1
+    trap 'rm -rf "$TMP"' EXIT
+    for key in user.name user.email; do
+      git -C "$repo" config --get "$key"
+    done >"$TMP/text"
+    if ! { [ -f "$list" ] && [ -r "$list" ] && load_terms "$list" &&
+      matching_lines "$TMP/text" >"$TMP/hits"; }; then
+      say "the private word list could not be checked, so no commit identity was set"
+      return 1
+    fi
+    [ ! -s "$TMP/hits" ] || wanted=(user.name user.email)
+  fi
+  [ "${#wanted[@]}" -gt 0 ] || return 0
   if [ -z "$source" ]; then
-    account=$(gh api user --jq '[(.id | tostring), .login, (.name // "")] | join("\n")' 2>/dev/null) || account=
-    { read -r account_id; read -r login; read -r full; } <<<"$account"
+    account=$(gh api user --jq '[(.id | tostring), .login] | join("\n")' 2>/dev/null) || account=
+    { read -r account_id; read -r login; } <<<"$account"
     case "${account_id:-}" in '' | *[!0-9]*) account_id= ;; esac
     case "${login:-}" in '' | *[!A-Za-z0-9-]*) login= ;; esac
     if [ -z "$account_id" ] || [ -z "$login" ]; then
       say "the GitHub account could not be read, so no commit identity was set"
       return 1
     fi
-    name=${full:-$login}
     email="$account_id+$login@users.noreply.github.com"
   fi
-  for key in "${missing[@]}"; do
+  for key in "${wanted[@]}"; do
     if [ -n "$source" ]; then
       value=$(git -C "$source" config --local --get "$key" 2>/dev/null) || continue
     elif [ "$key" = user.name ]; then
-      value=$name
+      value=$login
     else
       value=$email
     fi
@@ -347,8 +382,8 @@ case "${1:-}" in
     pre_push "$2" "$3"
     ;;
   install)
-    [ "$#" -eq 2 ] || usage
-    install_hooks "$2"
+    [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || usage
+    install_hooks "$2" "${3:-}"
     ;;
   identity)
     [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || usage

@@ -7432,12 +7432,13 @@ elif [ "$KEEP_AI_TRAILERS" = 0 ]; then
   GIT_HOOKS_INSTALLED=1
 fi
 
-# A lane whose repository configures no commit identity takes this Firstmate
-# copy's neutral one, so git never builds it from the machine's user and host
-# name. Nothing happens when this copy has none (bin/fm-privacy-check.sh owns
-# the rules).
-if [ -x "$FM_ROOT/bin/fm-privacy-check.sh" ]; then
-  "$FM_ROOT/bin/fm-privacy-check.sh" identity "$WT" "$FM_ROOT" ||
+# A lane or home that is a copy of Firstmate's own repository gets this copy's
+# private-word push check and neutral commit identity (bin/fm-privacy-check.sh
+# owns the rules). Other projects are left alone.
+if [ -x "$FM_ROOT/bin/fm-privacy-check.sh" ] && fm_role_self_repo "$WT" "$FM_ROOT"; then
+  FM_CONFIG_OVERRIDE="$CONFIG" "$FM_ROOT/bin/fm-privacy-check.sh" install "$WT" "$FM_ROOT" ||
+    echo "warning: could not install the private-word push check for $ID" >&2
+  FM_CONFIG_OVERRIDE="$CONFIG" "$FM_ROOT/bin/fm-privacy-check.sh" identity "$WT" "$FM_ROOT" ||
     echo "warning: could not set a neutral commit identity for $ID" >&2
 fi
 

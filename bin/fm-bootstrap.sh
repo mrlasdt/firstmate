@@ -2025,9 +2025,10 @@ if [ "${FM_BOOTSTRAP_DETECT_ONLY:-0}" != 1 ]; then
     fi
   fi
   if network_phase && [ -f "$CONFIG/private-words" ]; then
-    # Reads the GitHub account, only while this copy configures no identity.
+    # Reads the GitHub account, only while this copy configures no identity or
+    # one that holds a listed word.
     if network_sweep_authorized 'neutral commit identity'; then
-      "$SCRIPT_DIR/fm-privacy-check.sh" identity "$FM_ROOT" ||
+      FM_CONFIG_OVERRIDE="$CONFIG" "$SCRIPT_DIR/fm-privacy-check.sh" identity "$FM_ROOT" ||
         echo "MISSING: no neutral commit identity is set for this Firstmate copy; git may name this machine in new commits"
     fi
   fi
