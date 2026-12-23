@@ -4805,11 +4805,11 @@ const project = `${process.env.FM_HOME}/projects/approved`;
 // without the marker, stays on main while attended, whatever its key or text
 // says.
 const trustRecord = `fm-custom-check-v1\n${"0".repeat(64)}\n`;
-for (const id of ["monbot-alert", "usage-warner", "mail", "pr-follow", "unmarked-alert"]) {
+for (const id of ["billing-alert", "usage-warner", "mail", "pr-follow", "unmarked-alert"]) {
   writeFileSync(`${state}/${id}.check.sh`, "#!/bin/sh\n");
   writeFileSync(`${state}/${id}.check-trust`, trustRecord);
 }
-writeFileSync(`${state}/monbot-alert.check-routine`, "");
+writeFileSync(`${state}/billing-alert.check-routine`, "");
 writeFileSync(`${state}/marker-only.check.sh`, "#!/bin/sh\n");
 writeFileSync(`${state}/marker-only.check-routine`, "");
 writeFileSync(`${state}/task-a.check.sh`, "#!/bin/sh\n");
@@ -4824,7 +4824,7 @@ const mainOnlyRows = [
   `1\t1\tcheck\t${state}/mail.check.sh\tcheck: ${state}/mail.check.sh: mail 42 - build digest`,
   `1\t1\tcheck\t${state}/pr-follow.check.sh\tcheck: ${state}/pr-follow.check.sh: PR following paused: no active model-free outcome surface`,
   `1\t1\tcheck\t${state}/gone.check.sh\tcheck: ${state}/gone.check.sh: night runbook step 3 queued`,
-  `1\t1\tcheck\t${process.env.FM_HOME}/elsewhere/monbot-alert.check.sh\tcheck: ${process.env.FM_HOME}/elsewhere/monbot-alert.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${process.env.FM_HOME}/elsewhere/billing-alert.check.sh\tcheck: ${process.env.FM_HOME}/elsewhere/billing-alert.check.sh: night runbook step 3 queued`,
   "1\t1\tcheck\tprocevent:tg:1\tcheck: procevent telegram tg 1",
   "1\t1\tcheck\tprocevent:lavish:1\tcheck: procevent lavish lavish-abcdef0123456789 1",
   "1\t1\tcheck\tcontributions\tcheck: contributions unanswered contribution awaiting reply",
@@ -4833,7 +4833,7 @@ const mainOnlyRows = [
   "1\t1\tcheck\tinactive-outcome-report:abc\tinactive terminal outcome needs parent report: child=c1",
   "1\t1\tcheck\tprocevent:src\tcheck: process-event source tg cannot restart",
   "1\t1\tcheck\tmail:42\tcheck: mail 42 - build digest",
-  "1\t1\tcheck\tmonbot-alert.check.sh\tcheck: monbot-alert.check.sh: night runbook step 3 queued",
+  "1\t1\tcheck\tbilling-alert.check.sh\tcheck: billing-alert.check.sh: night runbook step 3 queued",
   "1\t1\tcheck\tx-inbox\tcheck: pending x mention",
   "1\t1\tcheck\tunauthenticated-state-checks\tcheck: rejected unauthenticated state checks",
   "1\t1\tcheck\topen-decision:task-a:scope\tcheck: open decision overdue: task-a key=scope age=900s",
@@ -4857,8 +4857,8 @@ for (const row of mainOnlyRows) {
 // while attended, and the claim stays out of mainCheckRows. Its text, even one
 // naming auth or a merge, never moves it to main.
 const routineRows = [
-  `1\t1\tcheck\t${state}/monbot-alert.check.sh\tcheck: ${state}/monbot-alert.check.sh: night runbook step 3 queued`,
-  `1\t1\tcheck\t${state}/monbot-alert.check.sh\tcheck: ${state}/monbot-alert.check.sh: auth credentials merged: mail subject`,
+  `1\t1\tcheck\t${state}/billing-alert.check.sh\tcheck: ${state}/billing-alert.check.sh: night runbook step 3 queued`,
+  `1\t1\tcheck\t${state}/billing-alert.check.sh\tcheck: ${state}/billing-alert.check.sh: auth credentials merged: mail subject`,
 ];
 for (const row of routineRows) {
   writeFileSync(`${state}/.wake-queue`, row);

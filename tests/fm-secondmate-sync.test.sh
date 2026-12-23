@@ -1430,7 +1430,7 @@ test_remote_launch_does_not_retarget_host_copy() {
 }
 
 # --- local standalone clones & registered local mates -----------------------
-# Reproduces the prep-mate stall: a standalone clone (its own .git object store)
+# Reproduces the clone-mate stall: a standalone clone (its own .git object store)
 # and a registered local mate without a live meta must both receive the
 # primary's default-branch commit locally (no network), and detached clones
 # without origin/HEAD or local main must still converge.
@@ -1439,7 +1439,7 @@ test_bootstrap_syncs_standalone_clone_and_registry_local_mates() {
   w=$(new_world standalone-sync)
   c1=$(head_of "$w/main")
 
-  # Placement 1: standalone clone like prep-mate, live meta + registry entry.
+  # Placement 1: standalone clone like clone-mate, live meta + registry entry.
   git clone -q "$w/main" "$w/prep-like"
   printf 'prep-like\n' > "$w/prep-like/.fm-secondmate-home"
   mkdir -p "$w/prep-like/data" "$w/prep-like/state" "$w/prep-like/config" "$w/prep-like/projects"
