@@ -196,6 +196,21 @@ test_user_log_settings_do_not_change_the_scan() {
   pass "privacy check: the user's log and diff settings do not change the scan"
 }
 
+test_replace_refs_do_not_change_the_scan() {
+  local leaky
+  new_case replaced
+  commit_file b.txt zanzibar
+  leaky=$(short)
+  g branch leaky
+  g reset -q --hard HEAD^
+  commit_file b.txt clean
+  g replace leaky HEAD
+  g checkout -q leaky
+  push_topic
+  assert_refused "commit $leaky: b.txt line 1" "a commit with a clean replacement"
+  pass "privacy check: the commit that is pushed is scanned, not its replacement"
+}
+
 test_missing_list_says_so_and_passes() {
   new_case nolist
   rm "$FM_HOME/config/private-words"
@@ -450,6 +465,7 @@ test_refuses_merge_resolution_and_tag_text
 test_passes_clean_and_already_published_history
 test_space_after_word_prefix_is_not_part_of_the_term
 test_user_log_settings_do_not_change_the_scan
+test_replace_refs_do_not_change_the_scan
 test_missing_list_says_so_and_passes
 test_covers_linked_worktrees_and_the_gate_clone
 test_install_keeps_a_foreign_hook

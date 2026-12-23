@@ -199,6 +199,7 @@ report() {  # <hit-line-numbers-file>
 pre_push() {  # <remote-name> <remote-url>
   local remote=$1 url=$2 list local_oid remote_ref remote_oid name line number r origin
   local -a tips=() known=()
+  export GIT_NO_REPLACE_OBJECTS=1
   list=$(list_path .)
   if [ ! -e "$list" ]; then
     cat >/dev/null
