@@ -25,9 +25,8 @@
 #   - In CI without --changed, on the main branch, or when no merge-base
 #     against origin/main (or local main) can be found, it lints the full
 #     canonical set: bin/*.sh bin/backends/*.sh tests/*.sh, with
-#     --external-sources and full dataflow first. Main-push CI and any run
-#     that changes lint tooling keep this full gate; memory failures may take
-#     the narrower retry below.
+#     --external-sources and full dataflow first. Main-push CI keeps this full
+#     gate; memory failures may take the narrower retry below.
 #   - --changed (CI pull requests) lints only the canonical-set files changed
 #     since the merge-base, still with --external-sources and full dataflow, so
 #     the PR gate stays source-aware on the files it checks. If a lint-definition
@@ -43,6 +42,11 @@
 #     SC2034, SC2153, and SC2329. A branch with zero matching changed files
 #     skips ShellCheck and prints a "no changed lint targets" note, then
 #     still runs the backend-purity check and validates workflows.
+#     This pass never widens to the whole repository, which one machine cannot
+#     carry; that stays CI's job. When a changed, deleted, or renamed file is
+#     sourced by another canonical script, the pass adds those direct consumers
+#     and keeps --external-sources with no exclusions, so the change is judged
+#     where it can break.
 # Explicit paths always bypass this file-set selection and lint exactly the
 # given paths, matching the same config, without the workflow YAML check.
 # Explicit core bin/ and bin/backends/ scripts still receive the
@@ -1007,7 +1011,8 @@ fm_lint_source_targets_from_text() {
   '
 }
 
-fm_lint_sourced_helper_changed() {  # <merge-base>
+# Print each canonical script that directly sources a changed one.
+fm_lint_helper_consumers() {  # <merge-base>
   local merge_base=$1 consumer target resolved changed consumers body
   changed=$(fm_lint_changed_paths "$merge_base") || return 1
   [ -n "$changed" ] || return 1
@@ -1026,12 +1031,37 @@ fm_lint_sourced_helper_changed() {  # <merge-base>
       resolved=$(fm_lint_resolve_source_target "$consumer" "$target") || continue
       [ "$resolved" != "$consumer" ] || continue
       printf '%s\n' "$changed" | grep -Fxq "$resolved" || continue
-      return 0
+      printf '%s\n' "$consumer"
+      break
     done < <(printf '%s\n' "$body" | fm_lint_source_targets_from_text)
   done <<EOF
 $consumers
 EOF
-  return 1
+}
+
+# Add to a local branch run the scripts that source a changed one.
+HELPER_CHANGED=0
+fm_lint_add_helper_consumers() {  # <merge-base>
+  local consumers consumer path
+  consumers=$(fm_lint_helper_consumers "$1")
+  [ -n "$consumers" ] || return 0
+  HELPER_CHANGED=1
+  consumers=$(
+    {
+      for path in "${ROOTS[@]+"${ROOTS[@]}"}"; do printf '%s\n' "$path"; done
+      while IFS= read -r consumer; do
+        [ -f "$consumer" ] && printf '%s\n' "$consumer"
+      done <<EOF
+$consumers
+EOF
+    } | LC_ALL=C sort -u
+  )
+  ROOTS=()
+  while IFS= read -r path; do
+    [ -z "$path" ] || ROOTS+=("$path")
+  done <<EOF
+$consumers
+EOF
 }
 
 if [ "$#" -gt 0 ]; then
@@ -1053,10 +1083,13 @@ else
     base_ref=$(fm_lint_changed_base_ref) || base_ref=
     [ -z "$base_ref" ] || merge_base=$(git merge-base "$base_ref" HEAD 2>/dev/null) || merge_base=
     if [ -n "$merge_base" ]; then
-      if fm_lint_definition_changed "$merge_base"; then
+      if [ "$FORCE_CHANGED" -eq 0 ]; then
+        # A local branch run never widens to the whole repository.
+        full_lint=0
+      elif fm_lint_definition_changed "$merge_base"; then
         printf 'fm-lint.sh: lint definition files changed; using full canonical lint\n' >&2
         full_lint=1
-      elif fm_lint_sourced_helper_changed "$merge_base"; then
+      elif [ -n "$(fm_lint_helper_consumers "$merge_base")" ]; then
         printf 'fm-lint.sh: a sourced helper changed; using full canonical lint\n' >&2
         full_lint=1
       else
@@ -1073,9 +1106,15 @@ else
   else
     CHANGED_MODE=1
     fm_lint_collect_changed_roots "$merge_base"
+    if [ "$FORCE_CHANGED" -eq 0 ]; then
+      fm_lint_add_helper_consumers "$merge_base"
+    fi
   fi
 fi
-if [ "$CHANGED_MODE" -eq 1 ] && [ "$FAST" -eq 0 ] && [ "$FORCE_CHANGED" -eq 0 ]; then
+# A changed sourced helper is only judged through its consumers, so that run
+# keeps source following.
+if [ "$CHANGED_MODE" -eq 1 ] && [ "$FAST" -eq 0 ] && [ "$FORCE_CHANGED" -eq 0 ] \
+  && [ "$HELPER_CHANGED" -eq 0 ]; then
   FOLLOW_SOURCES=0
   EXCLUDE_CODES=$LOCAL_NOX_EXCLUDE
   ANALYSIS_MODE=local

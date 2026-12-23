@@ -81,7 +81,7 @@ Coordinate any workflow rollback with its required-check names so a retired chec
   Test scripts and helpers in `tests/` are plain bash too.
   `bin/fm-lint.sh` must pass: it is the single owner of the lint definition (the shellcheck file set, config, pinned shellcheck version, pinned actionlint workflow lint, and the backend-purity check rejecting direct Beads CLI calls in core `bin/` scripts).
   CI pull requests lint changed canonical files with full source-aware analysis (upgrading to the full set when lint tooling changes); main pushes keep the full canonical gate across four partitions.
-  The no-mistakes pre-push gate uses its context-selected default.
+  The no-mistakes pre-push gate uses its context-selected default, which on a local branch never widens to the whole repository.
   `docs/fm-test-portable-shards.md` owns partition verification and performance evidence.
   Its header and `--help` output own the exact local lint modes, file-set selection, and analysis flags.
   A malformed `.github/workflows/*.yml`, including a self-broken `ci.yml`, fails that local lint path before merge because a broken workflow cannot report its own breakage.
