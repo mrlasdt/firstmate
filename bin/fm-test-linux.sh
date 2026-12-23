@@ -36,6 +36,7 @@ die() {
   exit 2
 }
 
+orig_args=("$@")
 base=""
 list_only=0
 tests=()
@@ -88,6 +89,14 @@ fi
 { [ -n "$runtime" ] && command -v "$runtime" >/dev/null 2>&1; } ||
   die "no container runtime found; install docker or podman, or set FM_CONTAINER_RUNTIME"
 
+# A container run of changed suites is a whole-suite run, so it takes a host
+# test slot (bin/fm-test-slot-lib.sh).
+if [ -r "$script_dir/fm-test-slot-lib.sh" ]; then
+  # shellcheck source=bin/fm-test-slot-lib.sh
+  . "$script_dir/fm-test-slot-lib.sh"
+  fm_test_slot_enter "$script_dir/fm-test-linux.sh" "${orig_args[@]+"${orig_args[@]}"}"
+fi
+
 image=fm-test-linux:bookworm
 "$runtime" build -q -t "$image" "$dockerfile_dir" >/dev/null ||
   die "$runtime could not build $image; is the container engine running?"
@@ -111,7 +120,9 @@ case "$(basename "$runtime")" in
 esac
 failed=()
 for t in "${tests[@]}"; do
-  if "$runtime" run --rm "${identity[@]}" -v "$scratch:/work" -w /work -e HOME=/tmp -e TMPDIR=/tmp "$image" bash "$t"; then
+  # The init signals the whole process group: a test's trap waits for its
+  # foreground command, which would otherwise keep the container running.
+  if "$runtime" run --rm --init -e TINI_KILL_PROCESS_GROUP=1 "${identity[@]}" -v "$scratch:/work" -w /work -e HOME=/tmp -e TMPDIR=/tmp "$image" bash "$t"; then
     printf 'PASS %s\n' "$t"
   else
     printf 'FAIL %s\n' "$t"

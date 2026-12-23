@@ -71,6 +71,37 @@ test_empty_rearm_resurface_suppressed_by_host() {
   pass "host: empty check: rearm-resurface is suppressed without waking main"
 }
 
+test_suppressed_first_close_still_reports_the_first_cycle() {
+  local home mirror
+  home=$(make_home first-close attended)
+  # The first cycle closes before its arm prints the status line, as a watcher
+  # that resurfaces at startup can; every later arm call is the real one.
+  mirror="$TMP_ROOT/first-close-root"
+  mkdir -p "$mirror/bin"
+  ln -s "$ROOT"/bin/* "$mirror/bin/"
+  rm "$mirror/bin/fm-watch-arm.sh"
+  cat > "$mirror/bin/fm-watch-arm.sh" <<SH
+#!/usr/bin/env bash
+if [ ! -e "\$FM_HOME/first-arm-closed" ]; then
+  : > "\$FM_HOME/first-arm-closed"
+  printf 'check: rearm-resurface\n'
+  exit 0
+fi
+exec "$ROOT/bin/fm-watch-arm.sh" "\$@"
+SH
+  chmod +x "$mirror/bin/fm-watch-arm.sh"
+
+  HOST="$mirror/bin/fm-supervision-host.sh" start_host "$home"
+  wait_until 150 grep -qs '^watcher: started pid=' "$home/host.out" \
+    || fail "the owner never got the first cycle's status line: $(cat "$home/host.out" "$home/state/.supervision-host.log" 2>/dev/null)"
+  assert_grep 'suppressed	empty-rearm-resurface' "$home/state/.supervision-host.log" \
+    "fixture: the first close was not the suppressed resurface"
+  assert_no_grep 'rearm-resurface' "$home/host.out" "the suppressed close reached main"
+  [ ! -s "$home/host.rc" ] || fail "the suppressed close exited the host: $(cat "$home/host.out")"
+  stop_home_processes "$home"
+  pass "host: a suppressed first close still reports the first cycle to its owner"
+}
+
 test_signal_rearm_resurface_handled_by_branch_and_deferred_durably() {
   local home drained
   home=$(make_home signal-rearm attended)
@@ -84,6 +115,7 @@ test_signal_rearm_resurface_handled_by_branch_and_deferred_durably() {
     || fail "signal rearm-resurface was not handled by branch: $(cat "$home/host.out" 2>/dev/null; cat "$home/state/.supervision-host.log" 2>/dev/null)"
   [ "$(grep -cv '^watcher: started pid=' "$home/host.out")" -eq 0 ] \
     || fail "signal rearm-resurface opened a main wake: $(cat "$home/host.out")"
+  assert_re '^watcher: (started|attached) pid=' "$home/host.out" "a handled first close lost the status line"
   assert_grep '"verdict":"routine"' "$home/state/branch-outcomes.jsonl" "branch did not record routine outcome"
 
   drained=$(FM_HOME="$home" "$ROOT/bin/fm-wake-drain.sh" 2>&1)
@@ -112,6 +144,7 @@ test_check_rearm_resurface_still_wakes_main() {
 
 test_offer_rearm_resurface_delegates_to_queue_contents
 test_empty_rearm_resurface_suppressed_by_host
+test_suppressed_first_close_still_reports_the_first_cycle
 test_signal_rearm_resurface_handled_by_branch_and_deferred_durably
 test_check_rearm_resurface_still_wakes_main
 printf 'FM_TEST_COMPLETE\n'

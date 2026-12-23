@@ -55,9 +55,9 @@
 #                   Plain --changed, --all, and a plain list of script paths
 #                   use min(4, cpus) workers when multiple selected scripts are
 #                   admissible; --lane and --family stay serial unless asked
-#                   for concurrency explicitly. On macOS run a long suite at
-#                   normal priority: under load, nice starves its many
-#                   short-lived processes.
+#                   for concurrency explicitly. On macOS do not nice a long
+#                   suite: under load, nice starves its many short-lived
+#                   processes.
 #                   N>1 is allowed only when every selected script is proven
 #                   safe to run concurrently: individually in the proven-isolated
 #                   set (bin/fm-test-isolation-proof.sh --list), or in a family
@@ -87,6 +87,12 @@
 #                   bounded by --per-script-timeout-secs. Pathological output
 #                   sinks that block finalization are explicitly out of scope.
 #   -h, --help      print this header
+#
+# Host test slots:
+#   On a host with `test-slot`, every executing mode takes one of its slots and
+#   may wait for it; inspection modes never do. bin/fm-test-slot-lib.sh owns when
+#   a run is exempt and how an interrupted one is cleaned up. test-slot chooses
+#   the run's scheduling priority (background priority on macOS).
 #
 # Per-script machine-parseable markers (stdout):
 #   FM_TEST_BEGIN <iso8601> <script> family=<family> expected_gate_skip=<class>
@@ -168,6 +174,12 @@ RUN_STARTED_MS=$(now_ms)
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
+ORIG_ARGS=("$@")
+# A fixture copy of this runner may carry no limiter library; it then runs as is.
+if [ -r "$ROOT/bin/fm-test-slot-lib.sh" ]; then
+  # shellcheck source=bin/fm-test-slot-lib.sh
+  . "$ROOT/bin/fm-test-slot-lib.sh"
+fi
 
 MODE=
 LIST_ONLY=0
@@ -406,7 +418,7 @@ family_for_basename() {
     fm-herdr-submit-confirm-live-e2e.test.sh|\
     fm-backend-rex-composer-live-e2e.test.sh|\
     fm-watch-wedge-cap-live.test.sh|fm-read-repetition-live.test.sh|\
-    fm-claude-tool-exclude-live.test.sh)
+    fm-claude-tool-exclude-live.test.sh|fm-notif-bury-fix-live-e2e.test.sh)
       printf '%s\n' live-harness-optin
       ;;
     fm-backend-herdr.test.sh|fm-backend-tmux-smoke.test.sh|fm-backend.test.sh|\
@@ -1279,10 +1291,21 @@ families_for_changed_path() {
       ;;
   esac
   case "$path" in
+    bin/fm-test-slot-lib.sh|bin/fm-test-run.sh|bin/fm-lint.sh|bin/fm-timeout-lib.sh|\
+    bin/fm-test-isolation-proof.sh|bin/fm-test-linux.sh|tests/host-test-slot/*)
+      printf '%s\n' "__script__:fm-host-test-slot.test.sh"
+      ;;
+  esac
+  case "$path" in
     tests/fm-backend-herdr-eventwait.test.py)
       printf '%s\n' real-herdr-gated
       printf '%s\n' backend-dispatch
       ;;
+    bin/fm-test-slot-lib.sh)
+      # The runner, lint and isolation proof all source it.
+      printf '%s\n' pure-contract-unit
+      ;;
+    tests/host-test-slot/*) ;;
     tests/*.test.sh)
       # A single test file change selects only that script via basename family
       # resolution in the caller; emit a marker family of __script__
@@ -2300,6 +2323,13 @@ if [ "$JOBS" -gt 1 ] && [ "$AUTO_CONCURRENCY" -eq 0 ]; then
         || die "--jobs $JOBS refused: family $family is proven only up to $family_jobs_max concurrent workers"
     fi
   done
+fi
+
+# Every refusal and inspection mode is behind us, so only real work waits for a
+# host test slot (bin/fm-test-slot-lib.sh). The slotted run starts this script
+# over, so its timing and --max-wall-ms budget begin once it holds the slot.
+if declare -F fm_test_slot_enter >/dev/null; then
+  fm_test_slot_enter "$ROOT/bin/fm-test-run.sh" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
 fi
 
 # Split the run into proven concurrent phases and an unproven remainder.

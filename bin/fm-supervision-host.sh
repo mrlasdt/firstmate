@@ -23,11 +23,13 @@
 #
 # OUTPUT, the contract every owner reads. The first cycle's status line
 # ("watcher: started ..." or "watcher: attached ...") is printed as soon as the
-# arm prints it, so an owner that waits for arm readiness sees it at once;
-# everything else is printed in one write when the host exits: the close as
-# the arm printed it (without that status line), then any "supervision-host:"
-# lines. A "supervision-host:" line is a wake in its own right (the park
-# boundary prints nothing else); "supervision-host stood down: ..." means this
+# arm prints it, so an owner that waits for arm readiness sees it at once. If
+# that cycle closes without one and the host takes the close itself, the next
+# cycle's status line is printed instead. Everything else is printed in one
+# write when the host exits: the close as the arm printed it (without that
+# status line), then any "supervision-host:" lines. A "supervision-host:" line
+# is a wake in its own right (the park boundary prints nothing else);
+# "supervision-host stood down: ..." means this
 # session or generation no longer owns supervision and the owner stands down
 # silently; an exit status above 128, or no output at all, means the host
 # itself died and the owner retries it. Any other close is judged exactly as
@@ -568,12 +570,12 @@ boundary_exit() {
   exit 0
 }
 
-# Print the first cycle's status line once the arm has written it in full.
-stream_ready_line() {
-  local complete line
-  complete=$(wc -l < "$ARM_OUT" 2>/dev/null | tr -d ' ')
+# Print the status line (header, OUTPUT) once the arm has written it in full.
+stream_ready_line() {  # <arm-output-file>
+  local out=$1 complete line
+  complete=$(wc -l < "$out" 2>/dev/null | tr -d ' ')
   case "$complete" in ''|0|*[!0-9]*) return 0 ;; esac
-  line=$(head -n "$complete" "$ARM_OUT" 2>/dev/null | grep -E -m 1 '^watcher: (started|attached) ' || true)
+  line=$(head -n "$complete" "$out" 2>/dev/null | grep -E -m 1 '^watcher: (started|attached) ' || true)
   [ -n "$line" ] || return 0
   printf '%s\n' "$line"
   READY_LINE=$line
@@ -666,7 +668,7 @@ await_close() {
   local i
   while fm_pid_alive "$ARM_PID"; do
     refresh_process "$ARM_PID"
-    [ "$READY_PENDING" -eq 0 ] || stream_ready_line
+    [ "$READY_PENDING" -eq 0 ] || stream_ready_line "$ARM_OUT"
     boundary_reached && return 1
     warm_compact_tick
     # Probe the arm's exit twice a second between POLL-cadence checks, without
@@ -678,13 +680,13 @@ await_close() {
     done
   done
   wait "$ARM_PID" 2>/dev/null || true
+  [ "$READY_PENDING" -eq 0 ] || stream_ready_line "$ARM_OUT"
   ARM_TEXT=$(cat "$ARM_OUT" 2>/dev/null || true)
   if [ -n "$READY_LINE" ]; then
     # Already printed: drop its first occurrence from this first close.
     ARM_TEXT=$(printf '%s\n' "$ARM_TEXT" | awk -v line="$READY_LINE" '!dropped && $0 == line { dropped = 1; next } { print }')
     READY_LINE=
   fi
-  READY_PENDING=0
   forget_process "$ARM_PID"
   rm -f "$ARM_OUT" 2>/dev/null || true
   CLOSED_ARM_PID=$ARM_PID
@@ -1335,6 +1337,7 @@ while :; do
       exit_to_main "the handling handoff to the successor watcher could not be confirmed; this wake is yours"
     fi
   fi
+  [ "$READY_PENDING" -eq 0 ] || stream_ready_line "$SUCCESSOR_OUT"
 
   # The captain returned during that turn: the return brief was rendered
   # before its visible outcomes existed, so main relays them now, handled or not.
