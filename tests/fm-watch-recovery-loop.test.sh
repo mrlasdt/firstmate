@@ -187,6 +187,8 @@ export PATH="$fakebin:\$PATH"
 exec "$ROOT/bin/fm-watch-arm.sh" "\$@"
 SH
   chmod +x "$repo/bin/fm-watch-arm.sh"
+  # The extension acknowledges an empty re-arm notice through its own root.
+  cp "$ROOT/bin/fm-wake-lib.sh" "$ROOT/bin/fm-path-lib.sh" "$repo/bin/"
   cat > "$dir/idle-source.sh" <<'SH'
 #!/usr/bin/env bash
 while [ "$SECONDS" -lt 180 ]; do sleep 0.1; done
@@ -249,7 +251,11 @@ try {
   await Promise.all([command("fm-procevent.sh", "reconcile"), command("fm-procevent.sh", "reconcile")]);
   if (!captured) writeFileSync(`${state}/.watcher-down`, "pending:downtime:empty.1.fixture\n", { mode: 0o600 });
   await tool.execute("initial-arm", {}, undefined, undefined, {});
-  await waitFor(() => deliveries().length >= 1 && read(".watcher-down").startsWith("announced:handling:"), "first delivery and handling successor");
+  // A queued result is announced once; a re-arm notice with nothing queued is
+  // acknowledged by the extension and opens no turn.
+  const announced = captured ? 1 : 0;
+  const delivered = (count) => deliveries().length >= count && read(".watcher-down").startsWith("announced:handling:");
+  await waitFor(() => captured ? delivered(1) : read(".watcher-down").startsWith("acked:"), "first recovery and handling successor");
   const successor = read(".watch.lock/pid");
   const beat = statSync(`${state}/.last-watcher-beat`).mtimeMs;
   for (let cycle = 0; cycle < 4; cycle++) {
@@ -257,7 +263,7 @@ try {
     await Promise.all([command("fm-procevent.sh", "reconcile"), command("fm-procevent.sh", "reconcile")]);
     await tool.execute(`rearm-${cycle}`, {}, undefined, undefined, {});
     await sleep(1200);
-    if (deliveries().length !== 1) throw new Error(`recovery flood for one unresolved result: ${deliveries().length} announcements`);
+    if (deliveries().length !== announced) throw new Error(`recovery flood for one unresolved result: ${deliveries().length} announcements`);
     if (rows().length !== (captured ? 1 : 0)) throw new Error(`duplicate queued result: ${JSON.stringify(rows())}`);
     if (captured && existsSync(`${state}/procevent-inbox/review.1.handled`)) throw new Error("publication acknowledged the result");
   }
@@ -267,13 +273,13 @@ try {
   if (captured && rows()[0][3] !== "procevent:review:1") throw new Error("result identity was lost");
   const sources = await command("fm-procevent.sh", "list");
   if (!/^idle\s+lavish\s+live\s+0$/m.test(sources.stdout)) throw new Error(`idle long-poll source was not live: ${sources.stdout}`);
-  console.log(`REPEATED_REARM_${process.env.TEST_MODE}: announcements=1 rows=${rows().length} cycles=4 concurrent-publishers=2 beacon=advanced`);
+  console.log(`REPEATED_REARM_${process.env.TEST_MODE}: announcements=${announced} rows=${rows().length} cycles=4 concurrent-publishers=2 beacon=advanced`);
 
   // New logical work must reopen recovery even while the first is unhandled.
   capture(2);
   await command("fm-procevent.sh", "reconcile");
-  await waitFor(() => deliveries().length >= 2 && read(".watcher-down").startsWith("announced:handling:"), "distinct result delivery");
-  if (deliveries().length !== 2 || !rows().some((row) => row[3] === "procevent:review:2")) throw new Error("distinct result was swallowed");
+  await waitFor(() => delivered(announced + 1), "distinct result delivery");
+  if (deliveries().length !== announced + 1 || !rows().some((row) => row[3] === "procevent:review:2")) throw new Error("distinct result was swallowed");
   if (captured) await command("fm-procevent.sh", "handled", "review", "1");
   await command("fm-procevent.sh", "handled", "review", "2");
   const drain = await command("fm-wake-drain.sh");
@@ -294,14 +300,14 @@ EOF
   status=$?
   [ "${FM_TEST_EVIDENCE:-0}" != 1 ] || printf '%s\n' "$out"
   expect_code 0 "$status" "repeated reconcile/re-arm ($mode): $out"
-  pass "repeated reconcile/re-arm ($mode) announces once, delivers new work and settles after acknowledgement"
+  pass "repeated reconcile/re-arm ($mode) never re-announces, delivers new work and settles after acknowledgement"
 }
 
 test_repeated_rearm_with_no_new_actionable_result_announces_once() {
   run_repeated_rearm_case captured
 }
 
-test_repeated_rearm_with_empty_queue_announces_once() {
+test_repeated_rearm_with_empty_queue_opens_no_turn() {
   run_repeated_rearm_case empty
 }
 
@@ -447,7 +453,7 @@ test_handling_successor_resurfaces_a_row_appended_during_startup() {
 }
 
 test_repeated_rearm_with_no_new_actionable_result_announces_once
-test_repeated_rearm_with_empty_queue_announces_once
+test_repeated_rearm_with_empty_queue_opens_no_turn
 test_handling_successor_does_not_go_blind
 test_handling_successor_resurfaces_a_row_appended_during_startup
 test_unacknowledged_recovery_is_announced_once_per_generation
