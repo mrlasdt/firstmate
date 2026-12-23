@@ -303,6 +303,7 @@ TURN_ERRORS=
 # (header, OUTPUT) and left out of that cycle's close.
 READY_PENDING=1
 READY_LINE=
+READY_PRINTED=0
 
 log_line() {  # <text>
   local tmp
@@ -578,6 +579,7 @@ stream_ready_line() {
   printf '%s\n' "$line"
   READY_LINE=$line
   READY_PENDING=0
+  READY_PRINTED=1
 }
 
 # Warm-cache compaction (bin/fm-warm-compact-lib.sh owns the gate and the
@@ -1278,6 +1280,9 @@ while :; do
     fi
     log_line "suppressed	empty-rearm-resurface	$REASON"
     ARM_TEXT=
+    # A first cycle that closed before its status line was printed still owes
+    # the owner that line, so the replacement cycle prints it.
+    [ "$READY_PRINTED" -eq 1 ] || READY_PENDING=1
     start_arm "$CLOSED_ARM_PID" || { echo "watcher: FAILED - the supervision host could not start a watcher cycle"; exit 1; }
     ARM_PID=$STARTED_ARM_PID
     ARM_OUT=$STARTED_ARM_OUT
