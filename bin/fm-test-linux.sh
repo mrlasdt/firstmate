@@ -36,6 +36,7 @@ die() {
   exit 2
 }
 
+orig_args=("$@")
 base=""
 list_only=0
 tests=()
@@ -87,6 +88,14 @@ if [ -z "$runtime" ]; then
 fi
 { [ -n "$runtime" ] && command -v "$runtime" >/dev/null 2>&1; } ||
   die "no container runtime found; install docker or podman, or set FM_CONTAINER_RUNTIME"
+
+# A container run of changed suites is a whole-suite run, so it takes a host
+# test slot (bin/fm-test-slot-lib.sh).
+if [ -r "$script_dir/fm-test-slot-lib.sh" ]; then
+  # shellcheck source=bin/fm-test-slot-lib.sh
+  . "$script_dir/fm-test-slot-lib.sh"
+  fm_test_slot_enter "$script_dir/fm-test-linux.sh" "${orig_args[@]+"${orig_args[@]}"}"
+fi
 
 image=fm-test-linux:bookworm
 "$runtime" build -q -t "$image" "$dockerfile_dir" >/dev/null ||

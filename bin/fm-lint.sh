@@ -66,6 +66,10 @@
 # runs workflow lint and backend-purity checks, keeping either invocation
 # independently useful.
 #
+# On a host with `test-slot`, a run with ShellCheck work takes one of its slots
+# and may wait for it; --help, --list-files, --required-version and a run with
+# no lint targets never do. bin/fm-test-slot-lib.sh owns the exemptions.
+#
 # With FM_LINT_REQUIRE_BOUNDS=1, which CI sets, every per-root ShellCheck
 # process runs under an enforced envelope: a wall deadline
 # (FM_LINT_ROOT_SECONDS, default 1200), a terminate-then-kill cleanup grace
@@ -136,6 +140,14 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SELF="$SELF_DIR/fm-lint.sh"
 ROOT="$(cd "$SELF_DIR/.." && pwd -P)"
 cd "$ROOT" || exit 1
+ORIG_ARGS=("$@")
+
+# The sibling limiter library decides whether this run waits for a host test
+# slot; a fixture copy of this script may carry none and then runs as is.
+if [ -r "$SELF_DIR/fm-test-slot-lib.sh" ]; then
+  # shellcheck source=bin/fm-test-slot-lib.sh
+  . "$SELF_DIR/fm-test-slot-lib.sh"
+fi
 
 # The sibling timeout library supplies the shared group-kill watchdog that
 # bounds each root when FM_LINT_REQUIRE_BOUNDS=1 requires it; without the
@@ -1139,6 +1151,11 @@ if [ "$resolved" != "$REQUIRED_SHELLCHECK" ]; then
   printf 'fm-lint.sh: ShellCheck %s required for CI parity, found %s. Install %s with bin/fm-install-shellcheck.sh <destination-directory>.\n' \
     "$REQUIRED_SHELLCHECK" "$resolved" "$REQUIRED_SHELLCHECK" >&2
   exit 1
+fi
+# A run with ShellCheck work to do takes a host test slot
+# (bin/fm-test-slot-lib.sh). The slotted run starts this script over.
+if [ "$ROOT_COUNT" -gt 0 ] && declare -F fm_test_slot_enter >/dev/null; then
+  fm_test_slot_enter "$SELF" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
 fi
 if [ "$FAST" -eq 1 ]; then
   printf 'fm-lint.sh: fast local mode; ShellCheck extended analysis disabled\n' >&2
