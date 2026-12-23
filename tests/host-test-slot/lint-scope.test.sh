@@ -40,6 +40,7 @@ new_repo() {  # <name>
   printf '#!/usr/bin/env bash\n# shellcheck source=bin/helper.sh\n. ./helper.sh\n' > "$REPO/bin/user.sh"
   printf '#!/usr/bin/env bash\n# shellcheck source=bin/user.sh\n. ../bin/user.sh\n' > "$REPO/tests/indirect.test.sh"
   printf '#!/usr/bin/env bash\n:\n' > "$REPO/bin/other.sh"
+  printf '#!/usr/bin/env bash\n:\n' > "$REPO/bin/backends/one.sh"
   git -C "$REPO" init -q -b main
   git -C "$REPO" add -A
   git -C "$REPO" commit -q -m base
@@ -94,7 +95,9 @@ test_ci_still_lints_the_whole_repository() {
   new_repo ci
   printf '# more\n' >> "$REPO/bin/helper.sh"
   lint CI=true
-  [ "$(linted | wc -l | tr -d ' ')" -eq 6 ] || fail "CI linted a subset: $(linted)"
+  local all
+  all=$(cd "$REPO" && printf '%s external-sources=yes\n' bin/*.sh bin/backends/*.sh tests/*.sh | LC_ALL=C sort)
+  [ "$(linted)" = "$all" ] || fail "CI linted a subset: $(linted)"
   pass "CI still lints every file"
 }
 
