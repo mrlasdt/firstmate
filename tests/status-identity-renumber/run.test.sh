@@ -142,6 +142,127 @@ test_watcher_accepts_an_old_format_marker() {
   pass "watcher: an old-format marker keeps its position, with or without a renumber"
 }
 
+# --- the upgrade itself: a stuck worker's alerts across the old records ------
+
+# Rewrite every identity saved under <state> into the form the previous release
+# wrote, so the next watcher starts over records that release left behind.
+to_old_format() {  # <state> <device>
+  local state=$1 device=$2 file hex
+  hex=$(printf '%s' "$device" | od -An -tx1 | tr -d ' \n')
+  for file in "$state"/.[!.]*; do
+    [ -f "$file" ] || continue
+    LC_ALL=C sed -i.bak \
+      -e "s/born:/strong:$device:/g" -e "s/inode:\([0-9]\)/weak:$device:\1/g" \
+      -e "s/00626f726e3a/007374726f6e673a${hex}3a/g" -e "s/00696e6f64653a/007765616b3a${hex}3a/g" \
+      "$file" || fail "could not rewrite $file"
+    rm -f "$file.bak"
+  done
+}
+
+STUCK_WINDOW="test:fm-stuck"
+
+stuck_watcher() {  # <device> <dir> [env...]; sets WATCHER_PID, output in <dir>/watch.out
+  local device=$1 dir=$2
+  shift 2
+  : > "$dir/watch.out"
+  # Not through on_device: a backgrounded function leaves $! naming its subshell,
+  # and a quiet round must stop the watcher itself.
+  env FM_TEST_DEVICE="$device" BASH_ENV="$STAT_SHIM" PATH="$dir/fakebin:$PATH" FM_STATE_OVERRIDE="$dir/state" \
+    FM_FAKE_TMUX_WINDOW="$STUCK_WINDOW" FM_FAKE_TMUX_CAPTURE="$dir/pane.txt" \
+    FM_CREW_STATE_BIN="$dir/fakebin/fm-crew-state.sh" FM_FAKE_CREW_STATE='state: idle · source: none' \
+    FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 \
+    FM_SECONDMATE_LIVENESS_SECS=99999999 "$@" "$WATCH" > "$dir/watch.out" 2>/dev/null &
+  WATCHER_PID=$!
+}
+
+stuck_alerts() {  # <dir> <label>
+  wait_for_exit "$WATCHER_PID" 100 || { reap "$WATCHER_PID"; fail "$2: no alert"; }
+  assert_not_contains "$(cat "$1/watch.out")" 'signal:' "$2: an already-read status was raised again"
+}
+
+stuck_stays_quiet() {  # <dir> <label>
+  if ! wait_poll_cycle "$1/state" "$WATCHER_PID" || ! wait_poll_cycle "$1/state" "$WATCHER_PID"; then
+    reap "$WATCHER_PID"
+    fail "$2: an early or repeated alert: $(cat "$1/watch.out")"
+  fi
+  reap "$WATCHER_PID"
+  [ ! -s "$1/watch.out" ] || fail "$2: an early or repeated alert: $(cat "$1/watch.out")"
+}
+
+stuck_case() {  # <name> <status-line> <status-age-secs>; prints the case dir
+  local dir key
+  dir=$(make_case "$1")
+  key=$(watch_window_key "$STUCK_WINDOW")
+  printf 'idle wedged content' > "$dir/pane.txt"
+  printf 'window=%s\nkind=ship\nharness=grok\n' "$STUCK_WINDOW" > "$dir/state/task.meta"
+  printf '%s\n' "$2" > "$dir/state/task.status"
+  set_mtime "$(( $(date +%s) - $3 ))" "$dir/state/task.status"
+  on_device "$BEFORE_REBOOT" bash -c '. "$1/bin/fm-wake-lib.sh"; fm_wake_status_mark_current "$2" "$3"' \
+    _ "$ROOT" "$dir/state" "$dir/state/task.status" || fail "setup: could not record the watcher position"
+  printf '%s' "$(hash_text 'idle wedged content')" > "$dir/state/.hash-$key"
+  printf '1\n' > "$dir/state/.count-$key"
+  printf '%s\n' "$dir"
+}
+
+test_stuck_worker_alerts_continue_over_old_format_records() {
+  local device dir key since rung label
+  for device in "$BEFORE_REBOOT" "$AFTER_REBOOT"; do
+    label="stuck worker, upgraded watcher on device $device"
+    dir=$(stuck_case "ladder-$device" 'working: still wedged' 0)
+    key=$(watch_window_key "$STUCK_WINDOW")
+    since="$dir/state/.stale-since-$key"
+    printf '%s' "$(hash_text 'idle wedged content')" > "$dir/state/.stale-$key"
+    for rung in 1 2; do
+      echo $(( $(date +%s) - 500 )) > "$since"
+      stuck_watcher "$BEFORE_REBOOT" "$dir" FM_WATCH_HANDLING_SUCCESSOR=1 FM_STALE_ESCALATE_SECS=240
+      stuck_alerts "$dir" "setup rung $rung"
+    done
+    to_old_format "$dir/state" "$BEFORE_REBOOT"
+    grep -F '@strong:' "$dir/state/.seen-task_status" >/dev/null \
+      || grep -F '@weak:' "$dir/state/.seen-task_status" >/dev/null \
+      || fail "setup: the seen marker is not in the old form"
+
+    date +%s > "$since"
+    stuck_watcher "$device" "$dir" FM_WATCH_HANDLING_SUCCESSOR=1 FM_STALE_ESCALATE_SECS=240
+    stuck_stays_quiet "$dir" "$label, before the next rung is due"
+
+    echo $(( $(date +%s) - 500 )) > "$since"
+    stuck_watcher "$device" "$dir" FM_WATCH_HANDLING_SUCCESSOR=1 FM_STALE_ESCALATE_SECS=240
+    stuck_alerts "$dir" "$label"
+    assert_contains "$(cat "$dir/watch.out")" 'escalation 3,' "$label: the ladder did not continue with its next rung"
+  done
+  pass "watcher: a stuck worker's ladder continues over old-format records, with no early or repeated alert"
+}
+
+test_declared_wait_recheck_continues_over_old_format_records() {
+  local device dir key throttle label
+  for device in "$BEFORE_REBOOT" "$AFTER_REBOOT"; do
+    label="declared wait, upgraded watcher on device $device"
+    dir=$(stuck_case "wait-$device" 'paused: waiting on the vendor' 500)
+    key=$(watch_window_key "$STUCK_WINDOW")
+    throttle="$dir/state/.paused-resurfaced-$key"
+    stuck_watcher "$BEFORE_REBOOT" "$dir" FM_FAKE_TMUX_CURRENT_COMMAND=zsh FM_PAUSE_RESURFACE_SECS=240
+    stuck_alerts "$dir" "setup recheck"
+    [ -e "$throttle" ] || fail "setup: the first recheck recorded no throttle"
+    ack_stopped_cycle "$dir/state" || fail "setup: could not acknowledge the first recheck"
+    to_old_format "$dir/state" "$BEFORE_REBOOT"
+    grep -E '007374726f6e673a|007765616b3a' "$throttle" >/dev/null \
+      || fail "setup: the recheck throttle is not in the old form"
+
+    printf 'idle wedged content, redrawn' > "$dir/pane.txt"
+    stuck_watcher "$device" "$dir" FM_FAKE_TMUX_CURRENT_COMMAND=zsh FM_PAUSE_RESURFACE_SECS=240
+    stuck_stays_quiet "$dir" "$label, inside the recheck window"
+    ack_stopped_cycle "$dir/state" || true
+
+    set_mtime "$(( $(date +%s) - 500 ))" "$throttle"
+    printf 'idle wedged content, redrawn again' > "$dir/pane.txt"
+    stuck_watcher "$device" "$dir" FM_FAKE_TMUX_CURRENT_COMMAND=zsh FM_PAUSE_RESURFACE_SECS=240
+    stuck_alerts "$dir" "$label, after the recheck window"
+    assert_contains "$(cat "$dir/watch.out")" 'awaiting external' "$label: the due recheck was not raised"
+  done
+  pass "watcher: a declared wait's recheck over old-format records is neither repeated early nor lost"
+}
+
 # --- old-format cursors read by the drain ------------------------------------
 
 test_drain_accepts_old_format_cursors() {
@@ -294,6 +415,8 @@ EOF
 test_drain_presents_nothing_old_after_a_renumber
 test_watcher_stays_quiet_after_a_renumber
 test_watcher_accepts_an_old_format_marker
+test_stuck_worker_alerts_continue_over_old_format_records
+test_declared_wait_recheck_continues_over_old_format_records
 test_drain_accepts_old_format_cursors
 test_drain_backstop_accepts_an_old_format_outcome_index
 test_old_format_append_ledger_still_covers_its_bytes
