@@ -120,7 +120,9 @@ case "$(basename "$runtime")" in
 esac
 failed=()
 for t in "${tests[@]}"; do
-  if "$runtime" run --rm --init "${identity[@]}" -v "$scratch:/work" -w /work -e HOME=/tmp -e TMPDIR=/tmp "$image" bash "$t"; then
+  # The init signals the whole process group: a test's trap waits for its
+  # foreground command, which would otherwise keep the container running.
+  if "$runtime" run --rm --init -e TINI_KILL_PROCESS_GROUP=1 "${identity[@]}" -v "$scratch:/work" -w /work -e HOME=/tmp -e TMPDIR=/tmp "$image" bash "$t"; then
     printf 'PASS %s\n' "$t"
   else
     printf 'FAIL %s\n' "$t"
