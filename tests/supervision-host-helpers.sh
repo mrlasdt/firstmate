@@ -758,45 +758,22 @@ no_home_arms() { [ -z "$(home_arms "$1")" ]; }
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 
-# Park again after a host was stopped mid-park: the new cycle's first close is
-# the watcher's downtime resurface, which main drains before the next park.
-# That close can end the park before its cycle is ever seen live, so this
-# waits for the exit itself.
-# The resurface pass-through leaves its successor running. Stop that watcher
-# and acknowledge the downtime its exit records, so the next park starts a
-# watcher it owns. Attaching instead would not observe the exit until the
-# beacon went stale, and this fixture's turn budget would already be gone.
-quiet_pass_through_successor() {  # <home>
-  local home=$1 pid i gen
-  pid=$(cat "$home/state/.watch.lock/pid" 2>/dev/null || true)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    kill -TERM "$pid" 2>/dev/null || true
-    i=0
-    while [ "$i" -lt 50 ] && kill -0 "$pid" 2>/dev/null; do
-      sleep 0.1
-      i=$((i + 1))
-    done
-    kill -0 "$pid" 2>/dev/null && fail "fixture: the pass-through successor did not stop"
-  fi
-  gen=$(cat "$home/state/.watcher-down" 2>/dev/null || true)
-  gen=${gen##*:}
-  [ -n "$gen" ] || return 0
-  FM_HOME="$home" bash -c '
-    . "$1"
-    fm_recovery_marker_ack "$2" "$3"
-  ' _ "$ROOT/bin/fm-wake-lib.sh" "$home/state/.watcher-down" "$gen" \
-    || fail "fixture: could not acknowledge the successor downtime"
-}
+# Park again after a host was stopped mid-park with nothing queued: the new
+# cycle's first close is the watcher's downtime resurface, which carries no row,
+# so the host drops it and stays parked on a fresh watcher.
+empty_resurfaces() { grep -c '	suppressed	empty-rearm-resurface	' "$1/state/.supervision-host.log" 2>/dev/null; }
 
+resurfaced_past() { [ "$(empty_resurfaces "$1")" -gt "$2" ]; }  # <home> <count>
 
 park_after_stop() {  # <home>
+  local before
+  before=$(empty_resurfaces "$1")
   rm -f "$1/host.rc"
   : > "$1/park.go"
-  wait_until_deadline 60 host_exited "$1" || fail "the watcher's downtime resurface did not reach main: $(cat "$1/host.out")"
-  assert_re '^check: rearm-resurface' "$1/host.out" "fixture: the first close after the watcher stopped was not its resurface"
-  main_drain_and_ack "$1"
-  quiet_pass_through_successor "$1"
-  park_again "$1"
+  wait_until 250 resurfaced_past "$1" "${before:-0}" \
+    || fail "the empty downtime resurface was not dropped: $(cat "$1/host.out"; tail -n 5 "$1/state/.supervision-host.log" 2>/dev/null)"
+  wait_until 150 watcher_live "$1" || fail "the host did not stay parked after dropping the resurface"
+  [ ! -s "$1/host.rc" ] || fail "the empty downtime resurface reached main: $(cat "$1/host.out")"
 }
 
 
