@@ -372,8 +372,10 @@ assert_interrupt_frees_slot() {  # <signal> <expected-status> <target> <held-com
   : > "$CASE/pids"
   : > "$CASE/stub.log"
   set -m
+  # A suite started in the background inherits an ignored SIGINT, which a shell
+  # cannot undo, so restore the default for the run that is about to be signalled.
   "${ungated_env[@]}" PATH="$CASE:$STUB:$BASE_PATH" STUB_SLOT_DIR="$CASE" CASE="$CASE" STUB_SLOT_LIMIT=1 \
-    "$@" > "$CASE/int.out" 2>&1 &
+    perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV or exit 127' -- "$@" > "$CASE/int.out" 2>&1 &
   pid=$!
   set +m
   wait_until 'the run starting' starts_at_least 1
