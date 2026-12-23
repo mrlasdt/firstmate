@@ -104,17 +104,17 @@ stop_reply_listener() {
   return 1
 }
 
-# Block until this generation's capture is durable and, when a marker is named,
-# applied. A listener that stays live keeps its claim across polls, so start is
-# launched only when nothing owns the source. Handling a generation re-arms it, which supersedes the live
+# Block until this generation's capture has been applied. A listener that stays
+# live keeps its claim across polls, so start is launched only when nothing owns
+# the source. Handling a generation re-arms it, which supersedes the live
 # runner's launch floor: that runner exits without a result, and a check that
 # sampled its claim just before release would otherwise wait out the full bound
 # with no owner listening. Re-check the owner on a one-second cadence so a
 # superseded runner is replaced while the same total bound still applies.
-await_capture() { # <result-path> [applied-marker]
-  local result=$1 applied=${2:-$1} i owner starter=
+await_reply_result() { # <result-path>
+  local result=$1 handled=${1%.result}.handled i owner starter=
   for i in $(seq 1 800); do
-    [ -s "$result" ] && [ -f "$applied" ] && return 0
+    [ -s "$result" ] && [ -f "$handled" ] && return 0
     if [ "$((i % 20))" -eq 1 ]; then
       if [ -z "$starter" ] || ! kill -0 "$starter" 2>/dev/null; then
         starter=
@@ -130,8 +130,18 @@ await_capture() { # <result-path> [applied-marker]
   return 1
 }
 
-await_reply_result() { # <result-path>
-  await_capture "$1" "${1%.result}.handled"
+# Block until a continuity break is captured, applied, and released by whichever
+# listener holds the source. A `start` returns at once when a re-armed listener
+# already holds it, and that holder is then still on its way to the capture or,
+# after it, to dropping the registration.
+await_break_result() { # <result-path>
+  local _
+  await_reply_result "$1" || return 1
+  for _ in $(seq 1 200); do
+    [ "$(reply_owner)" != live ] && return 0
+    sleep 0.05
+  done
+  return 1
 }
 
 sha256_file() {
@@ -1169,10 +1179,8 @@ GEN=$((GEN + 1))
 remote_env "$ROOT/bin/fm-procevent.sh" start "$SID" > "$TMP_ROOT/start-two.out" 2>&1 &
 RUNNER=$!
 wait "$RUNNER" || fail "continuity break was not captured as a structured result"
-# That start returns at once when a re-armed listener already holds the source,
-# and the holder's capture is then still on its way.
 RESULT_TWELVE="$PARENT/state/procevent-inbox/$SID.$GEN.result"
-await_capture "$RESULT_TWELVE" || fail "continuity break produced no durable result"
+await_break_result "$RESULT_TWELVE" || fail "continuity break produced no durable result"
 [ "$(remote_env "$ADAPTER" classify "$RESULT_TWELVE")" = continuity-broken ] \
   || fail "truncated source was not classified as a continuity break"
 set +e
@@ -1252,7 +1260,7 @@ break_repaired_route() { # <label> [expected-handle-status]
   runner=$!
   wait "$runner" || fail "the $label continuity break was not captured"
   RESULT_BREAK="$PARENT/state/procevent-inbox/$SID.$GEN.result"
-  await_capture "$RESULT_BREAK" || fail "the $label continuity break produced no durable result"
+  await_break_result "$RESULT_BREAK" || fail "the $label continuity break produced no durable result"
   [ "$(remote_env "$ADAPTER" classify "$RESULT_BREAK")" = continuity-broken ] \
     || fail "the $label truncation was not classified as a continuity break"
   set +e
