@@ -503,7 +503,7 @@ test_local_secondmate_answer_marked_and_closed() {
   pass "fm-send --resolve-key: a marked local-secondmate answer closes with the plain answer text"
 }
 
-# Replay of the 2 Dec S71/S72/S73 answer relayed to a local secondmate, sent
+# Replay of one S71/S72/S73 answer relayed to a local secondmate, sent
 # the way the header asks: one message per decision, each with its own key and
 # its own long text. Each close line must point, right after the key, at a full
 # copy of that send's text that still exists after the worker handles the
@@ -516,14 +516,14 @@ test_one_send_per_code_replay_keeps_own_text_and_msg_pointer() {
   home=$(setup_home percode)
   fm_write_secondmate_meta "$home/state/garden-mate.meta" "$home" "sess:fm-garden-mate"
   {
-    printf 'needs-decision [key=s71-handbook-publish]: S71 publish the handbook main page\n'
-    printf 'needs-decision [key=s72-north-bed]: S72 north bed previous-day files\n'
+    printf 'needs-decision [key=s71-guide-publish]: S71 publish the garden guide front page\n'
+    printf 'needs-decision [key=s72-north-log]: S72 north bed watering log\n'
     printf 'needs-decision [key=s73-seed-list-more]: S73 more seed_list topics\n'
   } > "$home/state/garden-mate.status"
-  s71="S71 a - publish the handbook main page yourself, then create the 19 report pages under it as drafts only the owner sees; keep the page titles as the report names and do not share any of them until the owner has read the main page and approved the layout in main chat."
-  s72="S72 c - first find out when bed's previous-day files land, before any code; your SSH to shed-computer was denied, but this morning's seed_list write reached that host through helper, so try that route first, and ask at the first blocker with options rather than guessing a schedule."
+  s71="S71 a - publish the garden guide front page yourself, then create the 19 chapter pages under it as drafts only the owner sees; keep the page titles as the chapter names and do not share any of them until the owner has read the front page and approved the layout in main chat."
+  s72="S72 c - first find out when the north bed's watering log lands, before any code; your login to the shed computer was denied, but this morning's seed_list write reached that computer through the helper account, so try that route first, and ask at the first blocker with options rather than guessing a schedule."
   s73="S73 - the status line already closes with the owner's topic answer, which you applied; keep the half list as written, add no further seed_list topics, and report only if a topic in that list turns out to have no data behind it."
-  keys=(s71-handbook-publish s72-north-bed s73-seed-list-more)
+  keys=(s71-guide-publish s72-north-log s73-seed-list-more)
   texts=("$s71" "$s72" "$s73")
 
   for n in 0 1 2; do
@@ -551,12 +551,12 @@ test_one_send_per_code_replay_keeps_own_text_and_msg_pointer() {
   # The worker handling the messages (moving them to handled/) must not break a pointer.
   mkdir -p "$home/state/garden-mate.inbox/handled"
   mv "$home/state/garden-mate.inbox/"*.msg "$home/state/garden-mate.inbox/handled/"
-  line=$(grep -F 'resolved [key=s72-north-bed]' "$home/state/garden-mate.status")
+  line=$(grep -F 'resolved [key=s72-north-log]' "$home/state/garden-mate.status")
   path=$(printf '%s\n' "$line" | sed -nE 's/.*: msg=([^ ]+) answered: .*/\1/p')
   [ -f "$path" ] || fail "the msg= pointer broke once the worker handled the message: $path"
   text=$(printf '%s\n' "$line" | sed -E 's/.*: msg=[^ ]+ answered: //')
   case "$text" in
-    *"S71"*|*"handbook"*) fail "S72's close line carries S71's text: $line" ;;
+    *"S71"*|*"guide"*) fail "S72's close line carries S71's text: $line" ;;
   esac
   line=$(grep -F 'resolved [key=s73-seed-list-more]' "$home/state/garden-mate.status")
   text=$(printf '%s\n' "$line" | sed -E 's/.*: msg=[^ ]+ answered: //')
