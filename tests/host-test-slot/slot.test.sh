@@ -305,6 +305,32 @@ test_exit_status_and_output_pass_through() {
   "${ungated_env[@]}" PATH="$CASE:$STUB:$BASE_PATH" STUB_SLOT_DIR="$CASE" CASE="$CASE" SHELLCHECK_STUB_RC=3 \
     "$LINT" "$CASE/lintme.sh" >/dev/null 2>&1 || slotted=$?
   [ "$slotted" -eq 3 ] || fail "lint exit status 3 came out as $slotted"
+
+  # A branch that changes a lint definition file is announced by --changed.
+  local repo="$CASE/repo" mode
+  mkdir -p "$repo/bin/backends" "$repo/tests"
+  cp "$LINT" "$ROOT/bin/fm-test-slot-lib.sh" "$ROOT/bin/fm-timeout-lib.sh" "$repo/bin/"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/bin/fm-lint-workflows.sh"
+  chmod +x "$repo/bin/fm-lint-workflows.sh"
+  printf '#!/usr/bin/env bash\n' > "$repo/bin/backends/a.sh"
+  printf '#!/usr/bin/env bash\n' > "$repo/tests/b.sh"
+  fm_git_identity
+  fm_git_init_commit "$repo"
+  git -C "$repo" add .
+  git -C "$repo" commit -qm base
+  git -C "$repo" checkout -qb change
+  printf '\n' >> "$repo/bin/fm-timeout-lib.sh"
+  printf '#!/usr/bin/env bash\necho "version: 0.11.0"\n' > "$CASE/shellcheck"
+  for mode in without_stub with_stub; do
+    : > "$CASE/stub.log"
+    BASE_PATH="$CASE:$BASE_PATH" "$mode" "$repo/bin/fm-lint.sh" --changed \
+      > "$CASE/$mode.out" 2> "$CASE/$mode.err" || fail "--changed lint failed"$'\n'"$(cat "$CASE/$mode.err")"
+  done
+  [ "$(count_lines "$CASE/stub.log" called)" -eq 1 ] || fail "the slotted lint never asked for a slot"
+  [ "$(cat "$CASE/without_stub.out")" = "$(cat "$CASE/with_stub.out")" ] \
+    || fail "lint stdout changed under a slot"$'\n'"$(cat "$CASE/with_stub.out")"
+  [ "$(cat "$CASE/without_stub.err")" = "$(cat "$CASE/with_stub.err")" ] \
+    || fail "lint stderr changed under a slot"$'\n'"$(cat "$CASE/with_stub.err")"
   pass "exit status and output are the same with and without a slot"
 }
 

@@ -120,7 +120,7 @@ case "$(basename "$runtime")" in
 esac
 failed=()
 for t in "${tests[@]}"; do
-  if "$runtime" run --rm "${identity[@]}" -v "$scratch:/work" -w /work -e HOME=/tmp -e TMPDIR=/tmp "$image" bash "$t"; then
+  if "$runtime" run --rm --init "${identity[@]}" -v "$scratch:/work" -w /work -e HOME=/tmp -e TMPDIR=/tmp "$image" bash "$t"; then
     printf 'PASS %s\n' "$t"
   else
     printf 'FAIL %s\n' "$t"

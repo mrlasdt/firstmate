@@ -1063,6 +1063,11 @@ $consumers
 EOF
 }
 
+WIDEN_REASON=
+fm_lint_announce_widening() {
+  [ -z "$WIDEN_REASON" ] || printf 'fm-lint.sh: %s; using full canonical lint\n' "$WIDEN_REASON" >&2
+}
+
 if [ "$#" -gt 0 ]; then
   EXPLICIT_PATHS=1
   ROOTS=("$@")
@@ -1086,10 +1091,10 @@ else
         # A local branch run never widens to the whole repository.
         full_lint=0
       elif fm_lint_definition_changed "$merge_base"; then
-        printf 'fm-lint.sh: lint definition files changed; using full canonical lint\n' >&2
+        WIDEN_REASON='lint definition files changed'
         full_lint=1
       elif [ -n "$(fm_lint_helper_consumers "$merge_base")" ]; then
-        printf 'fm-lint.sh: a sourced helper changed; using full canonical lint\n' >&2
+        WIDEN_REASON='a sourced helper changed'
         full_lint=1
       else
         full_lint=0
@@ -1168,6 +1173,7 @@ if [ "$LIST_FILES" -eq 1 ]; then
     printf 'fm-lint.sh: --list-files does not accept explicit paths.\n' >&2
     exit 2
   }
+  fm_lint_announce_widening
   [ "$ROOT_COUNT" -eq 0 ] || printf '%s\n' "${ROOTS[@]}"
   exit 0
 fi
@@ -1184,7 +1190,6 @@ if ! PERL_BIN=$(command -v perl); then
   exit 127
 fi
 resolved=$("$SHELLCHECK_BIN" --version | awk '/^version:/ {print $2; exit}')
-printf 'fm-lint.sh: ShellCheck %s (pinned %s)\n' "$resolved" "$REQUIRED_SHELLCHECK" >&2
 if [ "$resolved" != "$REQUIRED_SHELLCHECK" ]; then
   printf 'fm-lint.sh: ShellCheck %s required for CI parity, found %s. Install %s with bin/fm-install-shellcheck.sh <destination-directory>.\n' \
     "$REQUIRED_SHELLCHECK" "$resolved" "$REQUIRED_SHELLCHECK" >&2
@@ -1195,6 +1200,8 @@ fi
 if [ "$ROOT_COUNT" -gt 0 ] && declare -F fm_test_slot_enter >/dev/null; then
   fm_test_slot_enter "$SELF" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
 fi
+fm_lint_announce_widening
+printf 'fm-lint.sh: ShellCheck %s (pinned %s)\n' "$resolved" "$REQUIRED_SHELLCHECK" >&2
 if [ "$FAST" -eq 1 ]; then
   printf 'fm-lint.sh: fast local mode; ShellCheck extended analysis disabled\n' >&2
 elif [ "$FOLLOW_SOURCES" -eq 0 ]; then
