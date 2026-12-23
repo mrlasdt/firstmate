@@ -11,7 +11,18 @@ set -u
 fm_live_gate default-on FM_PI_WORKER_STREAM_LIVE node pi jq
 
 PI_EXECUTABLE=$(command -v pi)
-PI_PACKAGE_DIR=$(node -e 'const fs=require("node:fs"),p=require("node:path"); console.log(p.resolve(p.dirname(fs.realpathSync(process.argv[1])),"../.."));' "$PI_EXECUTABLE")
+# An npm install links the executable into the package; Pi's managed install
+# puts a launcher script beside install/releases/<current-version> instead.
+PI_PACKAGE_DIR=$(node -e '
+const fs=require("node:fs"),p=require("node:path");
+const exe=fs.realpathSync(process.argv[1]);
+let dir=p.resolve(p.dirname(exe),"../..");
+if (!fs.existsSync(p.join(dir,"package.json"))) {
+  const agent=p.dirname(p.dirname(exe));
+  const release=fs.readFileSync(p.join(agent,"install/current-version"),"utf8").trim();
+  dir=p.join(agent,"install/releases",release,"node_modules/@earendil-works/pi-coding-agent");
+}
+console.log(dir);' "$PI_EXECUTABLE") || fail "Pi package directory unavailable"
 PI_VERSION=$(jq -r '.version' "$PI_PACKAGE_DIR/package.json") || fail "Pi package version unavailable"
 # shellcheck source=bin/fm-busy-lib.sh
 . "$ROOT/bin/fm-busy-lib.sh"

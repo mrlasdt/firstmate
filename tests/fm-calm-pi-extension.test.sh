@@ -139,6 +139,8 @@ render_export_dom() {
       "$chrome" \
       ${profile_arg[@]+"${profile_arg[@]}"} \
       --headless=new \
+      --use-mock-keychain \
+      --password-store=basic \
       --disable-gpu \
       --no-sandbox \
       --disable-dev-shm-usage \

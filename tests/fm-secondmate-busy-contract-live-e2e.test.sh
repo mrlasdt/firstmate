@@ -65,8 +65,8 @@ SH
   chmod +x "$dir/tmux"
 }
 
-install_sleeper() {  # <dir> <name> <real-bin>
-  local dir=$1 name=$2 real=$3
+install_sleeper() {  # <dir> <name> <real-bin> [turn-start-command]
+  local dir=$1 name=$2 real=$3 turn_start=${4:-:}
   mkdir -p "$dir"
   cat > "$dir/$name" <<SH
 #!/usr/bin/env bash
@@ -76,6 +76,7 @@ install_sleeper() {  # <dir> <name> <real-bin>
 case "\${1:-}" in
   --help|--version|-v|-V) exec $(printf '%q' "$real") "\$@" ;;
 esac
+$turn_start
 printf 'working\n'
 exec sleep 300
 SH
@@ -174,18 +175,26 @@ check_harness() {  # <harness>
   [ -n "$version" ] || version=unknown
   id="sm-$harness"
   case_dir="$LAB/$harness"
-  install_sleeper "$case_dir/sleeper" "$harness" "$bin"
+  state="$case_dir/primary/state"
+  # OpenCode 2 spawn succeeds only once the worker's plugin records the brief
+  # turn, so the pane writes that one record as the plugin would.
+  busy_source=fm-spawn
+  turn_start=:
+  if [ "$harness" = opencode ] && [ "$(printf '%s' "$version" | sed 's/^[^0-9]*//; s/\..*//')" -ge 2 ] 2>/dev/null; then
+    busy_source=opencode-plugin
+    turn_start=$(printf '%q ' "$ROOT/bin/fm-busy-event.sh" apply "$state" "$id" busy --current-gen --source "$busy_source" --event session-busy)
+  fi
+  install_sleeper "$case_dir/sleeper" "$harness" "$bin" "$turn_start"
   install_tmux_shim "$case_dir/shim"
   out=$(spawn_mate "$case_dir" "$id" "$harness" "$case_dir/sleeper" "$case_dir/shim" 2>&1) \
     || fail "$harness $version: secondmate spawn failed: $out"
-  state="$case_dir/primary/state"
   case "$harness" in
     claude|opencode|pi|pi-signed|omp) armed=1 ;;
   esac
   if [ "$armed" -eq 1 ]; then
     [ -f "$state/$id.busy-state" ] || fail "$harness $version: real tmux secondmate spawn did not arm the busy contract"
     out=$(fm_busy_classify tmux "firstmate:fm-$id" "$harness" "$id" "$state" 'working on the charter')
-    [ "$out" = "busy fm-spawn" ] || fail "$harness $version: a mid-turn tail classified '$out', not busy fm-spawn"
+    [ "$out" = "busy $busy_source" ] || fail "$harness $version: a mid-turn tail classified '$out', not busy $busy_source"
     [ ! -e "$state/$id.turn-ended" ] || fail "$harness $version: spawn touched the parent's turn-ended marker"
     real_harness_stays_up "$harness" "$version" "$case_dir" "$id" "$bin"
     pass "$harness $version: a tmux secondmate spawn arms a busy verdict the active-turn gate can see"

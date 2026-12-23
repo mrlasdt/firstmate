@@ -145,21 +145,32 @@ SH
     write_brief "$home" "$id"
     add_item "$home" "$id"
   done
-  # Injected memory: a 100 GB host, so the macOS memory level is the GB available.
+  # Injected memory: a 100 GB host, so the macOS memory level is the GB available,
+  # under normal pressure and never swapping, whatever this host is doing.
   cat > "$fakebin/sysctl" <<SH
 #!/usr/bin/env bash
 case "\${2:-}" in
   hw.memsize) echo 107374182400 ;;
   kern.memorystatus_level) cat "$case_dir/v/avail_gb" ;;
+  kern.memorystatus_vm_pressure_level) echo 1 ;;
   *) exec /usr/sbin/sysctl "\$@" ;;
 esac
 SH
-  chmod +x "$fakebin/sysctl"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "Swapins: 0."' > "$fakebin/vm_stat"
+  chmod +x "$fakebin/sysctl" "$fakebin/vm_stat"
   mkdir -p "$case_dir/proc"
   if [ -d /proc ] && [ -r /proc/loadavg ]; then
     for e in /proc/*; do
       n=${e##*/}
-      case "$n" in meminfo|stat|*[!0-9]*) [ "$n" = meminfo ] || [ "$n" = stat ] || ln -s "$e" "$case_dir/proc/$n" 2>/dev/null ;; esac
+      case "$n" in
+        meminfo|stat|vmstat|pressure) ;;
+        *[!0-9]*) ln -s "$e" "$case_dir/proc/$n" 2>/dev/null ;;
+      esac
+    done
+    printf 'pswpin 0\n' > "$case_dir/proc/vmstat"
+    mkdir -p "$case_dir/proc/pressure"
+    for n in cpu memory io; do
+      printf '%s avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' some full > "$case_dir/proc/pressure/$n"
     done
     # No cpu row, so this host's own CPU load reads unknown and never binds.
     grep '^btime' /proc/stat > "$case_dir/proc/stat" 2>/dev/null || true
