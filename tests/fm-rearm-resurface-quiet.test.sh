@@ -115,6 +115,7 @@ test_signal_rearm_resurface_handled_by_branch_and_deferred_durably() {
     || fail "signal rearm-resurface was not handled by branch: $(cat "$home/host.out" 2>/dev/null; cat "$home/state/.supervision-host.log" 2>/dev/null)"
   [ "$(grep -cv '^watcher: started pid=' "$home/host.out")" -eq 0 ] \
     || fail "signal rearm-resurface opened a main wake: $(cat "$home/host.out")"
+  assert_re '^watcher: (started|attached) pid=' "$home/host.out" "a handled first close lost the status line"
   assert_grep '"verdict":"routine"' "$home/state/branch-outcomes.jsonl" "branch did not record routine outcome"
 
   drained=$(FM_HOME="$home" "$ROOT/bin/fm-wake-drain.sh" 2>&1)

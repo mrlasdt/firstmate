@@ -303,7 +303,6 @@ TURN_ERRORS=
 # (header, OUTPUT) and left out of that cycle's close.
 READY_PENDING=1
 READY_LINE=
-READY_PRINTED=0
 
 log_line() {  # <text>
   local tmp
@@ -570,16 +569,15 @@ boundary_exit() {
 }
 
 # Print the first cycle's status line once the arm has written it in full.
-stream_ready_line() {
-  local complete line
-  complete=$(wc -l < "$ARM_OUT" 2>/dev/null | tr -d ' ')
+stream_ready_line() {  # <arm-output-file>
+  local out=$1 complete line
+  complete=$(wc -l < "$out" 2>/dev/null | tr -d ' ')
   case "$complete" in ''|0|*[!0-9]*) return 0 ;; esac
-  line=$(head -n "$complete" "$ARM_OUT" 2>/dev/null | grep -E -m 1 '^watcher: (started|attached) ' || true)
+  line=$(head -n "$complete" "$out" 2>/dev/null | grep -E -m 1 '^watcher: (started|attached) ' || true)
   [ -n "$line" ] || return 0
   printf '%s\n' "$line"
   READY_LINE=$line
   READY_PENDING=0
-  READY_PRINTED=1
 }
 
 # Warm-cache compaction (bin/fm-warm-compact-lib.sh owns the gate and the
@@ -668,7 +666,7 @@ await_close() {
   local i
   while fm_pid_alive "$ARM_PID"; do
     refresh_process "$ARM_PID"
-    [ "$READY_PENDING" -eq 0 ] || stream_ready_line
+    [ "$READY_PENDING" -eq 0 ] || stream_ready_line "$ARM_OUT"
     boundary_reached && return 1
     warm_compact_tick
     # Probe the arm's exit twice a second between POLL-cadence checks, without
@@ -680,13 +678,13 @@ await_close() {
     done
   done
   wait "$ARM_PID" 2>/dev/null || true
+  [ "$READY_PENDING" -eq 0 ] || stream_ready_line "$ARM_OUT"
   ARM_TEXT=$(cat "$ARM_OUT" 2>/dev/null || true)
   if [ -n "$READY_LINE" ]; then
     # Already printed: drop its first occurrence from this first close.
     ARM_TEXT=$(printf '%s\n' "$ARM_TEXT" | awk -v line="$READY_LINE" '!dropped && $0 == line { dropped = 1; next } { print }')
     READY_LINE=
   fi
-  READY_PENDING=0
   forget_process "$ARM_PID"
   rm -f "$ARM_OUT" 2>/dev/null || true
   CLOSED_ARM_PID=$ARM_PID
@@ -1280,9 +1278,6 @@ while :; do
     fi
     log_line "suppressed	empty-rearm-resurface	$REASON"
     ARM_TEXT=
-    # A first cycle that closed before its status line was printed still owes
-    # the owner that line, so the replacement cycle prints it.
-    [ "$READY_PRINTED" -eq 1 ] || READY_PENDING=1
     start_arm "$CLOSED_ARM_PID" || { echo "watcher: FAILED - the supervision host could not start a watcher cycle"; exit 1; }
     ARM_PID=$STARTED_ARM_PID
     ARM_OUT=$STARTED_ARM_OUT
@@ -1340,6 +1335,7 @@ while :; do
       exit_to_main "the handling handoff to the successor watcher could not be confirmed; this wake is yours"
     fi
   fi
+  [ "$READY_PENDING" -eq 0 ] || stream_ready_line "$SUCCESSOR_OUT"
 
   # The captain returned during that turn: the return brief was rendered
   # before its visible outcomes existed, so main relays them now, handled or not.
