@@ -1747,6 +1747,9 @@ SH
   chmod +x "$home/adapter-root/bin/fm-procevent-fixturechan.sh"
   run_captain "$home" bind fixture-src >/dev/null \
     || fail "could not bind the fixture channel"
+  # The capture leaves a successor listener re-running this source, which would
+  # keep writing into the fixture while cleanup removes it.
+  fm_test_track_procevent_home "$home" "$home/procevent-claims"
   PATH="$home/fakebin:$PATH" FM_ROOT_OVERRIDE="$home/adapter-root" FM_HOME="$home" \
     FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
     FM_PROCEVENT_CLAIM_ROOT="$home/procevent-claims" \
