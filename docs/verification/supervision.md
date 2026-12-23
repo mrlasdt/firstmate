@@ -591,6 +591,19 @@ The timeout hook trapped `TERM`, backgrounded `sleep 300`, waited, and on `TERM`
 | Control, exit 2 before the timeout | started +2, exited 2 at +12 | `Stop hook feedback` followed by the requested reply |
 | Timeout, exit 2 from the `TERM` handler | started +2, `TERM` and exit 2 at +32 | no `Stop hook feedback` and no reply, still idle at +111 |
 
+### Claude queues an asyncRewake into a running captain turn, 2026-12-22
+
+This supports the [Captain turn](../turnend-guard.md#captain-turn) wait in `bin/fm-claude-stop-autoarm.sh`.
+It was measured on Claude Code 2.1.355 on macOS arm64 with `FM_NOTIF_BURY_LIVE_E2E=1 tests/fm-notif-bury-fix-live-e2e.test.sh`, in an isolated clone and `FM_HOME` with the tracked `.claude/settings.json` hooks.
+The session is `claude -p --input-format stream-json`: a first turn, then a second turn that runs `sleep 30` before replying `ANSWER-FOR-CAPTAIN`, while the first arm closes with a wake 14 seconds into that second turn.
+
+| Code under test | Turn results in order |
+| --- | --- |
+| Before the wait (`f21d13ff`) | `CYCLE0`, then one second result `WAKE-ACK`: the wake was queued into the captain's turn and the answer was never a result |
+| With the wait | `CYCLE0`, `ANSWER-FOR-CAPTAIN`, then `WAKE-ACK` as its own third turn |
+
+The guard also fails when the wake did not close before the captain's turn ended, so a fast model cannot make it pass vacuously.
+
 ## Watcher continuity
 
 The cross-harness evidence combines the 2026-07-17 live pass with Claude's replacement Stop-owned path revalidated on 2026-09-21, all against isolated project and home state.
