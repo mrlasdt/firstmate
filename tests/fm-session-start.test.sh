@@ -976,15 +976,18 @@ EOF
 # Wait until <dir> holds <count> entries. Forty workers poll this at once, so
 # the count is a builtin glob rather than a find pipeline (no process per
 # poll), and the wait ends early once the directory is gone, the suite has
-# died, or FM_TEST_STUB_MAX_BLOCK_SECONDS has passed, so an interrupted run
-# cannot leave forty pollers spinning under init.
+# died, or no entry has arrived for FM_TEST_STUB_MAX_BLOCK_SECONDS, so an
+# interrupted run cannot leave forty pollers spinning under init. The bound is
+# on a stall, not on the whole wait: forty acquisitions queue on one lock, and a
+# holder that gave up while others still queued would be dead and reclaimable.
 lock_concurrency_barrier() {  # <dir> <count>
-  local dir=$1 want=$2 start=$SECONDS entries
+  local dir=$1 want=$2 start=$SECONDS seen=0 entries
   while [ -d "$dir" ] && kill -0 "$FM_TEST_SUITE_PID" 2>/dev/null \
     && [ $((SECONDS - start)) -lt "$FM_TEST_STUB_MAX_BLOCK_SECONDS" ]; do
     entries=("$dir"/*)
     [ -e "${entries[0]}" ] || entries=()
     [ "${#entries[@]}" -lt "$want" ] || return 0
+    [ "${#entries[@]}" -le "$seen" ] || { seen=${#entries[@]}; start=$SECONDS; }
     sleep 0.05
   done
   return 1
