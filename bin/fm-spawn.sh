@@ -7432,6 +7432,15 @@ elif [ "$KEEP_AI_TRAILERS" = 0 ]; then
   GIT_HOOKS_INSTALLED=1
 fi
 
+# A lane whose repository configures no commit identity takes this Firstmate
+# copy's neutral one, so git never builds it from the machine's user and host
+# name. Nothing happens when this copy has none (bin/fm-privacy-check.sh owns
+# the rules).
+if [ -x "$FM_ROOT/bin/fm-privacy-check.sh" ]; then
+  "$FM_ROOT/bin/fm-privacy-check.sh" identity "$WT" "$FM_ROOT" ||
+    echo "warning: could not set a neutral commit identity for $ID" >&2
+fi
+
 # Delivery posture recorded in meta so fm-teardown's safety check and the
 # validate/merge stages can branch on it. A ship task carries the explicit
 # per-task decision validated above; a secondmate's posture is fixed; a scout

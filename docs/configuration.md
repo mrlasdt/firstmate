@@ -13,6 +13,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), [freshness gate](#freshness-gate-configfm-ask-freshness), and [Calm preference](#calm-preference-configcalm) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) and [quiet secondmates](#quiet-secondmates-configquiet-secondmates) |
+| Keeping personal and work details out of pushes and commit identities | [Private words](#private-words-configprivate-words) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
 | Replies on GitHub issues the home opened | Enable [`config/contribution-issue-replies`](#issue-replies-configcontribution-issue-replies) only if you accept the prompt injection risk of letting anyone, including untrusted non-maintainers, wake the agent with a reply. |
 | Stopping idle workers while a PR awaits review, and cleanup on merge | [Park on review](#park-on-review) |
@@ -79,6 +80,22 @@ Other transient consumers retain their existing shell-relative behavior.
 
 `fm-spawn.sh` explicitly sets `FM_HOME` in the worker's environment on launch and relaunch, because a pane-owning daemon may not inherit the spawning process's current environment.
 Ship and scout workers receive the spawning process's resolved active home, including when `FM_HOME` is supplied only for that invocation; secondmates receive their own operational home.
+
+## Private words (config/private-words)
+
+The optional local, gitignored `config/private-words` file lists words that no push of this repository may publish, such as personal names, machine names, and employer terms.
+Keep it readable only by you (`chmod 600`) and never commit it.
+Each line is one term, matched without regard to ASCII case anywhere in a line; `word:<term>` matches a whole word only, for a term that is also part of ordinary words.
+Blank lines and lines starting with `#` are ignored.
+
+With the file present, a locked session start installs a `pre-push` hook in this repository, which all of its worktrees run, and in the local no-mistakes gate repository, so the pipeline's pushes are checked too.
+The hook refuses a push whose new commits, ref names, or annotated tag text hold a listed word, naming the commit, file, and line but never the word; [`bin/fm-privacy-check.sh`](../bin/fm-privacy-check.sh) owns exactly what it scans.
+With no list on the machine the hook says so in one line and lets the push through, and a home without the file installs nothing.
+
+The same session start gives this repository a repository-local `user.name` and `user.email` (the signed-in GitHub account's name and noreply address) when git has none configured, and each spawned lane whose repository has none takes a copy, so git never builds an identity from the machine's user and host name.
+A configured identity is kept, and global git config is never written.
+
+Not covered: `git push --no-verify`; pull request, issue, and comment text, and edits made through the forge's website or API; the contents of binary files; a copy of this repository on another machine that has no list; and any repository other than this one.
 
 ## Contribution review bots (config/contribution-review-bots)
 

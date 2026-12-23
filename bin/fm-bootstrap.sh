@@ -113,6 +113,10 @@
 #          The `code-root <file>` variant is a detect-only local check that runs
 #          even in a read-only session; detect_code_root_backlog_fork owns what
 #          it reports.
+#          With config/private-words present, a mutating run also installs the
+#          private-word push check and, on the network pass, sets a neutral
+#          commit identity for FM_ROOT (bin/fm-privacy-check.sh owns both); a
+#          failure prints one MISSING line. Detect-only skips both.
 #          Set FM_BOOTSTRAP_DETECT_ONLY=1 to skip the six MUTATING sweeps
 #          (backlog_record_reconcile, secondmate_sync,
 #          secondmate_liveness_sweep, secondmate_handoff_resume, x_mode_setup,
@@ -1541,6 +1545,11 @@ if [ "${FM_BOOTSTRAP_DETECT_ONLY:-0}" != 1 ] && local_phase; then
     fi
   fi
   startup_memory_budget_setup
+  # A home that keeps a private word list checks this repository's pushes.
+  if [ -f "$CONFIG/private-words" ]; then
+    FM_CONFIG_OVERRIDE="$CONFIG" "$SCRIPT_DIR/fm-privacy-check.sh" install "$FM_ROOT" ||
+      echo "MISSING: the private-word push check could not be installed; pushes from this Firstmate copy are not all checked"
+  fi
   if backlog_record_reconcile; then
     :
   else
@@ -2013,6 +2022,13 @@ if [ "${FM_BOOTSTRAP_DETECT_ONLY:-0}" != 1 ]; then
       __fm_timing_stamp=$(fm_timing_now_ms)
       fleet_sync
       fm_timing_record phase fleet-sync "$__fm_timing_stamp"
+    fi
+  fi
+  if network_phase && [ -f "$CONFIG/private-words" ]; then
+    # Reads the GitHub account, only while this copy configures no identity.
+    if network_sweep_authorized 'neutral commit identity'; then
+      "$SCRIPT_DIR/fm-privacy-check.sh" identity "$FM_ROOT" ||
+        echo "MISSING: no neutral commit identity is set for this Firstmate copy; git may name this machine in new commits"
     fi
   fi
   if network_phase; then
