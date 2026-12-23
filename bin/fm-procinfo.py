@@ -177,8 +177,7 @@ def main():
         # hand the two routes different facts about one process.
         return 1
     comm = _ps_visible(argv[0])
-    while argv and not argv[-1]:
-        argv.pop()
+    # ps keeps the separator before each trailing empty element.
     args = _ps_visible(b" ".join(argv))
     sys.stdout.buffer.write(b"%d\t%s\t%s\n" % (ppid, comm, args))
     return 0

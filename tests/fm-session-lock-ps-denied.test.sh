@@ -798,7 +798,11 @@ test_helper_identity_matches_ps_route() {
 test_procinfo_helper_survives_empty_argv_element() {
   command -v python3 >/dev/null 2>&1 \
     || { pass "empty argv element: python3 absent, skipped"; return; }
-  local shape marker child i got expected args suffix
+  local shape marker child i got expected args suffix one two
+  # macOS ps keeps the separator before each trailing empty element; the Linux
+  # route drops them.
+  one='' two=''
+  [ "$(uname -s)" != Darwin ] || { one=' '; two='  '; }
   for shape in one two middle space; do
     marker="$TMP_ROOT/empty-$shape-ready"
     python3 -c 'import os, sys
@@ -821,7 +825,8 @@ os.execv(sys.executable, [sys.executable, "-c", "import sys,time; open(sys.argv[
     [ "$got" = "$expected" ] || fail "$shape argv routes disagree: provider '$got', ps '$expected'"
     args=${got##*$'\t'}
     case "$shape" in
-      one|two) suffix='--resume' ;;
+      one) suffix="--resume$one" ;;
+      two) suffix="--resume$two" ;;
       middle) suffix='aa  bb' ;;
       space) suffix='tail ' ;;
     esac
@@ -830,7 +835,7 @@ os.execv(sys.executable, [sys.executable, "-c", "import sys,time; open(sys.argv[
       *) fail "$shape argv lost element spacing: '$args'" ;;
     esac
   done
-  pass "trailing empty argv elements are dropped; interior empties and argument spaces survive"
+  pass "empty argv elements and argument spaces read as ps spells them"
 }
 
 test_unreadable_owner_refuses_acquisition() {
