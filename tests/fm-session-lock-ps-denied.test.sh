@@ -684,9 +684,9 @@ test_procinfo_helper_fails_closed() {
 # control byte, in place, with every printable and UTF-8 byte intact, so
 # a byte-for-byte comparison here would pin one procps build instead of
 # the rule and fail on the other. A route that spells control bytes with
-# characters ps itself prints (BSD and the macOS provider render them as
-# ^I / ^J) keeps them through the fold, which is why this touches only
-# the space and non-printable bytes.
+# characters ps itself prints (the macOS provider spells them as that
+# host's ps does, ^I / ^J or \011 / \012) keeps them through the fold,
+# which is why this touches only the space and non-printable bytes.
 normalize_control_bytes() {  # <text>
   printf '%s' "$1" \
     | LC_ALL=C tr -c '\040-\176\200-\377' '?' \
@@ -721,8 +721,8 @@ os.execv(sys.executable, [os.fsencode(sys.executable), b"-c", b"import sys,time;
   # Non-vacuity: every fixture word that sits around a control byte must
   # still arrive from both routes, so a route that swallowed that text
   # cannot pass by matching a loss on the other route. The words are
-  # asserted without their placeholder, because a BSD ps and the macOS
-  # provider spell it ^I / ^J while a Linux one spells it as one byte.
+  # asserted without their placeholder, because macOS spells it as
+  # printable characters while a Linux ps spells it as one byte.
   local word
   for word in tab newline high; do
     case $got in
