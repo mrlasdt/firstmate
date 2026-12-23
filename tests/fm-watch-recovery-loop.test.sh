@@ -234,9 +234,10 @@ async function waitFor(predicate, description) {
 async function command(script, ...args) {
   return exec("bash", [`${root}/bin/${script}`, ...args], { env: { ...process.env, FM_ROOT_OVERRIDE: root } });
 }
+// A choice-only result owes no page reply, so `handled` below closes it directly.
 function capture(seq) {
   mkdirSync(`${state}/procevent-inbox`, { recursive: true });
-  writeFileSync(`${state}/procevent-inbox/review.${seq}.result`, "session:\n  status: feedback\nprompts[1]{tag,prompt}:\n  feedback,repair\n", { mode: 0o600 });
+  writeFileSync(`${state}/procevent-inbox/review.${seq}.result`, "session:\n  status: feedback\nprompts[1]{tag,prompt}:\n  choice,repair\n", { mode: 0o600 });
   writeFileSync(`${state}/procevent-inbox/review.${seq}.adapter`, "lavish\n", { mode: 0o600 });
 }
 writeFileSync(`${state}/.lock`, `${process.pid}\n`);
