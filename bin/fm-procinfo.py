@@ -154,7 +154,10 @@ def _ps_visible(raw):
     with ps's flags under the caller's locale: which bytes come out literal or
     escaped, and how, differs between macOS releases and between locales.
     """
-    locale.setlocale(locale.LC_CTYPE, "")
+    try:
+        locale.setlocale(locale.LC_CTYPE, "")
+    except locale.Error:
+        pass
     out = ctypes.create_string_buffer(len(raw) * 4 + 1)
     libc().strvis(out, raw, VIS_PS)
     return out.value
