@@ -131,7 +131,7 @@ add_item() {  # <kind> <commit> <file> <line> <text>
 }
 
 log_commits() {  # <git log arguments...>
-  git -c core.quotePath=false log --no-walk=unsorted --stdin --no-color --no-show-signature \
+  git -c core.quotePath=false -c log.showRoot=true log --no-walk=unsorted --stdin --no-color --no-show-signature \
     --encoding=UTF-8 "$@" <"$TMP/commits"
 }
 
@@ -156,7 +156,7 @@ scan_commits() {
   ' "$TMP/log" || return 1
 
   log_commits --format='%x01%h' -p --diff-merges=remerge --no-renames --no-ext-diff \
-    --no-textconv --unified=0 --src-prefix=a/ --dst-prefix=b/ >"$TMP/log" || return 1
+    --no-textconv --unified=0 --inter-hunk-context=0 --submodule=short --src-prefix=a/ --dst-prefix=b/ >"$TMP/log" || return 1
   LC_ALL=C awk -v where="$TMP/where" -v text="$TMP/text" '
     /^\001/ { commit = substr($0, 2); hunk = 0; next }
     /^diff --git / { hunk = 0; file = ""; next }

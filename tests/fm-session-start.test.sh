@@ -2850,11 +2850,11 @@ EOF
 }
 
 # Reproduces the 4-8 Dec 2026 secondmate stall and silent failure:
-#   - prep-like: standalone clone behind primary's main
+#   - clone-like: standalone clone behind primary's main
 #   - ledger-like & garden-like: linked worktrees detached at a pre-squash
 #     merge commit whose files were touched again on main (clean, diverged)
 #   - broken data/bin/fleet-bearings.sh calling a missing target script
-# Verifies end-to-end that session start converges prep-like to main, reports
+# Verifies end-to-end that session start converges clone-like to main, reports
 # ledger-like, garden-like, and broken data/bin/fleet-bearings.sh on every
 # session start (normal, --reemit, and read-only), and does not false-alarm on
 # valid data/bin scripts or converged mates.
@@ -2894,18 +2894,18 @@ SH
   c1=$(git -C "$root" rev-parse HEAD)
 
   # Standalone clone behind main (clone-mate shape).
-  git clone -q "$root" "$w/prep-like"
-  printf 'prep-like\n' > "$w/prep-like/.fm-secondmate-home"
-  mkdir -p "$w/prep-like/data" "$w/prep-like/state" "$w/prep-like/config" "$w/prep-like/projects"
+  git clone -q "$root" "$w/clone-like"
+  printf 'clone-like\n' > "$w/clone-like/.fm-secondmate-home"
+  mkdir -p "$w/clone-like/data" "$w/clone-like/state" "$w/clone-like/config" "$w/clone-like/projects"
 
   # Upstream-like branch + pre-squash merge commit d1 (9936e1b4 shape).
-  git -C "$root" checkout -q -b upstream-prep "$c1"
+  git -C "$root" checkout -q -b upstream-like "$c1"
   printf 'upstream\n' > "$root/UPSTREAM.md"
   git -C "$root" add UPSTREAM.md
   git -C "$root" commit -qm upstream-tip
   git -C "$root" checkout -q -b pre-squash "$c1"
   printf 'v1-merged\n' > "$root/AGENTS.md"
-  git -C "$root" merge -q --no-ff --no-commit upstream-prep >/dev/null 2>&1 || true
+  git -C "$root" merge -q --no-ff --no-commit upstream-like >/dev/null 2>&1 || true
   git -C "$root" add -A
   git -C "$root" commit -qm "pre-squash merge"
   d1=$(git -C "$root" rev-parse HEAD)
@@ -2927,11 +2927,11 @@ SH
 
   # Register all three mates + write live metas.
   {
-    printf -- '- prep-like - prep (home: %s/prep-like; scope: prep; projects: p; added 2026-11-22)\n' "$w"
+    printf -- '- clone-like - clone (home: %s/clone-like; scope: clone; projects: p; added 2026-11-22)\n' "$w"
     printf -- '- ledger-like - ledger (home: %s/ledger-like; scope: ledger; projects: m; added 2026-10-29)\n' "$w"
     printf -- '- garden-like - garden (home: %s/garden-like; scope: garden; projects: s; added 2026-11-18)\n' "$w"
   } > "$home/data/secondmates.md"
-  fm_write_secondmate_meta "$home/state/prep-like.meta" "$w/prep-like" "firstmate:fm-prep-like" codex
+  fm_write_secondmate_meta "$home/state/clone-like.meta" "$w/clone-like" "firstmate:fm-clone-like" codex
   fm_write_secondmate_meta "$home/state/ledger-like.meta" "$w/ledger-like" "firstmate:fm-ledger-like" codex
   fm_write_secondmate_meta "$home/state/garden-like.meta" "$w/garden-like" "firstmate:fm-garden-like" codex
 
@@ -2951,8 +2951,8 @@ SH
   wait_for_network_stage "$home" "$root" \
     || fail "deferred network stage did not finish"
 
-  [ "$(git -C "$w/prep-like" rev-parse HEAD)" = "$c2" ] \
-    || fail "standalone clone prep-like did not converge to primary HEAD $c2 (at $(git -C "$w/prep-like" rev-parse HEAD))"
+  [ "$(git -C "$w/clone-like" rev-parse HEAD)" = "$c2" ] \
+    || fail "standalone clone clone-like did not converge to primary HEAD $c2 (at $(git -C "$w/clone-like" rev-parse HEAD))"
   [ "$(git -C "$w/ledger-like" rev-parse HEAD)" = "$d1" ] \
     || fail "diverged ledger-like moved unexpectedly"
   [ "$(git -C "$w/garden-like" rev-parse HEAD)" = "$d1" ] \
@@ -2962,8 +2962,8 @@ SH
   assert_not_contains "$out" "SECONDMATE_STALE" \
     "the pre-sync local pass reported a mate the sync had not yet had a chance to converge"
   report=$(network_stage_report "$home" "$root")
-  assert_not_contains "$report" "SECONDMATE_STALE: secondmate prep-like" \
-    "session start reported fast-forwardable prep-like that its own sync converged"
+  assert_not_contains "$report" "SECONDMATE_STALE: secondmate clone-like" \
+    "session start reported fast-forwardable clone-like that its own sync converged"
   assert_contains "$(printf '%s\n' "$report" | grep "^SECONDMATE_STALE: secondmate ledger-like ")" "(diverged; reconciliation required" \
     "session start did not name diverged ledger-like with its reason"
   assert_contains "$(printf '%s\n' "$report" | grep "^SECONDMATE_STALE: secondmate garden-like ")" "(diverged; reconciliation required" \
@@ -2975,7 +2975,7 @@ SH
 
   # Context re-emit must STILL report the diverged mates and broken wrapper
   # even though --reemit overwrites the network probe status, and must NOT
-  # report prep-like now that it converged.
+  # report clone-like now that it converged.
   reemit=$(FM_HOME="$home" FM_ROOT_OVERRIDE="$root" FM_FAKE_HARNESS_PID=$$ PATH="$fakebin:$BASE_PATH" \
     env -u CLAUDECODE -u PI_CODING_AGENT -u FM_PI_HARNESS -u GROK_AGENT \
     "$SESSION_START" --reemit)
@@ -2983,8 +2983,8 @@ SH
     "--reemit dropped stale mate ledger-like"
   assert_contains "$reemit" "SECONDMATE_STALE: secondmate garden-like" \
     "--reemit dropped stale mate garden-like"
-  assert_not_contains "$reemit" "SECONDMATE_STALE: secondmate prep-like" \
-    "--reemit reported already-converged prep-like as stale"
+  assert_not_contains "$reemit" "SECONDMATE_STALE: secondmate clone-like" \
+    "--reemit reported already-converged clone-like as stale"
   assert_contains "$reemit" "DATA_BIN: $home/data/bin/fleet-bearings.sh" \
     "--reemit dropped broken data/bin wrapper"
   assert_not_contains "$reemit" "DATA_BIN: $home/data/bin/ok.sh" \

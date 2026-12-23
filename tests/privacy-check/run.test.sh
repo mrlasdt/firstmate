@@ -176,6 +176,26 @@ test_space_after_word_prefix_is_not_part_of_the_term() {
   pass "privacy check: space after word: is not part of the term"
 }
 
+test_user_log_settings_do_not_change_the_scan() {
+  new_case settings
+  g config log.showRoot false
+  g config diff.interHunkContext 3
+  commit_file b.txt $'one\ntwo\nthree'
+  g push -q origin HEAD:refs/heads/main
+  g fetch -q origin
+  commit_file b.txt $'ONE\ntwo\nzanzibar'
+  push_topic
+  assert_refused "b.txt line 3" "changed lines close together"
+
+  g checkout -q --orphan rewritten
+  g rm -rqf .
+  commit_file zanzibar.txt zanzibar
+  push_topic rewritten
+  assert_refused "a file whose name holds a private word line 1" "file in a first commit"
+  assert_contains "$OUT" "the name of an added file" "file name in a first commit"
+  pass "privacy check: the user's log and diff settings do not change the scan"
+}
+
 test_missing_list_says_so_and_passes() {
   new_case nolist
   rm "$FM_HOME/config/private-words"
@@ -429,6 +449,7 @@ test_refuses_message_identity_branch_and_file_name
 test_refuses_merge_resolution_and_tag_text
 test_passes_clean_and_already_published_history
 test_space_after_word_prefix_is_not_part_of_the_term
+test_user_log_settings_do_not_change_the_scan
 test_missing_list_says_so_and_passes
 test_covers_linked_worktrees_and_the_gate_clone
 test_install_keeps_a_foreign_hook
