@@ -2367,8 +2367,8 @@ test_roots_sidecar_records_per_root_lifecycle() {
       || fail "the sidecar did not record the perl timing mechanism"
     grep -q $'^meta\troot_deadline_seconds\t1200$' "$roots_log" \
       || fail "the sidecar did not record the root deadline"
-    grep -q $'^meta\troot_memory_limit_kib\t8388608$' "$roots_log" \
-      || fail "the sidecar did not record the Darwin RSS memory limit"
+    grep -q $'^meta\troot_memory_limit_kib\t6291456$' "$roots_log" \
+      || fail "the sidecar did not record the Darwin memory limit"
   else
     grep -q $'^meta\tbounds_enforced\t0$' "$roots_log" \
       || fail "the sidecar did not record the unenforced bounds state"

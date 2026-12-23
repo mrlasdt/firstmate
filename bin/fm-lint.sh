@@ -89,8 +89,8 @@
 # named error, so a required-bounds run never lints uncapped. Without
 # FM_LINT_REQUIRE_BOUNDS, Linux local developer lint runs each root in its own
 # ShellCheck process unbounded; on macOS (Darwin), where ulimit -v cannot be
-# applied, local runs still enforce a per-root resident-memory ceiling
-# (FM_LINT_ROOT_RSS_KIB, default 8388608 = 8 GiB) by polling the root's process
+# applied, local runs still enforce a per-root physical-footprint ceiling
+# (FM_LINT_ROOT_RSS_KIB, default 6291456 = 6 GiB) by polling the root's process
 # group through bin/fm-timeout-lib.sh and stopping it past the ceiling.
 #
 # If a source-following root exits with a memory failure, it is retried once
@@ -1226,7 +1226,7 @@ fi
 # any root starts; failed checks refuse with a named error. A required-bounds run
 # never lints uncapped. Without it each root still runs alone in its own
 # ShellCheck process for local developer lint: unbounded on Linux, and on macOS
-# under the FM_LINT_ROOT_RSS_KIB resident-memory ceiling set below.
+# under the FM_LINT_ROOT_RSS_KIB physical-footprint ceiling set below.
 ROOT_SECONDS=${FM_LINT_ROOT_SECONDS:-1200}
 ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # 12 GiB of virtual address space per analysis process. ulimit -v caps
@@ -1258,16 +1258,17 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # and the full bin/fm-watch.sh fan-out multiplies those. The graph already
 # carries deliberate undirected sources that stop re-expansion, so no small
 # structural change cuts it without narrowing source-following, which this
-# script must not do. Measured on a 24 GB Mac with two workers: 600 s wall,
-# worker_rss_sum_kib=8676656. Single worker with the RSS ceiling: 283 s wall,
-# tests/fm-launch-prompt-signals-live-e2e.test.sh peaks 7137360 KiB in 221 s,
-# tests/fm-stat-shadowing.test.sh reaches 8670320 KiB, trips the ceiling, and
-# falls back (memory-fallback) in 62 s. The 8 GiB ceiling is therefore a
-# backstop against swap exhaustion, not a few-GB peak target: one worker
-# bounds the sum, but a single heavy root can still reach 7-8 GiB.
+# script must not do.
 ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
-# Resident-memory ceiling (8 GiB) for macOS, where ulimit -v is unavailable.
-ROOT_RSS_KIB=${FM_LINT_ROOT_RSS_KIB:-8388608}
+# Footprint ceiling (6 GiB) for macOS, where ulimit -v is unavailable. The
+# Mac this is sized for has 24 GB and other work to run; two lint runs can hold
+# a host test slot each, so the ceiling keeps their sum at half the machine. It
+# is a backstop against swap exhaustion, not a peak target: fm-watch.sh,
+# fm-spawn.sh, fm-teardown.sh, fm-stat-shadowing.test.sh and
+# fm-launch-prompt-signals-live-e2e.test.sh all pass it with source following
+# (measured 2026-12-23, still growing when stopped), so here they are checked by
+# the no-source retry and CI judges their cross-file codes.
+ROOT_RSS_KIB=${FM_LINT_ROOT_RSS_KIB:-6291456}
 for bound_pair in \
   "FM_LINT_ROOT_SECONDS=$ROOT_SECONDS" \
   "FM_LINT_ROOT_GRACE=$ROOT_GRACE" \
