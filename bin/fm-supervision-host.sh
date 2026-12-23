@@ -23,11 +23,13 @@
 #
 # OUTPUT, the contract every owner reads. The first cycle's status line
 # ("watcher: started ..." or "watcher: attached ...") is printed as soon as the
-# arm prints it, so an owner that waits for arm readiness sees it at once;
-# everything else is printed in one write when the host exits: the close as
-# the arm printed it (without that status line), then any "supervision-host:"
-# lines. A "supervision-host:" line is a wake in its own right (the park
-# boundary prints nothing else); "supervision-host stood down: ..." means this
+# arm prints it, so an owner that waits for arm readiness sees it at once. If
+# that cycle closes without one and the host takes the close itself, the next
+# cycle's status line is printed instead. Everything else is printed in one
+# write when the host exits: the close as the arm printed it (without that
+# status line), then any "supervision-host:" lines. A "supervision-host:" line
+# is a wake in its own right (the park boundary prints nothing else);
+# "supervision-host stood down: ..." means this
 # session or generation no longer owns supervision and the owner stands down
 # silently; an exit status above 128, or no output at all, means the host
 # itself died and the owner retries it. Any other close is judged exactly as
@@ -568,7 +570,7 @@ boundary_exit() {
   exit 0
 }
 
-# Print the first cycle's status line once the arm has written it in full.
+# Print the status line (header, OUTPUT) once the arm has written it in full.
 stream_ready_line() {  # <arm-output-file>
   local out=$1 complete line
   complete=$(wc -l < "$out" 2>/dev/null | tr -d ' ')
