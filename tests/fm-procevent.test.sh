@@ -375,6 +375,10 @@ assert_contains "$mode" 600 "the captured result is private"
 assert_grep 'payload one' "$RESULT" "the captured result holds the source output verbatim"
 assert_grep 'lavish' "${RESULT%.result}.adapter" "the captured result retains its immutable adapter"
 assert_absent "${RESULT%.result}.handled" "publication alone never marks a result handled"
+# A captured result chains a successor listener, and one whose source returns at
+# once captures again every second, holding its source lock ever longer. The home
+# sweeps below lock every claim in this suite, so such a case retires its source.
+pe "$H1" retire src-one >/dev/null
 
 # --- a home spelled through a symlinked ancestor still runs its sources ------
 # Such a home must run process-event sources exactly like a physically spelled
@@ -399,6 +403,7 @@ SYM_RESULT=$(first_result "$HSYM" symlinked-src || true)
 assert_grep 'symlinked payload' "$SYM_RESULT" \
   "the symlinked-ancestor home captures the source output verbatim"
 pass "a home reached through a symlinked ancestor runs its sources normally"
+pe "$HSYM" retire symlinked-src >/dev/null
 
 # --- the public start boundary establishes generation group ownership -------
 HPG="$TMP_ROOT/hpg"; new_home "$HPG"
@@ -415,6 +420,7 @@ direct_group=$(ps -o pgid= -p "$direct_leader" 2>/dev/null | tr -d '[:space:]')
 wait "$direct_runner" || fail "direct start failed after its source completed"
 assert_contains "$(cat "$TMP_ROOT/direct-start.out")" "captured:" "direct start captures its result"
 pass "public start owns the process group recorded by its claim"
+pe "$HPG" retire direct-src >/dev/null
 
 SHARED_TRIGGER="$TMP_ROOT/shared-trigger"
 SHARED_SIBLING="$TMP_ROOT/shared-sibling"
@@ -2329,6 +2335,7 @@ out=$(pe "$HC_NEW" start cross-home-src)
 assert_contains "$out" "captured:" "a second home can replace a stale source owner"
 assert_absent "$HC_OLD_STATE/procevent/.cross-home-src.cross-home-token.output" "cross-home reclaim removes the old generation's recorded staging file"
 pass "cross-home stale recovery removes abandoned output from the old state directory"
+pe "$HC_NEW" retire cross-home-src >/dev/null
 
 HR="$TMP_ROOT/hr"; new_home "$HR"
 RACE_TRIGGER="$TMP_ROOT/race-trigger"
