@@ -218,7 +218,6 @@ test_idle_engine_conversation_is_compacted_once_across_hosts() {
     fi
     [ "$(compact_calls "$home")" = 1 ] || fail "warm-compact: run $run compacted the same idle episode again"
     stop_home_processes "$home"
-    wait_until 100 host_exited "$home" || true
   done
   pass "host: an idle engine conversation is compacted once across hosts"
 }

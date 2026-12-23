@@ -450,8 +450,9 @@ test_claude_stop_hook_runs_the_host_without_the_file_and_off_opts_out() {
   assert_re '	handled	turn=[^	]*	posture=attended	' "$home/state/.supervision-host.log" "the ledger must record the attended turn"
   [ ! -s "$home/hook.rc" ] || fail "a routine attended wake on a Claude home without the file reached main: $(cat "$home/hook.err")"
   watcher_live "$home" || fail "default-on: the host is not parked on a live successor"
-  : > "$home/session.stop"
   stop_home_processes "$home"
+  wait_until 300 grep -qs 'stand-down	this session does not own supervision' "$home/state/.supervision-host.log" \
+    || fail "default-on: the ended session's stopped host was replaced by one that did not stand down: $(cat "$home/state/.supervision-host.log")"
 
   home=$(make_primary_home hook-opted-out)
   : > "$home/config/supervision-host-off"
@@ -466,7 +467,6 @@ test_claude_stop_hook_runs_the_host_without_the_file_and_off_opts_out() {
   assert_absent "$home/state/.supervision-host.log" "a home opted out by config/supervision-host-off must never run the host"
   assert_absent "$home/state/.host-mirror.jsonl" "a home opted out by config/supervision-host-off must mirror nothing"
   [ "$(engine_calls "$home")" -eq 0 ] || fail "a home opted out by config/supervision-host-off ran an engine turn"
-  : > "$home/session.stop"
   stop_home_processes "$home"
   pass "host+hook: a Claude home without config/supervision-host runs the host at the default engine, and an off file restores the plain arm"
 }
