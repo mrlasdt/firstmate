@@ -503,7 +503,7 @@ test_local_secondmate_answer_marked_and_closed() {
   pass "fm-send --resolve-key: a marked local-secondmate answer closes with the plain answer text"
 }
 
-# Replay of the 2 Dec S71/S72/S73 answer relayed to a local secondmate, sent
+# Replay of one S71/S72/S73 answer relayed to a local secondmate, sent
 # the way the header asks: one message per decision, each with its own key and
 # its own long text. Each close line must point, right after the key, at a full
 # copy of that send's text that still exists after the worker handles the
@@ -514,27 +514,27 @@ test_one_send_per_code_replay_keeps_own_text_and_msg_pointer() {
   dir="$TMP_ROOT/percode"; mkdir -p "$dir"
   fb=$(make_stubs "$dir"); log="$dir/send.log"
   home=$(setup_home percode)
-  fm_write_secondmate_meta "$home/state/sandbox-mate.meta" "$home" "sess:fm-sandbox-mate"
+  fm_write_secondmate_meta "$home/state/garden-mate.meta" "$home" "sess:fm-garden-mate"
   {
-    printf 'needs-decision [key=s71-handbook-publish]: S71 publish the handbook main page\n'
-    printf 'needs-decision [key=s72-apac-jpm]: S72 APAC JPM previous-day files\n'
-    printf 'needs-decision [key=s73-l-stocks-more]: S73 more l_stocks topics\n'
-  } > "$home/state/sandbox-mate.status"
-  s71="S71 a - publish the handbook main page yourself, then create the 19 report pages under it as drafts only the owner sees; keep the page titles as the report names and do not share any of them until the owner has read the main page and approved the layout in main chat."
-  s72="S72 c - first find out when JPM's previous-day files land, before any code; your SSH to ny5-dtltrad03 was denied, but this morning's l_stocks write reached that host through aiagent, so try that route first, and ask at the first blocker with options rather than guessing a schedule."
-  s73="S73 - the status line already closes with the owner's topic answer, which you applied; keep the half list as written, add no further l_stocks topics, and report only if a topic in that list turns out to have no data behind it."
-  keys=(s71-handbook-publish s72-apac-jpm s73-l-stocks-more)
+    printf 'needs-decision [key=s71-guide-publish]: S71 publish the garden guide front page\n'
+    printf 'needs-decision [key=s72-north-log]: S72 north bed watering log\n'
+    printf 'needs-decision [key=s73-seed-list-more]: S73 more seed_list topics\n'
+  } > "$home/state/garden-mate.status"
+  s71="S71 a - publish the garden guide front page yourself, then create the 19 chapter pages under it as drafts only the owner sees; keep the page titles as the chapter names and do not share any of them until the owner has read the front page and approved the layout in main chat."
+  s72="S72 c - first find out when the north bed's watering log lands, before any code; your login to the shed computer was denied, but this morning's seed_list write reached that computer through the helper account, so try that route first, and ask at the first blocker with options rather than guessing a schedule."
+  s73="S73 - the status line already closes with the owner's topic answer, which you applied; keep the half list as written, add no further seed_list topics, and report only if a topic in that list turns out to have no data behind it."
+  keys=(s71-guide-publish s72-north-log s73-seed-list-more)
   texts=("$s71" "$s72" "$s73")
 
   for n in 0 1 2; do
-    run_send "$fb" "$home" "$log" fm-sandbox-mate --resolve-key "${keys[$n]}" "${texts[$n]}"; rc=$?
+    run_send "$fb" "$home" "$log" fm-garden-mate --resolve-key "${keys[$n]}" "${texts[$n]}"; rc=$?
     expect_code 0 "$rc" "the answer send for ${keys[$n]} should succeed"
   done
 
   for n in 0 1 2; do
     k=${keys[$n]}; text=${texts[$n]}
-    line=$(grep -F "resolved [key=$k]" "$home/state/sandbox-mate.status" || true)
-    [ -n "$line" ] || fail "key $k was not closed: $(cat "$home/state/sandbox-mate.status")"
+    line=$(grep -F "resolved [key=$k]" "$home/state/garden-mate.status" || true)
+    [ -n "$line" ] || fail "key $k was not closed: $(cat "$home/state/garden-mate.status")"
     [ "${#line}" -le "$FM_LINE_CAP_DEFAULT" ] \
       || fail "the close line for $k exceeds the one-line status cap (${#line}): $line"
     path=$(printf '%s\n' "$line" | sed -nE 's/^resolved \[key=[^]]*\]( \[at=[0-9]+\])?: msg=([^ ]+) answered: .*/\2/p')
@@ -549,16 +549,16 @@ test_one_send_per_code_replay_keeps_own_text_and_msg_pointer() {
   done
 
   # The worker handling the messages (moving them to handled/) must not break a pointer.
-  mkdir -p "$home/state/sandbox-mate.inbox/handled"
-  mv "$home/state/sandbox-mate.inbox/"*.msg "$home/state/sandbox-mate.inbox/handled/"
-  line=$(grep -F 'resolved [key=s72-apac-jpm]' "$home/state/sandbox-mate.status")
+  mkdir -p "$home/state/garden-mate.inbox/handled"
+  mv "$home/state/garden-mate.inbox/"*.msg "$home/state/garden-mate.inbox/handled/"
+  line=$(grep -F 'resolved [key=s72-north-log]' "$home/state/garden-mate.status")
   path=$(printf '%s\n' "$line" | sed -nE 's/.*: msg=([^ ]+) answered: .*/\1/p')
   [ -f "$path" ] || fail "the msg= pointer broke once the worker handled the message: $path"
   text=$(printf '%s\n' "$line" | sed -E 's/.*: msg=[^ ]+ answered: //')
   case "$text" in
-    *"S71"*|*"handbook"*) fail "S72's close line carries S71's text: $line" ;;
+    *"S71"*|*"guide"*) fail "S72's close line carries S71's text: $line" ;;
   esac
-  line=$(grep -F 'resolved [key=s73-l-stocks-more]' "$home/state/sandbox-mate.status")
+  line=$(grep -F 'resolved [key=s73-seed-list-more]' "$home/state/garden-mate.status")
   text=$(printf '%s\n' "$line" | sed -E 's/.*: msg=[^ ]+ answered: //')
   case "$text" in
     *"S71"*|*"S72"*) fail "S73's close line carries another code's text: $line" ;;
@@ -577,18 +577,18 @@ test_two_keys_one_send_record_the_same_whole_text() {
   dir="$TMP_ROOT/twokeys"; mkdir -p "$dir"
   fb=$(make_stubs "$dir"); log="$dir/send.log"
   home=$(setup_home twokeys)
-  fm_write_secondmate_meta "$home/state/sandbox-mate.meta" "$home" "sess:fm-sandbox-mate"
+  fm_write_secondmate_meta "$home/state/garden-mate.meta" "$home" "sess:fm-garden-mate"
   {
     printf 'needs-decision [key=s71-x]: S71 publish now?\n'
     printf 'needs-decision [key=s72-y]: S72 wait for files?\n'
-  } > "$home/state/sandbox-mate.status"
+  } > "$home/state/garden-mate.status"
   answer="S71 a - publish, S72 b - wait"
 
-  run_send "$fb" "$home" "$log" fm-sandbox-mate --resolve-key s71-x --resolve-key s72-y "$answer"; rc=$?
+  run_send "$fb" "$home" "$log" fm-garden-mate --resolve-key s71-x --resolve-key s72-y "$answer"; rc=$?
   expect_code 0 "$rc" "a two-key send should succeed"
-  line_x=$(grep -F 'resolved [key=s71-x]' "$home/state/sandbox-mate.status" || true)
-  line_y=$(grep -F 'resolved [key=s72-y]' "$home/state/sandbox-mate.status" || true)
-  [ -n "$line_x" ] && [ -n "$line_y" ] || fail "both keys should close: $(cat "$home/state/sandbox-mate.status")"
+  line_x=$(grep -F 'resolved [key=s71-x]' "$home/state/garden-mate.status" || true)
+  line_y=$(grep -F 'resolved [key=s72-y]' "$home/state/garden-mate.status" || true)
+  [ -n "$line_x" ] && [ -n "$line_y" ] || fail "both keys should close: $(cat "$home/state/garden-mate.status")"
   path_x=$(printf '%s\n' "$line_x" | sed -nE 's/.*: msg=([^ ]+) answered: .*/\1/p')
   path_y=$(printf '%s\n' "$line_y" | sed -nE 's/.*: msg=([^ ]+) answered: .*/\1/p')
   [ -n "$path_x" ] && [ -f "$path_x" ] || fail "s71-x has no existing msg= copy: $line_x"

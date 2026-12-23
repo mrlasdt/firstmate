@@ -7432,6 +7432,16 @@ elif [ "$KEEP_AI_TRAILERS" = 0 ]; then
   GIT_HOOKS_INSTALLED=1
 fi
 
+# A lane or home that is a copy of Firstmate's own repository gets this copy's
+# private-word push check and neutral commit identity (bin/fm-privacy-check.sh
+# owns the rules). Other projects are left alone.
+if [ -x "$FM_ROOT/bin/fm-privacy-check.sh" ] && fm_role_self_repo "$WT" "$FM_ROOT"; then
+  FM_CONFIG_OVERRIDE="$CONFIG" "$FM_ROOT/bin/fm-privacy-check.sh" install "$WT" "$FM_ROOT" ||
+    echo "warning: could not install the private-word push check for $ID" >&2
+  FM_CONFIG_OVERRIDE="$CONFIG" "$FM_ROOT/bin/fm-privacy-check.sh" identity "$WT" "$FM_ROOT" ||
+    echo "warning: could not set a neutral commit identity for $ID" >&2
+fi
+
 # Delivery posture recorded in meta so fm-teardown's safety check and the
 # validate/merge stages can branch on it. A ship task carries the explicit
 # per-task decision validated above; a secondmate's posture is fixed; a scout

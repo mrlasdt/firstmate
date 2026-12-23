@@ -199,7 +199,7 @@ run_session() {
   printf '%s\n' "$2" > "$dir/scenario.sh"
   write_driver "$dir"
   env FM_HOME="$dir" PATH="$FAKEBIN:$PATH" \
-    CAPTAIN_PROMPT='is the monbot fix merged yet?' \
+    CAPTAIN_PROMPT='is the export fix merged yet?' \
     "$FAKE_CLAUDE" "$dir/driver.sh" > "$dir/state/driver-out" 2>&1 || true
 }
 

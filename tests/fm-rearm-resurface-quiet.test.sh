@@ -24,8 +24,8 @@ test_offer_rearm_resurface_delegates_to_queue_contents() {
   assert_contains "$offer" 'eligible=1' "rearm-resurface with a heartbeat row must be offered to the branch"
 
   # Registered custom check row only -> branch-eligible.
-  register_custom_check "$state" monbot-alert
-  printf '1700000009\t9\tcheck\t%s/monbot-alert.check.sh\tcheck: %s/monbot-alert.check.sh: night runbook step 3 queued\n' "$state" "$state" > "$state/.wake-queue"
+  register_custom_check "$state" billing-alert
+  printf '1700000009\t9\tcheck\t%s/billing-alert.check.sh\tcheck: %s/billing-alert.check.sh: night runbook step 3 queued\n' "$state" "$state" > "$state/.wake-queue"
   offer=$(FM_HOME="$dir" FM_STATE_OVERRIDE="$state" node "$ROOT/bin/fm-branch-dispatch.mjs" offer <<< 'check: rearm-resurface')
   assert_contains "$offer" 'eligible=1' "rearm-resurface with a custom check row must be offered to the branch"
 

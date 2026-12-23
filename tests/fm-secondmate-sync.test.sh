@@ -1430,7 +1430,7 @@ test_remote_launch_does_not_retarget_host_copy() {
 }
 
 # --- local standalone clones & registered local mates -----------------------
-# Reproduces the prep-mate stall: a standalone clone (its own .git object store)
+# Reproduces the clone-mate stall: a standalone clone (its own .git object store)
 # and a registered local mate without a live meta must both receive the
 # primary's default-branch commit locally (no network), and detached clones
 # without origin/HEAD or local main must still converge.
@@ -1439,16 +1439,16 @@ test_bootstrap_syncs_standalone_clone_and_registry_local_mates() {
   w=$(new_world standalone-sync)
   c1=$(head_of "$w/main")
 
-  # Placement 1: standalone clone like prep-mate, live meta + registry entry.
-  git clone -q "$w/main" "$w/prep-like"
-  printf 'prep-like\n' > "$w/prep-like/.fm-secondmate-home"
-  mkdir -p "$w/prep-like/data" "$w/prep-like/state" "$w/prep-like/config" "$w/prep-like/projects"
+  # Placement 1: standalone clone like clone-mate, live meta + registry entry.
+  git clone -q "$w/main" "$w/clone-like"
+  printf 'clone-like\n' > "$w/clone-like/.fm-secondmate-home"
+  mkdir -p "$w/clone-like/data" "$w/clone-like/state" "$w/clone-like/config" "$w/clone-like/projects"
   {
-    printf 'window=firstmate:fm-prep-like\n'
+    printf 'window=firstmate:fm-clone-like\n'
     printf 'kind=secondmate\n'
     printf 'harness=codex\n'
-    printf 'home=%s/prep-like\n' "$w"
-  } > "$w/home/state/prep-like.meta"
+    printf 'home=%s/clone-like\n' "$w"
+  } > "$w/home/state/clone-like.meta"
 
   # Placement 2: detached standalone clone with NO origin remote and NO local
   # branch ref, registered in data/secondmates.md only (no live meta).
@@ -1459,13 +1459,13 @@ test_bootstrap_syncs_standalone_clone_and_registry_local_mates() {
   mkdir -p "$w/detached-clone/data" "$w/detached-clone/state" "$w/detached-clone/config" "$w/detached-clone/projects"
 
   {
-    printf -- '- prep-like - prep domain (home: %s/prep-like; scope: prep; projects: p; added 2026-11-22)\n' "$w"
+    printf -- '- clone-like - clone domain (home: %s/clone-like; scope: clone; projects: p; added 2026-11-22)\n' "$w"
     printf -- '- detached-clone - detached domain (home: %s/detached-clone; scope: other; projects: p; added 2026-12-01)\n' "$w"
   } > "$w/home/data/secondmates.md"
 
   bump_primary "$w" instr
   c2=$(head_of "$w/main")
-  [ "$(head_of "$w/prep-like")" = "$c1" ] || fail "precondition: prep-like should start at c1"
+  [ "$(head_of "$w/clone-like")" = "$c1" ] || fail "precondition: clone-like should start at c1"
   [ "$(head_of "$w/detached-clone")" = "$c1" ] || fail "precondition: detached-clone should start at c1"
 
   fakebin=$(make_fake_toolchain "$w")
@@ -1474,11 +1474,11 @@ test_bootstrap_syncs_standalone_clone_and_registry_local_mates() {
     FM_SEND_SETTLE=0 FM_FAKE_TMUX_LOG="$log" \
     "$ROOT/bin/fm-bootstrap.sh" 2>/dev/null)
 
-  [ "$(head_of "$w/prep-like")" = "$c2" ] \
-    || fail "standalone clone prep-like did not advance to primary HEAD $c2 (at $(head_of "$w/prep-like"); out: $out)"
+  [ "$(head_of "$w/clone-like")" = "$c2" ] \
+    || fail "standalone clone clone-like did not advance to primary HEAD $c2 (at $(head_of "$w/clone-like"); out: $out)"
   [ "$(head_of "$w/detached-clone")" = "$c2" ] \
     || fail "detached standalone clone without origin/meta did not advance to primary HEAD $c2 (at $(head_of "$w/detached-clone"); out: $out)"
-  assert_contains "$out" "BOOTSTRAP_INFO: nudged fm-prep-like with" \
+  assert_contains "$out" "BOOTSTRAP_INFO: nudged fm-clone-like with" \
     "converged live standalone clone with instruction diff was not nudged"
   pass "T15 bootstrap converges local standalone clones and registry-only local mates"
 }
