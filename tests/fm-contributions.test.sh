@@ -967,6 +967,10 @@ test_read_only_views_create_no_state() {
   pass 'snapshot and pending create nothing in a home without state'
 }
 
+# A retry shares its read's five-second window, which a busy host can spend on
+# the first attempt alone. A stopped clock hands each attempt the whole window.
+stop_clock() { /bin/date +%s > "$1/forge/clock"; }
+
 wrap_forge() { # home: log gh calls and apply per-call faults from $FORGE/fault
   local home=$1
   mv "$home/fakebin/gh" "$home/fakebin/gh-fixture"
@@ -988,6 +992,8 @@ clock_bump() {
   mv -f "$tmp" "$FORGE/clock"
 }
 case "$fault:$*" in
+  # One nine-second observation: the core read of a live pull request.
+  slow-observation:'api repos/o/r/pulls/'?|slow-observation:'api repos/o/r/pulls/'??) clock_bump 9 ;;
   # Advance once before the parallel read wave; its readers share this clock.
   reserve:'api repos/o/r/issues/9') clock_bump 6 ;;
   slow-wave:'api repos/o/r/pulls/8') sleep 3 ;;
@@ -1243,6 +1249,7 @@ test_http_500_once_retries_without_waking() {
   wrap_forge "$home"
   mutate_record "$home" delivery '.records[0].checked_at="2026-09-15T08:00:00Z"'
   printf 'fail-once\n' > "$home/forge/fault"
+  stop_clock "$home"
   out=$(with_home "$home" "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'poll failed after one transient HTTP 500'
   [ -z "$out" ] || fail "a recovered HTTP 500 printed an unavailable line: $out"
@@ -1261,6 +1268,7 @@ test_http_500_twice_records_the_failed_read() {
   forge_home "$home"
   wrap_forge "$home"
   printf 'fail\n' > "$home/forge/fault"
+  stop_clock "$home"
   out=$(with_home "$home" "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'poll failed after two HTTP 500 responses'
   [ "$(printf '%s\n' "$out" | mask_budget)" = "contributions: observation unavailable for https://github.com/o/r/pull/8 - $why" ] \
@@ -1296,6 +1304,7 @@ test_real_gh_errors_drive_retry_and_summary() {
   forge_home "$home"
   wrap_forge "$home"
   printf 'real-reviews\n' > "$home/forge/fault"
+  stop_clock "$home"
   out=$(with_home "$home" env FORGE_ERROR_TEXT="$message" "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'poll failed on a real gh DNS error shape'
   why='reviews read exited 1 with Ns of budget left: error connecting to no-such-host-f67.invalid'
@@ -1319,6 +1328,7 @@ test_real_gh_errors_drive_retry_and_summary() {
     forge_home "$home"
     wrap_forge "$home"
     printf 'real-reviews\n' > "$home/forge/fault"
+    stop_clock "$home"
     out=$(with_home "$home" env FORGE_ERROR_TEXT="$message" "$ROOT/bin/fm-contributions.sh" poll) \
       || fail "poll failed on a real gh $summary shape"
     why="reviews read exited 1 with Ns of budget left: $message"
@@ -1339,6 +1349,7 @@ test_real_gh_errors_drive_retry_and_summary() {
     forge_home "$home"
     wrap_forge "$home"
     printf 'real-closing\n' > "$home/forge/fault"
+    stop_clock "$home"
     out=$(with_home "$home" env FORGE_ERROR_TEXT="$message" "$ROOT/bin/fm-contributions.sh" poll) \
       || fail 'poll failed on a real gh GraphQL not-found shape'
     why="head read exited 1 with Ns of budget left: $message"
@@ -1356,6 +1367,7 @@ test_real_gh_errors_drive_retry_and_summary() {
     forge_home "$home"
     wrap_forge "$home"
     printf 'real-core\n' > "$home/forge/fault"
+    stop_clock "$home"
     out=$(with_home "$home" env FORGE_ERROR_TEXT="$message" "$ROOT/bin/fm-contributions.sh" poll) \
       || fail "poll failed on a real gh HTTP $status shape"
     why="core read exited 1 with Ns of budget left: $message"
@@ -1376,6 +1388,7 @@ test_real_gh_errors_drive_retry_and_summary() {
     forge_home "$home"
     wrap_forge "$home"
     printf 'real-core\n' > "$home/forge/fault"
+    stop_clock "$home"
     out=$(with_home "$home" env FORGE_ERROR_TEXT="$message" "$ROOT/bin/fm-contributions.sh" poll) \
       || fail "poll failed on a real gh $status HTTP 403 shape"
     why="core read exited 1 with Ns of budget left: $message"
@@ -1392,6 +1405,7 @@ test_real_gh_errors_drive_retry_and_summary() {
     forge_home "$home"
     wrap_forge "$home"
     printf 'real-core\n' > "$home/forge/fault"
+    stop_clock "$home"
     out=$(with_home "$home" env FORGE_ERROR_TEXT="gh: HTTP $status" "$ROOT/bin/fm-contributions.sh" poll) \
       || fail "poll failed on bare gh HTTP $status"
     why="core read exited 1 with Ns of budget left: gh: HTTP $status"
@@ -1407,6 +1421,7 @@ test_real_gh_errors_drive_retry_and_summary() {
   forge_home "$home"
   wrap_forge "$home"
   printf 'real-core\n' > "$home/forge/fault"
+  stop_clock "$home"
   out=$(with_home "$home" env FORGE_ERROR_TEXT='gh: HTTP 404' "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'poll failed on bare gh HTTP 404'
   why='core read exited 1 with Ns of budget left: gh: HTTP 404'
@@ -1421,6 +1436,7 @@ test_real_gh_errors_drive_retry_and_summary() {
   forge_home "$home"
   wrap_forge "$home"
   printf 'real-core\n' > "$home/forge/fault"
+  stop_clock "$home"
   out=$(with_home "$home" env FORGE_ERROR_TEXT='HTTP 503: Service Unavailable' "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'poll failed on a line-leading HTTP status'
   why='core read exited 1 with Ns of budget left: HTTP 503: Service Unavailable'
@@ -1435,6 +1451,7 @@ test_real_gh_errors_drive_retry_and_summary() {
   forge_home "$home"
   wrap_forge "$home"
   printf 'real-closing\n' > "$home/forge/fault"
+  stop_clock "$home"
   out=$(with_home "$home" env FORGE_ERROR_TEXT='HTTP 503 (https://api.github.com/graphql)' "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'poll failed on a message-less GraphQL HTTP status'
   why='head read exited 1 with Ns of budget left: HTTP 503 (https://api.github.com/graphql)'
@@ -1449,6 +1466,7 @@ test_real_gh_errors_drive_retry_and_summary() {
   forge_home "$home"
   wrap_forge "$home"
   printf 'real-core\n' > "$home/forge/fault"
+  stop_clock "$home"
   out=$(with_home "$home" env FORGE_ERROR_TEXT='process killed outside the read bound' FORGE_ERROR_RC=137 \
     "$ROOT/bin/fm-contributions.sh" poll) || fail 'poll failed after an external exit 137'
   why='core read exited 137 with Ns of budget left: process killed outside the read bound'
@@ -1471,6 +1489,7 @@ test_next_url_does_not_inherit_a_forge_diagnostic() {
   # fails on its reviews read before it checks comments.
   printf '{}\n' > "$home/forge/comments.json"
   printf 'fail\n' > "$home/forge/fault"
+  stop_clock "$home"
   # Seed a newer issue observation so the failing PR is read first.
   mutate_record "$home" delivery '.records[0].checked_at="2026-09-15T08:00:00Z"'
   mkdir -p "$home/data/filed"
@@ -1653,7 +1672,7 @@ test_done_task_open_pr_still_observed() {
 }
 
 test_many_settled_records_keep_the_poll_inside_the_check_bound() {
-  local home real_jq template i task record rc=0
+  local home real_jq template i task record rc=0 calls
   home=$(new_home many-settled)
   forge_home "$home"
   record "$home" landed 900 merged mergeable
@@ -1668,19 +1687,23 @@ test_many_settled_records_keep_the_poll_inside_the_check_bound() {
     html_url:"https://github.com/o/r/pull/8#issuecomment-12",updated_at:"2026-09-16T08:01:00Z"}]' > "$home/forge/comments.json"
   with_home "$home" "$ROOT/bin/fm-contributions.sh" arm >/dev/null || fail 'could not arm the contribution check'
   real_jq=$(command -v jq)
-  printf '#!/bin/sh\nsleep 0.05\nexec %s "$@"\n' "$real_jq" > "$home/fakebin/jq"
+  printf '#!/bin/sh\necho >> "%s"\nexec "%s" "$@"\n' "$home/jq.calls" "$real_jq" > "$home/fakebin/jq"
   chmod +x "$home/fakebin/jq"
   # shellcheck source=bin/fm-timeout-lib.sh
   . "$ROOT/bin/fm-timeout-lib.sh"
-  with_home "$home" fm_run_timed 20 bash "$home/state/contributions.check.sh" >/dev/null 2>&1 || rc=$?
-  [ "$rc" -eq 0 ] || fail "a poll over 151 settled records outlived the watcher's 20-second check bound (status $rc)"
+  # A count, not a clock: one jq call per settled record is what overran the
+  # watcher's check bound, and the 120-second bound only stops a hung poll.
+  with_home "$home" fm_run_timed 120 bash "$home/state/contributions.check.sh" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || fail "a poll over 151 settled records did not finish (status $rc)"
+  calls=$(($(wc -l < "$home/jq.calls")))
+  [ "$calls" -lt 150 ] || fail "a poll over 151 settled records spent $calls jq calls, so its cost grows with them"
   "$real_jq" -e '.records[0].pending | length == 1' "$home/data/delivery/contributions.json" >/dev/null \
     || fail 'the open PR was not observed before the check bound in a home with many settled records'
   pass 'a home with many settled records still observes its open PR within the check bound'
 }
 
 test_many_settled_records_beside_a_malformed_one_keep_the_poll_inside_the_check_bound() {
-  local home real_jq template i task record rc=0
+  local home real_jq template i task record rc=0 calls
   home=$(new_home many-settled-malformed)
   forge_home "$home"
   record "$home" landed 900 merged mergeable
@@ -1696,12 +1719,16 @@ test_many_settled_records_beside_a_malformed_one_keep_the_poll_inside_the_check_
     html_url:"https://github.com/o/r/pull/8#issuecomment-12",updated_at:"2026-09-16T08:01:00Z"}]' > "$home/forge/comments.json"
   with_home "$home" "$ROOT/bin/fm-contributions.sh" arm >/dev/null || fail 'could not arm the contribution check'
   real_jq=$(command -v jq)
-  printf '#!/bin/sh\nsleep 0.05\nexec %s "$@"\n' "$real_jq" > "$home/fakebin/jq"
+  printf '#!/bin/sh\necho >> "%s"\nexec "%s" "$@"\n' "$home/jq.calls" "$real_jq" > "$home/fakebin/jq"
   chmod +x "$home/fakebin/jq"
   # shellcheck source=bin/fm-timeout-lib.sh
   . "$ROOT/bin/fm-timeout-lib.sh"
-  with_home "$home" fm_run_timed 20 bash "$home/state/contributions.check.sh" >/dev/null 2>&1 || rc=$?
-  [ "$rc" -eq 0 ] || fail "a poll over 150 settled records and a malformed one outlived the watcher's 20-second check bound (status $rc)"
+  # A count, not a clock: one jq call per settled record is what overran the
+  # watcher's check bound, and the 120-second bound only stops a hung poll.
+  with_home "$home" fm_run_timed 120 bash "$home/state/contributions.check.sh" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || fail "a poll over 150 settled records and a malformed one did not finish (status $rc)"
+  calls=$(($(wc -l < "$home/jq.calls")))
+  [ "$calls" -lt 150 ] || fail "a poll over 150 settled records and a malformed one spent $calls jq calls, so its cost grows with them"
   "$real_jq" -e '.records[0].pending | length == 1' "$home/data/delivery/contributions.json" >/dev/null \
     || fail 'the open PR was not observed before the check bound in a home with many settled records and a malformed one'
   pass 'a home with many settled records and a malformed one still observes its open PR within the check bound'
@@ -1799,7 +1826,7 @@ test_slow_read_deadline_kill_is_budget_refusal() {
 }
 
 test_unmeasured_url_does_not_starve_the_tail() {
-  local home out cycle at started elapsed task
+  local home out cycle at started elapsed task reads
   home=$(new_home unmeasured-tail)
   forge_home "$home"
   wrap_forge "$home"
@@ -1846,15 +1873,15 @@ test_unmeasured_url_does_not_starve_the_tail() {
   for task in delivery second third; do
     mutate_record "$home" "$task" '.records[0].checked_at="2026-09-16T07:55:00Z"'
   done
-  printf 'latency\n' > "$home/forge/fault"
+  printf 'slow-observation\n' > "$home/forge/fault"
+  stop_clock "$home"
   for cycle in 0 1 2 3 4 5; do
     at=$(jq -nr --arg now "$NOW" --argjson cycle "$cycle" '(($now | fromdateiso8601) + $cycle * 300) | todateiso8601')
-    started=$(/bin/date +%s)
-    out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW="$at" FM_CONTRIBUTIONS_BUDGET=20 FORGE_LATENCY=3 "$ROOT/bin/fm-contributions.sh" poll) \
+    out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW="$at" FM_CONTRIBUTIONS_BUDGET=20 "$ROOT/bin/fm-contributions.sh" poll) \
       || fail 'sustained slow-read poll failed'
-    elapsed=$(( $(/bin/date +%s) - started ))
-    [ "$elapsed" -ge 9 ] && [ "$elapsed" -le 23 ] \
-      || fail "slow successful poll did not respect its elapsed budget: $elapsed seconds"
+    reads=$(grep -cE '^api repos/o/r/pulls/(8|9|10)$' "$home/forge/calls")
+    [ "$reads" -eq $((cycle + 1)) ] \
+      || fail "a slow poll did not respect its budget: $reads live reads after cycle $cycle"
     [ -z "$out" ] || fail "slow successful reads printed a wake: $out"
     for task in closed-two late-owner; do
       jq -e --slurpfile prior "$home/terminal.json" '.records[0] | .error == null
