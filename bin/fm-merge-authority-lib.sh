@@ -50,11 +50,11 @@ FM_MERGE_AUTHORITY_REASON=
 # shellcheck disable=SC2034 # Public results consumed by sourcing callers.
 FM_MERGE_AUTHORITY_RECORD_IDENTITY=
 
-fm_merge_authority_resolve() {  # <home> <state> <meta> <task-id>
-  local home=${1-} state=${2-} meta=${3-} id=${4-}
+fm_merge_authority_resolve() {  # <home> <state>
+  local home=${1-} state=${2-}
   FM_MERGE_AUTHORITY=
   FM_MERGE_AUTHORITY_REASON='invalid'
-  [ -n "$home" ] && [ -n "$state" ] && [ -n "$meta" ] && [ -n "$id" ] || return 1
+  [ -n "$home" ] && [ -n "$state" ] || return 1
 
   if ! fm_afk_contract_present "$state"; then
     FM_MERGE_AUTHORITY='attended'
