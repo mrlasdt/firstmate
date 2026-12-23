@@ -801,7 +801,9 @@ assert_present "$HREPLACE/state/procevent/replace-src.source" \
   "a replacement registration survives the old runner's terminal result"
 assert_contains "$(cat "$HREPLACE/state/procevent/replace-src.source")" "adapter=openended" \
   "the surviving registration is the replacement generation"
-out=$(pe_adapter "$HREPLACE" start replace-src)
+# The long floor holds back the successor this capture chains, so the count below
+# sees the old result and the replacement's one result, never a third.
+out=$(FM_PROCEVENT_LAUNCH_FLOOR_SECONDS=3600 pe_adapter "$HREPLACE" start replace-src)
 assert_contains "$out" "captured:" "the replacement registration remains independently runnable"
 [ "$(count_results "$HREPLACE" replace-src)" = 2 ] \
   || fail "the replacement generation did not capture its own result"
