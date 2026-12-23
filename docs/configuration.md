@@ -112,6 +112,7 @@ Each effective `FM_HOME` contains private operational directories.
 - Project and secondmate registries.
 - Captain preferences and optional shared captain preferences.
 - Learnings, backlog, briefs, per-decision write-ups under `data/captain-briefs/` (`docs/captain-hold-lifecycle.md` owns them), scout reports, optional task status archives, full copies of decision answers under `data/<id>/answers/` (`bin/fm-send.sh` owns them), and the optional per-task no-mistakes pipeline-spend ledger.
+- The record of pull requests merged without a task, `data/taskless-merges.log` (`bin/fm-merge-outcome-lib.sh` owns its line format).
 - Explicitly installed content-addressed extension packages under `data/extensions/packages/`.
 
 `state/` holds runtime records:
@@ -2793,6 +2794,8 @@ The generated brief has the worker treat the pipeline's local run, or the reposi
 `bin/fm-pr-merge.sh` then merges that GitHub pull request without its checks reported and despite failed ones, records `merge_checks_waived=local-ci` in the task metadata, and keeps every other guard: it still refuses a draft, a conflicted or unmergeable PR, a PR behind its base, and a head other than the one recorded when the worker reported ready.
 Merge authority is unchanged, so `+yolo` still decides whether firstmate or the captain approves the merge.
 The same waiver holds before merge: the contributions board shows such a PR's checks as waived by local CI rather than failed or missing, and a failing GitHub check on it raises no degraded-PR wake.
+The script's `--project` form, for a GitHub pull request no task produced, reads the token from the registry and waives the project's GitHub checks too, but no local CI run is known for that head.
+Such a merge rests on the owner's word (`--captain-approved`, which `+yolo` never supplies) and the expected head (`--expected-head`), and is recorded in `data/taskless-merges.log` rather than in task metadata.
 
 ## GitHub Enterprise hosts (config/github-hosts)
 

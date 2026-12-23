@@ -872,5 +872,228 @@ __FM_BEARINGS_BOARD_DATA__
   }
 })();
 </script>
+
+<!-- ============================================================
+     LOCAL (fork) BLOCK - not upstream. Everything the fork adds to the board
+     lives in this one region (CSS + one script) so an upstream sync of the
+     template above conflicts as little as possible. It post-processes the DOM
+     the shipped script rendered and never edits that script's output code.
+     Contents: A) open, visual-first decision brief with a "More details"
+     button; B) http/https addresses as new-tab links; C) always-visible note
+     box; D) per-card counts of brief-control opens, sent with the answer.
+     Tests: tests/bearings-board-layout/ (needs a real browser).
+     ============================================================ -->
+<style id="bb-local-css">
+.lb-q { margin: 0; font-size: 1.05rem; font-weight: 800; color: var(--text-strong); line-height: 1.35; }
+.lb-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; padding: 10px 12px;
+  background: var(--surface-card-warm); border: 1.5px solid var(--border-default); border-radius: var(--radius-sm);
+  font-size: var(--fs-sm); color: var(--text-body); }
+.lb-facts dt { font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--rust-600); padding-top: 2px; }
+.lb-facts dd { margin: 0; overflow-wrap: anywhere; }
+.lb-reason { margin: 0; padding: 9px 12px; font-size: var(--fs-sm); font-weight: 700; color: var(--navy-700);
+  background: var(--gold-100); border: 1.5px solid var(--gold-600); border-left-width: 6px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.lb-more { align-self: flex-start; font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 800; color: var(--ocean-600);
+  background: none; border: 1.5px solid var(--border-default); border-radius: var(--radius-pill); padding: 5px 12px; cursor: pointer; }
+.lb-more:hover { border-color: var(--ink-500); }
+.lb-more:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.lb-details { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; background: var(--surface-card-warm);
+  border: 1.5px solid var(--border-default); border-radius: var(--radius-sm); }
+.lb-details[hidden] { display: none; }
+.lb-details p { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.45; overflow-wrap: anywhere; }
+.lb-note { display: flex; flex-direction: column; gap: 4px; }
+.lb-note__k { font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--rust-600); }
+.bb-main a.lb-link { color: var(--ocean-600); font-weight: 600; text-decoration: underline; overflow-wrap: anywhere; }
+</style>
+<script id="bb-local">
+(function () {
+  "use strict";
+  /* Feature-detect: the unit-test DOM shim has no real DOM, so it skips this block. */
+  if (!document.querySelectorAll || !document.createTreeWalker || !document.addEventListener) return;
+  try {
+    var dataEl = document.getElementById("bearings-data");
+    var data = JSON.parse(dataEl.textContent);
+    var calls = data && Array.isArray(data.captains_call) ? data.captains_call : [];
+    function el(tag, cls, text) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = text;
+      return n;
+    }
+    function str(v) { return typeof v === "string" ? v : ""; }
+    var counts = {};   /* D: question key -> opens per brief control */
+    function tally(key, what) {
+      var c = counts[key] || (counts[key] = { more_details: 0, brief_me: 0 });
+      c[what] += 1;
+    }
+
+    /* A) open, visual-first brief ------------------------------------ */
+    function firstSentence(text) {
+      var m = /^([\s\S]+?[.!?])(?:\s+|$)([\s\S]*)$/.exec(text.trim());
+      return m ? [m[1], m[2].trim()] : [text.trim(), ""];
+    }
+    function para(parent, text) {
+      text.split(/\n+/).forEach(function (line) { if (line.trim()) parent.appendChild(el("p", null, line.trim())); });
+    }
+    function detailSec(box, label, text) {
+      if (!text) return;
+      var sec = el("div");
+      sec.appendChild(el("span", "bb-brief__k", label));
+      para(sec, text);
+      box.appendChild(sec);
+    }
+    var cards = document.querySelectorAll(".bb-decision");
+    Array.prototype.forEach.call(cards, function (card, i) {
+      var item = calls[i];
+      if (!item || !item.options) return;
+      var form = card.querySelector("form");
+      if (!form) return;
+      var key = item.key;
+      var brief = item.type !== "merge" && item.brief && typeof item.brief === "object" ? item.brief : null;
+      var optsBox = form.querySelector(".bb-opts");
+
+      if (brief && optsBox && str(brief.question)) {
+        var oldBrief = form.querySelector(".bb-brief");
+        var head = el("div", "lb-brief-head");
+        head.style.display = "flex"; head.style.flexDirection = "column"; head.style.gap = "10px";
+        head.appendChild(el("p", "lb-q", brief.question));
+        var why = firstSentence(str(brief.why_it_matters));
+        if (why[0] || brief.asked) {
+          var facts = el("dl", "lb-facts");
+          if (why[0]) { facts.appendChild(el("dt", null, "why it matters")); facts.appendChild(el("dd", null, why[0])); }
+          if (brief.asked) { facts.appendChild(el("dt", null, "raised")); facts.appendChild(el("dd", null, str(brief.asked))); }
+          head.appendChild(facts);
+        }
+        form.insertBefore(head, optsBox);
+
+        /* one compact row per option: label (existing), consequence, recommended badge (existing) */
+        var written = Object.create(null);
+        (brief.options || []).forEach(function (o) {
+          if (o && typeof o.value === "string" && o.consequence) written[o.value] = o.consequence;
+        });
+        var rows = optsBox.querySelectorAll(".bb-opt");
+        item.options.forEach(function (o, j) {
+          var row = rows[j];
+          var text = written[o.value] || str(o.hint);
+          var body = row && row.querySelector(".bb-opt__body");
+          if (body && text && !body.querySelector(".bb-opt__hint")) body.appendChild(el("span", "bb-opt__hint", text));
+        });
+
+        /* the recommendation reason on one highlighted line */
+        var recLabel = "";
+        item.options.forEach(function (o) { if (o.value === (brief.recommend_value || item.recommend_value)) recLabel = o.label; });
+        if (str(brief.recommend_reason)) {
+          var reason = el("p", "lb-reason", (recLabel ? "Recommended - " + recLabel + ": " : "Recommended: ") + brief.recommend_reason);
+          form.insertBefore(reason, optsBox.nextSibling);
+        }
+
+        /* More details: the rest of why-it-matters, the background, the evidence */
+        var details = el("div", "lb-details");
+        details.hidden = true;
+        detailSec(details, "why it matters (rest)", why[1]);
+        detailSec(details, "background", str(brief.background));
+        detailSec(details, "evidence", str(brief.report));
+        if (details.children.length) {
+          var more = el("button", "lb-more", "More details");
+          more.type = "button";
+          more.setAttribute("aria-expanded", "false");
+          more.addEventListener("click", function () {
+            details.hidden = !details.hidden;
+            more.setAttribute("aria-expanded", details.hidden ? "false" : "true");
+            more.textContent = details.hidden ? "More details" : "Hide details";
+            if (!details.hidden) tally(key, "more_details");
+          });
+          var anchor = reason || optsBox;
+          form.insertBefore(more, anchor.nextSibling);
+          form.insertBefore(details, more.nextSibling);
+        }
+        if (oldBrief && oldBrief.parentNode) oldBrief.parentNode.removeChild(oldBrief);
+      }
+
+      /* C) a visible note box on every decision card (merge cards have no Reconcile choice) */
+      if (item.type === "decision" && !form.querySelector("input[name=note]")) {
+        var wrap = el("label", "lb-note");
+        wrap.appendChild(el("span", "lb-note__k", "note"));
+        var note = document.createElement("input");
+        note.type = "text"; note.name = "note"; note.className = "bb-freeform";
+        note.placeholder = "type a note - it travels with your choice (for Reconcile: what to re-check)";
+        wrap.appendChild(note);
+        var foot = form.querySelector(".bb-decision__foot");
+        if (foot) form.insertBefore(wrap, foot); else form.appendChild(wrap);
+      }
+    });
+
+    /* D) count opens of the original "Brief me" button too (cards with no write-up) */
+    document.addEventListener("click", function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest(".bb-brief__me") : null;
+      if (!b || b.getAttribute("aria-expanded") !== "false") return;   /* capture: state before the toggle */
+      var form = b.closest("form");
+      if (form) tally(form.getAttribute("data-lavish-question"), "brief_me");
+    }, true);
+    /* D) ride the counts along with the keyed answer, without touching the shipped submit code */
+    document.addEventListener("submit", function (ev) {
+      var form = ev.target;
+      var key = form && form.getAttribute ? form.getAttribute("data-lavish-question") : null;
+      var lv = window.lavish;
+      if (!key || !lv || typeof lv.queuePrompt !== "function") return;
+      var orig = lv.queuePrompt;
+      function restore() { if (lv.queuePrompt === wrapped) lv.queuePrompt = orig; }
+      function wrapped(prompt, ctx) {
+        restore();
+        if (ctx && ctx.data && ctx.data.schema === "fm-bearings-answer.v1") {
+          var c = counts[key] || { more_details: 0, brief_me: 0 };
+          ctx.data.brief_opens = { more_details: c.more_details, brief_me: c.brief_me };
+        }
+        return orig.call(this, prompt, ctx);
+      }
+      lv.queuePrompt = wrapped;
+      setTimeout(restore, 0);
+    }, true);
+
+    /* B) http/https addresses become links; anchors are built here, payload text stays text */
+    var URL_RE = /https?:\/\/[^\s<>"'`]+/g;
+    var SKIP = /^(A|BUTTON|INPUT|TEXTAREA|SELECT|SCRIPT|STYLE)$/;
+    function trimUrl(u) {
+      while (/[.,;:!?)\]}]$/.test(u)) {
+        if (/\)$/.test(u) && (u.match(/\(/g) || []).length >= (u.match(/\)/g) || []).length) break;
+        u = u.slice(0, -1);
+      }
+      return u;
+    }
+    function linkify(root) {
+      var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      var hits = [], n;
+      while ((n = w.nextNode())) {
+        var skip = false;
+        for (var p = n.parentNode; p && p !== root; p = p.parentNode) if (SKIP.test(p.tagName)) { skip = true; break; }
+        if (!skip && /https?:\/\//.test(n.nodeValue)) hits.push(n);
+      }
+      hits.forEach(function (node) {
+        var text = node.nodeValue, frag = document.createDocumentFragment(), last = 0, m, any = false;
+        URL_RE.lastIndex = 0;
+        while ((m = URL_RE.exec(text))) {
+          var raw = trimUrl(m[0]), parsed;
+          try { parsed = new URL(raw); } catch (e) { continue; }
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
+          if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+          var a = el("a", "lb-link", raw);
+          a.href = parsed.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+          frag.appendChild(a);
+          last = m.index + raw.length;
+          URL_RE.lastIndex = last;
+          any = true;
+        }
+        if (!any) return;
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        node.parentNode.replaceChild(frag, node);
+      });
+    }
+    linkify(document.querySelector(".bb-main"));
+  } catch (e) {
+    if (window.console) console.error("bearings local block failed", e);
+  }
+})();
+</script>
 </body>
 </html>

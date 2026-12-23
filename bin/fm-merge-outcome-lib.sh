@@ -13,7 +13,9 @@
 #   - a main home reports to the captain through the durable wake queue.
 # A poll observed in a secondmate home also receives a local durable wake after
 # the upward write, so the mate can handle its own poll observation.
-# No new state file and no new transport are involved.
+# A task's merge needs no new state file and no new transport. A merge without a
+# task has no marker to keep and is recorded in the data ledger instead, as
+# fm_merge_outcome_report_taskless below documents.
 #
 # Normal operation deduplicates the task's latest canonical PR identity through
 # the merge-notification marker owned by bin/fm-pr-lib.sh. Main-home wake keys
@@ -112,4 +114,62 @@ fm_merge_outcome_report() {  # <home> <state> <task-id> <pr-url> <origin> [autho
   # Opt-in fleet activity ledger (docs/fleet-ledger.md); off costs one file test.
   [ ! -e "${FM_CONFIG_OVERRIDE:-$home/config}/fleet-ledger" ] || [ "$status" -ne 0 ] || FM_HOME=$home FM_STATE_OVERRIDE=$state "$_FM_MERGE_OUTCOME_LIB_DIR/fm-fleet-ledger.sh" merged "$id" pr "$FM_PR_URL" || true
   return "$status"
+}
+
+# A merge without a task has no task record to read it back from, so its
+# durable record is one line appended to <data>/taskless-merges.log:
+#   <UTC time> <pr-url> project=<name> head=<sha> authority=<a> checks=<c>
+# <authority> is away or attended, and <checks> is green or
+# waived-no-local-ci-run: +local-ci waived the project's GitHub checks and no
+# local CI run is known for that head. A waived line ends with
+# basis=owner-word+expected-head, what the merge rested on instead.
+# A project name may hold spaces; every other field has none.
+fm_merge_ledger_path() {  # <data>
+  printf '%s/taskless-merges.log\n' "${1%/}"
+}
+
+# Whether that line can be appended, asked before the merge so a merge that
+# could not be recorded is never started. Creates nothing.
+fm_merge_ledger_writable() {  # <data>
+  local ledger
+  ledger=$(fm_merge_ledger_path "$1")
+  if [ -e "$ledger" ] || [ -L "$ledger" ]; then
+    [ -f "$ledger" ] && [ ! -L "$ledger" ] && [ -w "$ledger" ]
+  else
+    [ -d "$1" ] && [ -w "$1" ]
+  fi
+}
+
+# Record and publish a confirmed merge that no task produced: the ledger line,
+# then the same destination by home role as fm_merge_outcome_report. No
+# notification marker is kept, because a merged pull request cannot be merged
+# again. Returns 0, 1, 2, or 3 with that function's meanings.
+fm_merge_outcome_report_taskless() {  # <home> <state> <data> <project> <pr-url> <head> <authority> <checks>
+  local home=$1 state=$2 data=$3 project=$4 url=$5 head=$6 authority=$7 checks=$8
+  local destination='' self_rc=0 key stamp suffix='' basis=''
+  # shellcheck disable=SC2034 # Sourced wake helpers consume these scoped globals.
+  local STATE FM_WAKE_QUEUE FM_WAKE_QUEUE_LOCK
+  fm_pr_url_parse "$url" || return 2
+  [ "$authority" != away ] || suffix=" away"
+  stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ) || return 1
+  fm_merge_ledger_writable "$data" || return 1
+  [ "$checks" = green ] || basis=' basis=owner-word+expected-head'
+  printf '%s %s project=%s head=%s authority=%s checks=%s%s\n' \
+    "$stamp" "$FM_PR_URL" "$project" "$head" "$authority" "$checks" "$basis" \
+    >> "$(fm_merge_ledger_path "$data")" || return 1
+
+  if destination=$(fm_parent_channel_destination "$home" "$state"); then
+    key=$(printf '%s-%s' "${FM_PR_PATH##*/}" "$FM_PR_NUMBER" | tr -c 'A-Za-z0-9-' '-')
+    fm_parent_channel_append_once "$destination" \
+      "$(status_stamp_line "done [key=merged-$key]: merged without a task $FM_PR_URL$suffix")" || return 1
+    return 0
+  else
+    self_rc=$?
+    [ "$self_rc" -eq 1 ] || return 3
+  fi
+  STATE=$state
+  # shellcheck source=bin/fm-wake-lib.sh
+  . "$_FM_MERGE_OUTCOME_LIB_DIR/fm-wake-lib.sh"
+  fm_wake_append check "merged-$FM_PR_URL" \
+    "check: merged without a task: $project $FM_PR_URL$suffix" || return 1
 }

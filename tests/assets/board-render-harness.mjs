@@ -96,7 +96,10 @@ globalThis.document = {
 globalThis.window = {};
 globalThis.TextEncoder = TextEncoder;
 
-const script = html.slice(html.indexOf("<script>") + "<script>".length, html.lastIndexOf("</script>"));
+// The shipped renderer is the first plain <script>; the fork's local block is a
+// separate <script id="bb-local"> that needs a real browser (tests/bearings-board-layout).
+const scriptStart = html.indexOf("<script>") + "<script>".length;
+const script = html.slice(scriptStart, html.indexOf("</script>", scriptStart));
 new Function(script)();
 
 const all = (n, match) => n.children.flatMap((c) => [...(match(c) ? [c] : []), ...all(c, match)]);
