@@ -28,9 +28,12 @@ Usage: fm-procinfo.py <pid>
 """
 import ctypes
 import ctypes.util
+import locale
 import os
 import struct
 import sys
+
+VIS_PS = 0x08 | 0x10 | 0x40  # strvis(3) VIS_TAB | VIS_NL | VIS_NOSLASH
 
 CTL_KERN = 1
 KERN_PROC = 14        # CTL_KERN, KERN_PROC, KERN_PROC_PID: one kinfo_proc
@@ -145,16 +148,19 @@ def _procargs(pid):
 
 
 def _ps_visible(raw):
-    result = []
-    for byte in raw:
-        if byte >= 128:
-            result.append("M-")
-            byte -= 128
-        if byte < 32 or byte == 127:
-            result.append("^" + chr(byte ^ 64))
-        else:
-            result.append(chr(byte))
-    return "".join(result)
+    """Spell raw argv bytes as ps prints them on this host.
+
+    ps passes argv through libc's strvis(3), so this calls the same function
+    with ps's flags under the caller's locale: which bytes come out literal or
+    escaped, and how, differs between macOS releases and between locales.
+    """
+    try:
+        locale.setlocale(locale.LC_CTYPE, "")
+    except locale.Error:
+        pass
+    out = ctypes.create_string_buffer(len(raw) * 4 + 1)
+    libc().strvis(out, raw, VIS_PS)
+    return out.value
 
 
 def main():
@@ -174,10 +180,9 @@ def main():
         # hand the two routes different facts about one process.
         return 1
     comm = _ps_visible(argv[0])
-    while argv and not argv[-1]:
-        argv.pop()
+    # ps keeps the separator before each trailing empty element.
     args = _ps_visible(b" ".join(argv))
-    sys.stdout.write("%d\t%s\t%s\n" % (ppid, comm, args))
+    sys.stdout.buffer.write(b"%d\t%s\t%s\n" % (ppid, comm, args))
     return 0
 
 
