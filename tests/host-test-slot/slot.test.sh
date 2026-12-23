@@ -309,7 +309,8 @@ test_exit_status_and_output_pass_through() {
 }
 
 # A test script that leaves the kinds of process an interrupt can miss: a plain
-# child, a child ignoring every signal, and one in its own process group.
+# child, a child ignoring every signal, one in its own process group, and one
+# whose parent is already gone.
 write_stubborn_script() {
   cat > "$CASE/stubborn.test.sh" <<'SH'
 #!/usr/bin/env bash
@@ -320,8 +321,10 @@ printf '%s\n' "$!" >> "$CASE/pids"
 printf '%s\n' "$!" >> "$CASE/pids"
 perl -e 'setpgrp(0, 0); exec "sleep", "300"' &
 printf '%s\n' "$!" >> "$CASE/pids"
-printf 'start stubborn\n' >> "$CASE/events"
-wait
+( sleep 300 & printf '%s\n' "$!" >> "$CASE/pids" )
+# The script stays in a foreground command: bash 3.2 interrupted in `wait` exits
+# 129 instead of dying by the signal, with or without a slot.
+sh -c 'printf "%s\n" "$$" >> "$CASE/pids"; printf "start stubborn\n" >> "$CASE/events"; exec sleep 300'
 SH
 }
 
