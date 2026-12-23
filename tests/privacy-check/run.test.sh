@@ -164,6 +164,18 @@ test_passes_clean_and_already_published_history() {
   pass "privacy check: clean, already published and deletion pushes pass"
 }
 
+test_space_after_word_prefix_is_not_part_of_the_term() {
+  new_case spaced
+  printf 'word: \tquokka\nword:  \n' > "$FM_HOME/config/private-words"
+  commit_file b.txt 'keyword: plain'
+  push_topic
+  expect_code 0 "$RC" "a word: line with no term is ignored: $OUT"
+  commit_file c.txt 'a quokka here'
+  push_topic
+  assert_refused "c.txt line 1" "space after the word: prefix"
+  pass "privacy check: space after word: is not part of the term"
+}
+
 test_missing_list_says_so_and_passes() {
   new_case nolist
   rm "$FM_HOME/config/private-words"
@@ -416,6 +428,7 @@ test_refuses_added_line_with_commit_file_and_line
 test_refuses_message_identity_branch_and_file_name
 test_refuses_merge_resolution_and_tag_text
 test_passes_clean_and_already_published_history
+test_space_after_word_prefix_is_not_part_of_the_term
 test_missing_list_says_so_and_passes
 test_covers_linked_worktrees_and_the_gate_clone
 test_install_keeps_a_foreign_hook

@@ -93,8 +93,11 @@ load_terms() {  # <list>
     line=${line%"${line##*[![:space:]]}"}
     case "$line" in
       '' | '#'*) ;;
-      word:?*)
-        line=$(printf '%s' "${line#word:}" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+      word:*)
+        line=${line#word:}
+        line=${line#"${line%%[![:space:]]*}"}
+        [ -n "$line" ] || continue
+        line=$(printf '%s' "$line" | sed 's/[][\.*^$+?(){}|]/\\&/g')
         words="${words:+$words|}$line"
         ;;
       *) printf '%s\n' "$line" >>"$TMP/subs" ;;
