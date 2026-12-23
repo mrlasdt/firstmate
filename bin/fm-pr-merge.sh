@@ -17,7 +17,32 @@
 #     [--expected-head <full-sha>]
 #     [--allow-red <check>] [--allow-missing <check>] [--allow-no-pipeline]
 #     [-- <forge merge flags>]
+#   fm-pr-merge.sh --project <name> <pr-url> --expected-head <full-sha>
+#     --captain-approved [-- <forge merge flags>]
 #   fm-pr-merge.sh -h | --help
+#
+# The --project form merges a registered project's GitHub pull request that no
+# task produced, such as one a tool opened itself; it refuses a GitLab or
+# Forgejo URL. Pass --captain-approved only on
+# the captain's current merge word for that exact pull request: the form never
+# reads +yolo or any other standing permission as that word, and refuses
+# without the flag. --expected-head is required. The project must be in
+# data/projects.md with no forge=gerrit or forge=external binding, and the URL
+# must name the repository of its clone's origin remote (an SSH host alias is
+# resolved through "ssh -G"). A URL that any task record in this home holds as
+# pr= is refused, so that task's captain hold still applies through the task
+# form. +local-ci is read from the registry and waives the project's GitHub
+# checks; no local CI run is known for such a head, so that merge rests on the
+# captain's word and --expected-head. Every live, lease, and away-posture
+# condition below applies unchanged, but the form takes no
+# --attended-override, --update-branch, or check waiver, and refuses a base
+# branch whose rules do not prove the absence of a merge queue. Success is
+# reported only once the forge says the pull request is merged, including after
+# a failed merge command; that merge is then recorded by
+# bin/fm-merge-outcome-lib.sh in data/taskless-merges.log and published to
+# supervision. When the outcome cannot be read, nothing is recorded and the
+# error says how to check it. The task-record steps below (pr=, the merge poll,
+# the captain hold, and the merge authority file) have no task to apply to.
 #
 # Merge method on GitHub defaults to --squash when the caller passes none of
 # --squash, --merge, --rebase, or --method after the optional -- separator.
@@ -234,8 +259,6 @@
 # explicit captain instruction and never skips the live green check, the
 # away-record read, or a captain hold.
 #
-# Usage: fm-pr-merge.sh <task-id> <pr-url> [--attended-override] [--update-branch] [--expected-head <full-sha>] [--allow-red <check-name>] [--allow-missing <check-name>] [--allow-no-pipeline] [-- <extra forge merge args>]
-#
 # On GitLab, this script confirms the MR is actually merged before reporting it;
 # an auto-merge-queued or unconfirmed request leaves the poll armed and records
 # no landed outcome. bin/fm-merge-outcome-lib.sh owns a confirmed merge's
@@ -259,6 +282,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
+DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
+PROJECTS="${FM_PROJECTS_OVERRIDE:-$FM_HOME/projects}"
 
 # shellcheck source=bin/fm-pr-lib.sh
 . "$SCRIPT_DIR/fm-pr-lib.sh"
@@ -270,16 +295,36 @@ STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 . "$SCRIPT_DIR/fm-merge-authority-lib.sh"
 # shellcheck source=bin/fm-afk-contract.sh
 . "$SCRIPT_DIR/fm-afk-contract.sh"
+# shellcheck source=bin/fm-role-lib.sh
+. "$SCRIPT_DIR/fm-role-lib.sh"
 
 if [ "$#" -lt 2 ]; then
   echo "error: invalid PR merge request" >&2
   exit 2
 fi
-ID=$1
-RAW_URL=$2
-if ! fm_pr_task_id_valid "$ID" || ! fm_pr_url_parse "$RAW_URL"; then
-  echo "error: invalid PR merge request" >&2
-  exit 2
+# TASKLESS selects the --project form: a project name stands where the task id
+# does, and ID stays empty because no task record exists.
+TASKLESS=false
+PROJECT=
+ID=
+if [ "$1" = --project ]; then
+  TASKLESS=true
+  PROJECT=${2:-}
+  RAW_URL=${3:-}
+  case "$PROJECT" in
+    ''|.|..|-*|*/*) PROJECT= ;;
+  esac
+  if [ -z "$PROJECT" ] || ! fm_pr_url_parse "$RAW_URL"; then
+    echo "error: invalid PR merge request" >&2
+    exit 2
+  fi
+else
+  ID=$1
+  RAW_URL=$2
+  if ! fm_pr_task_id_valid "$ID" || ! fm_pr_url_parse "$RAW_URL"; then
+    echo "error: invalid PR merge request" >&2
+    exit 2
+  fi
 fi
 URL=$FM_PR_URL
 PROVIDER=$FM_PR_PROVIDER
@@ -310,7 +355,13 @@ if [ "$PROVIDER" = gerrit ]; then
   echo "error: firstmate does not submit a Gerrit change: submitting requires an attributed human approval it must not manufacture, so a human submits the change on the server" >&2
   exit 2
 fi
+if [ "$TASKLESS" = true ] && [ "$PROVIDER" != github ]; then
+  echo "error: a merge without a task supports only GitHub pull requests; $URL is a $PROVIDER URL, so nothing is merged" >&2
+  exit 2
+fi
 shift 2
+[ "$TASKLESS" = false ] || shift
+CAPTAIN_APPROVED=false
 ATTENDED_OVERRIDE=false
 UPDATE_BRANCH=false
 ALLOW_NO_PIPELINE=false
@@ -319,6 +370,14 @@ ALLOW_MISSING=()
 EXPECTED_HEAD=
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --captain-approved)
+      CAPTAIN_APPROVED=true
+      shift
+      ;;
+    --captain-approved=*)
+      echo "error: --captain-approved takes no value" >&2
+      exit 2
+      ;;
     --attended-override)
       ATTENDED_OVERRIDE=true
       shift
@@ -385,6 +444,24 @@ while [ "$#" -gt 0 ]; do
     *) break ;;
   esac
 done
+if [ "$TASKLESS" = true ]; then
+  if [ "$CAPTAIN_APPROVED" != true ]; then
+    echo "error: a merge without a task needs --captain-approved, passed only on the captain's current merge word for this pull request; a project's standing +yolo permission is not that word" >&2
+    exit 2
+  fi
+  if [ -z "$EXPECTED_HEAD" ]; then
+    echo "error: a merge without a task needs --expected-head <full-sha>, the head the caller reviewed" >&2
+    exit 2
+  fi
+  if [ "$ATTENDED_OVERRIDE" = true ] || [ "$UPDATE_BRANCH" = true ] || [ "$ALLOW_NO_PIPELINE" = true ] \
+    || [ "${#ALLOW_RED[@]}" -gt 0 ] || [ "${#ALLOW_MISSING[@]}" -gt 0 ]; then
+    echo "error: a merge without a task does not take --attended-override, --update-branch, or any check waiver" >&2
+    exit 2
+  fi
+elif [ "$CAPTAIN_APPROVED" = true ]; then
+  echo "error: --captain-approved applies only to a merge without a task (--project)" >&2
+  exit 2
+fi
 if [ "$UPDATE_BRANCH" = true ] && [ "$PROVIDER" != github ]; then
   echo "error: --update-branch applies only to GitHub" >&2
   exit 2
@@ -645,11 +722,86 @@ if [ "$PROVIDER" = gitlab ]; then
 fi
 FM_PR_AWAY_POSTURE=false
 
+# Whether <dir>'s origin remote names the repository in the parsed URL. An SSH
+# remote may spell its host as an ssh config alias, so a host that differs is
+# resolved through "ssh -G" before it is called a mismatch. Returns 2 when the
+# clone or its origin cannot be read.
+project_origin_is_pr_repository() {  # <dir>
+  local url identity want host real
+  url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 2
+  identity=$(fm_role_remote_identity "$url" "$1" nolocal)
+  want=$(printf '%s/%s' "$PR_HOST" "$PR_PATH" | tr '[:upper:]' '[:lower:]')
+  [ "$identity" != "$want" ] || return 0
+  case "$url" in
+    ssh://*) host=${url#ssh://}; host=${host%%/*}; host=${host##*@}; host=${host%%:*} ;;
+    *://*) return 1 ;;
+    *:*) host=${url%%:*}; host=${host##*@} ;;
+    *) return 1 ;;
+  esac
+  case "$host" in ''|-*) return 1 ;; esac
+  real=$(ssh -G "$host" 2>/dev/null | awk '$1 == "hostname" { print $2; exit }') || return 1
+  [ "$(printf '%s/%s' "$real" "${identity#*/}" | tr '[:upper:]' '[:lower:]')" = "$want" ]
+}
+
+project_mode() {  # <query-flag>
+  FM_HOME="$FM_HOME" FM_DATA_OVERRIDE="$DATA" "$SCRIPT_DIR/fm-project-mode.sh" "$1" "$PROJECT"
+}
+
+# The guards that stand in for the task record: the project is registered, its
+# forge is one firstmate merges on, the pull request is in its own repository,
+# no task owns the pull request, and the merge can be recorded afterwards.
+require_taskless_merge_target() {
+  local registered forge repo_status=0 meta owner status
+  registered=$(project_mode --registered) || return 1
+  if [ "$registered" != yes ]; then
+    echo "error: project $PROJECT is not registered in $DATA/projects.md" >&2
+    return 1
+  fi
+  forge=$(project_mode --forge) || return 1
+  case "$forge" in
+    gerrit|external)
+      echo "error: project $PROJECT is registered forge=$forge, whose reviews firstmate never merges" >&2
+      return 1
+      ;;
+  esac
+  project_origin_is_pr_repository "$PROJECTS/$PROJECT" || repo_status=$?
+  case "$repo_status" in
+    0) ;;
+    2)
+      echo "error: project $PROJECT has no clone at $PROJECTS/$PROJECT with a readable origin remote (no origin remote), so the pull request's repository cannot be confirmed" >&2
+      return 1
+      ;;
+    *)
+      echo "error: $URL is not project $PROJECT's repository, which is its clone's origin remote" >&2
+      return 1
+      ;;
+  esac
+  for meta in "$STATE"/*.meta; do
+    [ -e "$meta" ] || [ -L "$meta" ] || continue
+    status=0
+    grep -qixF "pr=$URL" "$meta" || status=$?
+    [ "$status" -ne 1 ] || continue
+    owner=${meta##*/}
+    owner=${owner%.meta}
+    if [ "$status" -eq 0 ]; then
+      echo "error: $URL belongs to task $owner; merge it with $0 $owner $URL so that task's captain hold and merge record apply" >&2
+    else
+      echo "error: could not read task $owner's record to rule out that it owns $URL" >&2
+    fi
+    return 1
+  done
+  if ! fm_merge_ledger_writable "$DATA"; then
+    echo "error: the merge ledger $(fm_merge_ledger_path "$DATA") cannot be written, so nothing is merged" >&2
+    return 1
+  fi
+}
+
 fm_backlog_directory_present "$STATE" "state directory" || {
   echo "error: PR merge refused: $FM_BACKLOG_TRANSITION_ERROR" >&2
   exit 1
 }
-META="$STATE/$ID.meta"
+META=
+[ "$TASKLESS" = true ] || META="$STATE/$ID.meta"
 
 # shellcheck source=bin/fm-wake-lib.sh
 . "$SCRIPT_DIR/fm-wake-lib.sh"
@@ -665,15 +817,19 @@ META="$STATE/$ID.meta"
 . "$SCRIPT_DIR/fm-lease-lib.sh"
 fm_lease_forbid_branch "PR merge (fm-pr-merge)" --away-relocated
 
-if [ ! -f "$META" ] || [ -L "$META" ]; then
-  echo "error: task metadata is unavailable" >&2
-  exit 1
+if [ "$TASKLESS" = true ]; then
+  require_taskless_merge_target || exit 1
+else
+  if [ ! -f "$META" ] || [ -L "$META" ]; then
+    echo "error: task metadata is unavailable" >&2
+    exit 1
+  fi
+  if ! fm_backlog_meta_spawn_gen_optional "$META" "$STATE"; then
+    echo "error: PR merge refused: $FM_BACKLOG_TRANSITION_ERROR" >&2
+    exit 1
+  fi
+  MERGE_EXPECTED_SPAWN_GEN=$FM_BACKLOG_META_SPAWN_GEN
 fi
-if ! fm_backlog_meta_spawn_gen_optional "$META" "$STATE"; then
-  echo "error: PR merge refused: $FM_BACKLOG_TRANSITION_ERROR" >&2
-  exit 1
-fi
-MERGE_EXPECTED_SPAWN_GEN=$FM_BACKLOG_META_SPAWN_GEN
 
 MERGE_CONTROL_LOCK=
 MERGE_META_LOCK=
@@ -683,21 +839,23 @@ merge_control_cleanup() {
   [ -z "$MERGE_CONTROL_LOCK" ] || fm_lock_release "$MERGE_CONTROL_LOCK" || true
 }
 trap merge_control_cleanup EXIT
-MERGE_CONTROL_LOCK="$STATE/.control-$ID.lock"
-fm_lock_acquire_wait "$MERGE_CONTROL_LOCK"
-# This run now holds the task's control lock, so any gate it runs must not take
-# that same lock again: a local-only named-head pin would otherwise deadlock
-# against its own merge. Exported for bin/fm-pr-check.sh, which passes
-# control-locked to fm_dod_accept_ship_done when it sees this marker.
-FM_MERGE_HOLDS_CONTROL_LOCK=1
-export FM_MERGE_HOLDS_CONTROL_LOCK
-if ! fm_backlog_meta_spawn_gen_optional "$META" "$STATE"; then
-  echo "error: task $ID changed while waiting to merge; refusing: $FM_BACKLOG_TRANSITION_ERROR" >&2
-  exit 1
-fi
-if [ "$FM_BACKLOG_META_SPAWN_GEN" != "$MERGE_EXPECTED_SPAWN_GEN" ]; then
-  echo "error: task $ID changed incarnation while waiting to merge; refusing" >&2
-  exit 1
+if [ "$TASKLESS" = false ]; then
+  MERGE_CONTROL_LOCK="$STATE/.control-$ID.lock"
+  fm_lock_acquire_wait "$MERGE_CONTROL_LOCK"
+  # This run now holds the task's control lock, so any gate it runs must not take
+  # that same lock again: a local-only named-head pin would otherwise deadlock
+  # against its own merge. Exported for bin/fm-pr-check.sh, which passes
+  # control-locked to fm_dod_accept_ship_done when it sees this marker.
+  FM_MERGE_HOLDS_CONTROL_LOCK=1
+  export FM_MERGE_HOLDS_CONTROL_LOCK
+  if ! fm_backlog_meta_spawn_gen_optional "$META" "$STATE"; then
+    echo "error: task $ID changed while waiting to merge; refusing: $FM_BACKLOG_TRANSITION_ERROR" >&2
+    exit 1
+  fi
+  if [ "$FM_BACKLOG_META_SPAWN_GEN" != "$MERGE_EXPECTED_SPAWN_GEN" ]; then
+    echo "error: task $ID changed incarnation while waiting to merge; refusing" >&2
+    exit 1
+  fi
 fi
 
 # Reading the merge request state needs both tools. Report them together and
@@ -762,7 +920,16 @@ fi
 # precedes the re-recording below.
 LOCAL_CI=
 LOCAL_CI_HEAD=
-if [ "$PROVIDER" = github ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
+# Without a task record the registry is the source of +local-ci, and the
+# required --expected-head is the head the merge is bound to.
+TASKLESS_WAIVER_NOTE=
+if [ "$TASKLESS" = true ]; then
+  local_ci_posture=$(project_mode --local-ci) || exit 1
+  if [ "$local_ci_posture" = on ]; then
+    LOCAL_CI=on
+    TASKLESS_WAIVER_NOTE="GitHub checks waived by local-ci; no local CI run is known for this head, and the merge rests on the owner's word and the expected head"
+  fi
+elif [ "$PROVIDER" = github ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
   LOCAL_CI=on
   if [ "$(grep '^pr=' "$META" | tail -1 | cut -d= -f2- || true)" = "$URL" ]; then
     LOCAL_CI_HEAD=$(grep '^pr_head=' "$META" | tail -1 | cut -d= -f2- || true)
@@ -1278,7 +1445,10 @@ EOF
     [ -z "$unreported" ] || printf 'error: these required checks have not reported: %s\n' "$unreported" >&2
     return 1
   fi
-  if [ "$LOCAL_CI" = on ]; then
+  if [ -n "$TASKLESS_WAIVER_NOTE" ]; then
+    printf 'verified: %s is open and mergeable at head %s; %s\n' \
+      "$URL" "$live_head" "$TASKLESS_WAIVER_NOTE" >&2
+  elif [ "$LOCAL_CI" = on ]; then
     printf 'verified: %s is open and mergeable at head %s, the head local CI verified; GitHub checks waived by local-ci\n' \
       "$URL" "$live_head" >&2
   else
@@ -1430,11 +1600,13 @@ github_read_outcome_with_gh_axi() {
 }
 
 github_read_outcome() {
+  local kept='PR metadata and merge poll remain recorded'
+  [ "$TASKLESS" = false ] || kept="the merge may have landed and nothing was recorded; check it with: gh pr view $URL --json state,mergedAt"
   if ! command -v gh >/dev/null 2>&1; then
     if github_read_outcome_with_gh_axi && [ "$FM_PR_GITHUB_MERGED" = true ]; then
       return 0
     fi
-    echo "error: could not read the GitHub pull request outcome after the merge attempt; PR metadata and merge poll remain recorded" >&2
+    echo "error: could not read the GitHub pull request outcome after the merge attempt; $kept" >&2
     return 1
   fi
   # Only a failed gh read falls back. A gh read that completes and reports the
@@ -1445,7 +1617,7 @@ github_read_outcome() {
   if github_read_outcome_with_gh_axi && [ "$FM_PR_GITHUB_MERGED" = true ]; then
     return 0
   fi
-  echo "error: could not read the GitHub pull request outcome after the merge attempt: the gh read failed and the gh-axi view could not prove the outcome either; PR metadata and merge poll remain recorded" >&2
+  echo "error: could not read the GitHub pull request outcome after the merge attempt: the gh read failed and the gh-axi view could not prove the outcome either; $kept" >&2
   return 1
 }
 
@@ -1521,6 +1693,7 @@ METHODS
 }
 
 record_pr_metadata() {
+  [ "$TASKLESS" = false ] || return 0
   if ! FM_PR_CHECK_MERGE=1 "$SCRIPT_DIR/fm-pr-check.sh" "$ID" "$URL"; then
     return 1
   fi
@@ -1554,7 +1727,7 @@ FM_PR_MERGE_AUTHORITY=
 # resolved here. An unreadable record refuses rather than being skipped.
 resolve_merge_authority() {
   FM_PR_MERGE_AUTHORITY=
-  if fm_merge_authority_resolve "$FM_HOME" "$STATE" "$META" "$ID"; then
+  if fm_merge_authority_resolve "$FM_HOME" "$STATE"; then
     FM_PR_MERGE_AUTHORITY=$FM_MERGE_AUTHORITY
     return 0
   fi
@@ -1607,6 +1780,9 @@ require_current_away_authority() {
 
 persist_accepted_merge_authority() {
   local status=0
+  # A merge without a task has no record to carry it; the ledger line written
+  # once the merge is proved carries the authority instead.
+  [ "$TASKLESS" = false ] || return 0
   MERGE_META_LOCK=$(fm_meta_lock_path "$META") || return 1
   fm_lock_acquire_wait "$MERGE_META_LOCK" || return 1
   fm_merge_authority_persist "$STATE" "$ID" "$META" \
@@ -1644,14 +1820,20 @@ $waiver"
 # 404, or an unrelated 403) stays unreadable and refuses the merge. The merge
 # stays synchronous (--auto is refused earlier) and every other gate still
 # applies.
-refuse_github_queue_while_away() {
-  [ "$FM_PR_AWAY_POSTURE" = true ] || return 0
+refuse_github_queue_without_follow_up() {
+  # A merge without a task has no merge poll to follow a queued merge, so it
+  # needs the same proof of an immediate merge that away authority does.
+  [ "$FM_PR_AWAY_POSTURE" = true ] || [ "$TASKLESS" = true ] || return 0
   # Accepted confused-agent-grade limitation, as in bin/fm-lease-lib.sh, not an
   # oversight: a queue rule or PR base change after this preflight can still
   # enqueue the merge, which can land after its away authority lapses.
   github_read_queue_method
   [ "$FM_PR_GITHUB_QUEUE_STATUS" = none ] && return 0
-  echo "error: GitHub merge refused while away because the base branch's merge-queue state does not prove an immediate merge; nothing was handed to the forge" >&2
+  if [ "$FM_PR_AWAY_POSTURE" = true ]; then
+    echo "error: GitHub merge refused while away because the base branch's merge-queue state does not prove an immediate merge; nothing was handed to the forge" >&2
+  else
+    echo "error: GitHub merge refused because the base branch's merge-queue state does not prove an immediate merge, and nothing would follow a queued merge without a task; nothing was handed to the forge" >&2
+  fi
   return 2
 }
 
@@ -1718,6 +1900,7 @@ github_report_queue_rules() {
     printf 'error: the direct merge did not land while the away-posture record exists; merge-queue retry flags are unavailable because a queued merge would outlive its authority\n' >&2
     return 0
   fi
+  [ "$TASKLESS" = false ] || return 0
   github_read_queue_method
   case "$FM_PR_GITHUB_QUEUE_STATUS" in
     single)
@@ -1825,9 +2008,11 @@ forgejo_confirm_merged() {
 away_status=0
 require_current_away_authority || away_status=$?
 [ "$away_status" -eq 0 ] || exit "$away_status"
-require_recorded_pr_identity || exit 1
-record_pr_metadata || exit 1
-require_released_captain_hold || exit 1
+if [ "$TASKLESS" = false ]; then
+  require_recorded_pr_identity || exit 1
+  record_pr_metadata || exit 1
+  require_released_captain_hold || exit 1
+fi
 
 # Accepted confused-agent-grade limitation, as in bin/fm-lease-lib.sh, not an
 # oversight: if this lock-owning shell dies while its gh or glab child lives,
@@ -1877,8 +2062,12 @@ case "$PROVIDER" in
     away_status=0
     require_current_away_authority || away_status=$?
     [ "$away_status" -eq 0 ] || exit "$away_status"
-    refuse_github_queue_while_away || exit 2
+    refuse_github_queue_without_follow_up || exit 2
     if [ "$FM_PR_GITHUB_BEHIND" = true ]; then
+      if [ "$TASKLESS" = true ]; then
+        echo "error: $URL is behind its base; a merge without a task never updates its source branch (update the branch, then pass its new head as --expected-head)${TASKLESS_WAIVER_NOTE:+; $TASKLESS_WAIVER_NOTE}" >&2
+        exit 1
+      fi
       if [ "$LOCAL_CI" = on ]; then
         echo "error: $URL is behind its base; a +local-ci merge cannot update its source branch, because the updated head would not be the one local CI verified (update the branch and rerun local CI)" >&2
         exit 1
@@ -1899,28 +2088,35 @@ case "$PROVIDER" in
       fm_afk_contract_lock_release || true
       fm_lock_release "$MERGE_CONTROL_LOCK" || true
       MERGE_CONTROL_LOCK=
+      if ! github_read_outcome; then
+        github_report_forge_output "$merge_output"
+        exit 1
+      fi
     else
       fm_afk_contract_lock_release || true
       fm_lock_release "$MERGE_CONTROL_LOCK" || true
       MERGE_CONTROL_LOCK=
       [ -z "$merge_output" ] || printf '%s\n' "$merge_output" >&2
       if github_read_outcome; then
-        if [ "$FM_PR_GITHUB_MERGED" != true ] && [ "$FM_PR_GITHUB_QUEUED" != true ]; then
+        if [ "$TASKLESS" = true ] && [ "$FM_PR_GITHUB_MERGED" = true ]; then
+          merge_status=0
+        elif [ "$FM_PR_GITHUB_MERGED" != true ] && [ "$FM_PR_GITHUB_QUEUED" != true ]; then
           github_report_unmerged_outcome
         else
           printf 'actionable: the merge command for %s failed, but the pull request reads back as state=%s, merged=%s, isInMergeQueue=%s\n' \
             "$URL" "$FM_PR_GITHUB_STATE" "$FM_PR_GITHUB_MERGED" "$FM_PR_GITHUB_QUEUED" >&2
+          [ "$TASKLESS" = false ] || echo "actionable: this run recorded nothing for $URL" >&2
         fi
       fi
-      exit "$merge_status"
-    fi
-    if ! github_read_outcome; then
-      github_report_forge_output "$merge_output"
-      exit 1
+      [ "$merge_status" -eq 0 ] || exit "$merge_status"
     fi
     if [ "$FM_PR_GITHUB_MERGED" = true ]; then
       printf 'verified: %s is merged (state=%s, merged=%s, isInMergeQueue=%s)\n' \
         "$URL" "$FM_PR_GITHUB_STATE" "$FM_PR_GITHUB_MERGED" "$FM_PR_GITHUB_QUEUED"
+    elif [ "$FM_PR_GITHUB_QUEUED" = true ] && [ "$TASKLESS" = true ]; then
+      printf 'error: %s is queued, not merged, and nothing follows a queued merge without a task; nothing was recorded\n' \
+        "$URL" >&2
+      exit 1
     elif [ "$FM_PR_GITHUB_QUEUED" = true ]; then
       printf 'verified: %s is queued (state=%s, merged=%s, isInMergeQueue=%s)\n' \
         "$URL" "$FM_PR_GITHUB_STATE" "$FM_PR_GITHUB_MERGED" "$FM_PR_GITHUB_QUEUED"
@@ -2021,8 +2217,15 @@ esac
 # refused or failed merge above, and a queued forge merge exits without an
 # outcome while its existing poll remains armed.
 outcome_rc=0
-fm_merge_outcome_report "$FM_HOME" "$STATE" "$ID" "$URL" self \
-  "${FM_PR_MERGE_AUTHORITY:-}" || outcome_rc=$?
+if [ "$TASKLESS" = true ]; then
+  checks=green
+  [ "$LOCAL_CI" != on ] || checks=waived-no-local-ci-run
+  fm_merge_outcome_report_taskless "$FM_HOME" "$STATE" "$DATA" "$PROJECT" "$URL" \
+    "$FM_PR_MERGE_HEAD" "$FM_PR_MERGE_AUTHORITY" "$checks" || outcome_rc=$?
+else
+  fm_merge_outcome_report "$FM_HOME" "$STATE" "$ID" "$URL" self \
+    "${FM_PR_MERGE_AUTHORITY:-}" || outcome_rc=$?
+fi
 case "$outcome_rc" in
   0) ;;
   3)

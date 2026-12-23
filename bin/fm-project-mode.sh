@@ -14,6 +14,8 @@
 # With --local-ci it prints one word: on|off, whether the project registers
 # +local-ci, "off" when it registers none, is unregistered, or the registry is
 # absent.
+# With --registered it prints one word: yes|no, whether the registry has a row
+# for the project, for a caller that must not act on the fallback posture.
 #
 # MECHANICAL CONSUMERS ONLY. This answers "what posture did the captain register
 # for this project", never "how does this task ship". A task's delivery mode,
@@ -147,7 +149,7 @@
 # to the forge binding, so it prints even when the forge token is malformed;
 # every path that reads the forge binding (default, --forge, and spawn's
 # forge-agreement check) still refuses.
-# Usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr|--local-ci] <project-name>
+# Usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr|--local-ci|--registered] <project-name>
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -160,18 +162,21 @@ BRANCH_PREFIX_QUERY=0
 WANT_FORGE=0
 WANT_PR=0
 WANT_LOCAL_CI=0
+WANT_REGISTERED=0
 case "${1:-}" in
   --raw) RAW=1; shift ;;
   --branch-prefix) BRANCH_PREFIX_QUERY=1; shift ;;
   --forge) WANT_FORGE=1; shift ;;
   --pr) WANT_PR=1; shift ;;
   --local-ci) WANT_LOCAL_CI=1; shift ;;
+  --registered) WANT_REGISTERED=1; shift ;;
 esac
-NAME=${1:?usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr|--local-ci] <project-name>}
+NAME=${1:?usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr|--local-ci|--registered] <project-name>}
 
 if [ ! -f "$REG" ]; then
   echo "warn: no registry at $REG; defaulting $NAME to no-mistakes off" >&2
-  if [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
+  if [ "$WANT_REGISTERED" -eq 1 ]; then echo no
+  elif [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
     echo "fm/"
   elif [ "$WANT_FORGE" -eq 1 ]; then echo none
   elif [ "$WANT_PR" -eq 1 ]; then echo auto
@@ -246,11 +251,16 @@ parsed=$(awk -v n="$NAME" '
 
 if [ -z "$parsed" ]; then
   echo "warn: project \"$NAME\" not in registry; defaulting to no-mistakes off" >&2
-  if [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
+  if [ "$WANT_REGISTERED" -eq 1 ]; then echo no
+  elif [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
     echo "fm/"
   elif [ "$WANT_FORGE" -eq 1 ]; then echo none
   elif [ "$WANT_PR" -eq 1 ]; then echo auto
   elif [ "$WANT_LOCAL_CI" -eq 1 ]; then echo off; else echo "no-mistakes off"; fi
+  exit 0
+fi
+if [ "$WANT_REGISTERED" -eq 1 ]; then
+  echo yes
   exit 0
 fi
 

@@ -2020,7 +2020,7 @@ contribution_tasks_json() {
     id=${meta##*/}
     id=${id%.meta}
     merge_authority=unknown
-    if fm_merge_authority_resolve "$FM_HOME" "$STATE" "$meta" "$id"; then
+    if fm_merge_authority_resolve "$FM_HOME" "$STATE"; then
       merge_authority=$FM_MERGE_AUTHORITY
     fi
     fm_meta_read "$meta" c_ kind pr pr_head local_ci
