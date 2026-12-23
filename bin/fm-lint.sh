@@ -11,7 +11,8 @@
 # --external-sources with full dataflow for each canonical root. An ordinary
 # local branch (changed-file mode, including the no-mistakes lint step) drops
 # --external-sources, keeps dataflow, and excludes SC1091, SC2034, SC2153,
-# and SC2329, the codes that need library context. CI checks those codes
+# and SC2329, the codes that need library context (except when a sourced
+# helper changed, see below). CI checks those codes
 # on source-following attempts (see the memory fallback below). Explicit
 # paths attempt --external-sources with the selected dataflow mode.
 # Tests stop source analysis at imported production modules because CI analyzes
@@ -25,9 +26,8 @@
 #   - In CI without --changed, on the main branch, or when no merge-base
 #     against origin/main (or local main) can be found, it lints the full
 #     canonical set: bin/*.sh bin/backends/*.sh tests/*.sh, with
-#     --external-sources and full dataflow first. Main-push CI and any run
-#     that changes lint tooling keep this full gate; memory failures may take
-#     the narrower retry below.
+#     --external-sources and full dataflow first. Main-push CI keeps this full
+#     gate; memory failures may take the narrower retry below.
 #   - --changed (CI pull requests) lints only the canonical-set files changed
 #     since the merge-base, still with --external-sources and full dataflow, so
 #     the PR gate stays source-aware on the files it checks. If a lint-definition
@@ -43,6 +43,11 @@
 #     SC2034, SC2153, and SC2329. A branch with zero matching changed files
 #     skips ShellCheck and prints a "no changed lint targets" note, then
 #     still runs the backend-purity check and validates workflows.
+#     This pass never widens to the whole repository, which one machine cannot
+#     carry; that stays CI's job. When a changed, deleted, or renamed file is
+#     sourced by another canonical script, the pass adds those direct consumers
+#     and keeps --external-sources with no exclusions, so the change is judged
+#     where it can break.
 # Explicit paths always bypass this file-set selection and lint exactly the
 # given paths, matching the same config, without the workflow YAML check.
 # Explicit core bin/ and bin/backends/ scripts still receive the
@@ -66,6 +71,10 @@
 # runs workflow lint and backend-purity checks, keeping either invocation
 # independently useful.
 #
+# On a host with `test-slot`, a run with ShellCheck work takes one of its slots
+# and may wait for it; --help, --list-files, --required-version and a run with
+# no lint targets never do. bin/fm-test-slot-lib.sh owns the exemptions.
+#
 # With FM_LINT_REQUIRE_BOUNDS=1, which CI sets, every per-root ShellCheck
 # process runs under an enforced envelope: a wall deadline
 # (FM_LINT_ROOT_SECONDS, default 1200), a terminate-then-kill cleanup grace
@@ -81,8 +90,8 @@
 # named error, so a required-bounds run never lints uncapped. Without
 # FM_LINT_REQUIRE_BOUNDS, Linux local developer lint runs each root in its own
 # ShellCheck process unbounded; on macOS (Darwin), where ulimit -v cannot be
-# applied, local runs still enforce a per-root resident-memory ceiling
-# (FM_LINT_ROOT_RSS_KIB, default 8388608 = 8 GiB) by polling the root's process
+# applied, local runs still enforce a per-root physical-footprint ceiling
+# (FM_LINT_ROOT_RSS_KIB, default 6291456 = 6 GiB) by polling the root's process
 # group through bin/fm-timeout-lib.sh and stopping it past the ceiling.
 #
 # If a source-following root exits with a memory failure, it is retried once
@@ -136,6 +145,14 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SELF="$SELF_DIR/fm-lint.sh"
 ROOT="$(cd "$SELF_DIR/.." && pwd -P)"
 cd "$ROOT" || exit 1
+ORIG_ARGS=("$@")
+
+# The sibling limiter library decides whether this run waits for a host test
+# slot; a fixture copy of this script may carry none and then runs as is.
+if [ -r "$SELF_DIR/fm-test-slot-lib.sh" ]; then
+  # shellcheck source=bin/fm-test-slot-lib.sh
+  . "$SELF_DIR/fm-test-slot-lib.sh"
+fi
 
 # The sibling timeout library supplies the shared group-kill watchdog that
 # bounds each root when FM_LINT_REQUIRE_BOUNDS=1 requires it; without the
@@ -183,20 +200,14 @@ fm_lint_signal_name() {  # <signal-number>
   esac
 }
 
-# Peak RSS of a finished root process: GNU time writes max_rss_kib=<KiB> while
-# BSD time -l writes "maximum resident set size" in bytes. When the RSS
-# watchdog kills a root before /usr/bin/time writes its summary, fall back to
-# the measured KiB reported on stderr.
+# Peak memory of a finished root process. A root the memory watchdog stopped
+# reports the figure it was judged on (stderr). Otherwise the peak RSS: GNU time
+# writes max_rss_kib=<KiB>, BSD time -l "maximum resident set size" in bytes.
 fm_lint_root_rss() {  # <rss-file> [err-file]
-  local file=$1 err=${2:-} kib
-  kib=$(awk '
-    /^max_rss_kib=/ { value = substr($0, 13) + 0; found = 1 }
-    /maximum resident set size/ { value = int($1 / 1024); found = 1 }
-    END { if (found) print value }
-  ' "$file" 2>/dev/null)
-  if [ -z "$kib" ] && [ -n "$err" ] && [ -r "$err" ]; then
+  local file=$1 err=${2:-} kib=
+  if [ -n "$err" ] && [ -r "$err" ]; then
     kib=$(awk '
-      /resident memory [0-9]+ KiB exceeded ceiling/ {
+      /process memory [0-9]+ KiB exceeded ceiling/ {
         for (i = 1; i <= NF; i++) {
           if ($i == "memory" && $(i + 1) ~ /^[0-9]+$/) { value = $(i + 1); found = 1 }
         }
@@ -204,6 +215,11 @@ fm_lint_root_rss() {  # <rss-file> [err-file]
       END { if (found) print value }
     ' "$err" 2>/dev/null)
   fi
+  [ -n "$kib" ] || kib=$(awk '
+    /^max_rss_kib=/ { value = substr($0, 13) + 0; found = 1 }
+    /maximum resident set size/ { value = int($1 / 1024); found = 1 }
+    END { if (found) print value }
+  ' "$file" 2>/dev/null)
   printf '%s\n' "${kib:-unavailable}"
 }
 
@@ -995,7 +1011,8 @@ fm_lint_source_targets_from_text() {
   '
 }
 
-fm_lint_sourced_helper_changed() {  # <merge-base>
+# Print each canonical script that directly sources a changed one.
+fm_lint_helper_consumers() {  # <merge-base>
   local merge_base=$1 consumer target resolved changed consumers body
   changed=$(fm_lint_changed_paths "$merge_base") || return 1
   [ -n "$changed" ] || return 1
@@ -1014,12 +1031,42 @@ fm_lint_sourced_helper_changed() {  # <merge-base>
       resolved=$(fm_lint_resolve_source_target "$consumer" "$target") || continue
       [ "$resolved" != "$consumer" ] || continue
       printf '%s\n' "$changed" | grep -Fxq "$resolved" || continue
-      return 0
+      printf '%s\n' "$consumer"
+      break
     done < <(printf '%s\n' "$body" | fm_lint_source_targets_from_text)
   done <<EOF
 $consumers
 EOF
-  return 1
+}
+
+# Add to a local branch run the scripts that source a changed one.
+HELPER_CHANGED=0
+fm_lint_add_helper_consumers() {  # <merge-base>
+  local consumers consumer path
+  consumers=$(fm_lint_helper_consumers "$1")
+  [ -n "$consumers" ] || return 0
+  HELPER_CHANGED=1
+  consumers=$(
+    {
+      for path in "${ROOTS[@]+"${ROOTS[@]}"}"; do printf '%s\n' "$path"; done
+      while IFS= read -r consumer; do
+        [ -f "$consumer" ] && printf '%s\n' "$consumer"
+      done <<EOF
+$consumers
+EOF
+    } | LC_ALL=C sort -u
+  )
+  ROOTS=()
+  while IFS= read -r path; do
+    [ -z "$path" ] || ROOTS+=("$path")
+  done <<EOF
+$consumers
+EOF
+}
+
+WIDEN_REASON=
+fm_lint_announce_widening() {
+  [ -z "$WIDEN_REASON" ] || printf 'fm-lint.sh: %s; using full canonical lint\n' "$WIDEN_REASON" >&2
 }
 
 if [ "$#" -gt 0 ]; then
@@ -1041,11 +1088,14 @@ else
     base_ref=$(fm_lint_changed_base_ref) || base_ref=
     [ -z "$base_ref" ] || merge_base=$(git merge-base "$base_ref" HEAD 2>/dev/null) || merge_base=
     if [ -n "$merge_base" ]; then
-      if fm_lint_definition_changed "$merge_base"; then
-        printf 'fm-lint.sh: lint definition files changed; using full canonical lint\n' >&2
+      if [ "$FORCE_CHANGED" -eq 0 ]; then
+        # A local branch run never widens to the whole repository.
+        full_lint=0
+      elif fm_lint_definition_changed "$merge_base"; then
+        WIDEN_REASON='lint definition files changed'
         full_lint=1
-      elif fm_lint_sourced_helper_changed "$merge_base"; then
-        printf 'fm-lint.sh: a sourced helper changed; using full canonical lint\n' >&2
+      elif [ -n "$(fm_lint_helper_consumers "$merge_base")" ]; then
+        WIDEN_REASON='a sourced helper changed'
         full_lint=1
       else
         full_lint=0
@@ -1061,9 +1111,15 @@ else
   else
     CHANGED_MODE=1
     fm_lint_collect_changed_roots "$merge_base"
+    if [ "$FORCE_CHANGED" -eq 0 ]; then
+      fm_lint_add_helper_consumers "$merge_base"
+    fi
   fi
 fi
-if [ "$CHANGED_MODE" -eq 1 ] && [ "$FAST" -eq 0 ] && [ "$FORCE_CHANGED" -eq 0 ]; then
+# A changed sourced helper is only judged through its consumers, so that run
+# keeps source following.
+if [ "$CHANGED_MODE" -eq 1 ] && [ "$FAST" -eq 0 ] && [ "$FORCE_CHANGED" -eq 0 ] \
+  && [ "$HELPER_CHANGED" -eq 0 ]; then
   FOLLOW_SOURCES=0
   EXCLUDE_CODES=$LOCAL_NOX_EXCLUDE
   ANALYSIS_MODE=local
@@ -1118,6 +1174,7 @@ if [ "$LIST_FILES" -eq 1 ]; then
     printf 'fm-lint.sh: --list-files does not accept explicit paths.\n' >&2
     exit 2
   }
+  fm_lint_announce_widening
   [ "$ROOT_COUNT" -eq 0 ] || printf '%s\n' "${ROOTS[@]}"
   exit 0
 fi
@@ -1134,12 +1191,18 @@ if ! PERL_BIN=$(command -v perl); then
   exit 127
 fi
 resolved=$("$SHELLCHECK_BIN" --version | awk '/^version:/ {print $2; exit}')
-printf 'fm-lint.sh: ShellCheck %s (pinned %s)\n' "$resolved" "$REQUIRED_SHELLCHECK" >&2
 if [ "$resolved" != "$REQUIRED_SHELLCHECK" ]; then
   printf 'fm-lint.sh: ShellCheck %s required for CI parity, found %s. Install %s with bin/fm-install-shellcheck.sh <destination-directory>.\n' \
     "$REQUIRED_SHELLCHECK" "$resolved" "$REQUIRED_SHELLCHECK" >&2
   exit 1
 fi
+# A run with ShellCheck work to do takes a host test slot
+# (bin/fm-test-slot-lib.sh). The slotted run starts this script over.
+if [ "$ROOT_COUNT" -gt 0 ] && declare -F fm_test_slot_enter >/dev/null; then
+  fm_test_slot_enter "$SELF" "${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}"
+fi
+fm_lint_announce_widening
+printf 'fm-lint.sh: ShellCheck %s (pinned %s)\n' "$resolved" "$REQUIRED_SHELLCHECK" >&2
 if [ "$FAST" -eq 1 ]; then
   printf 'fm-lint.sh: fast local mode; ShellCheck extended analysis disabled\n' >&2
 elif [ "$FOLLOW_SOURCES" -eq 0 ]; then
@@ -1171,7 +1234,7 @@ fi
 # any root starts; failed checks refuse with a named error. A required-bounds run
 # never lints uncapped. Without it each root still runs alone in its own
 # ShellCheck process for local developer lint: unbounded on Linux, and on macOS
-# under the FM_LINT_ROOT_RSS_KIB resident-memory ceiling set below.
+# under the FM_LINT_ROOT_RSS_KIB physical-footprint ceiling set below.
 ROOT_SECONDS=${FM_LINT_ROOT_SECONDS:-1200}
 ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # 12 GiB of virtual address space per analysis process. ulimit -v caps
@@ -1203,16 +1266,17 @@ ROOT_GRACE=${FM_LINT_ROOT_GRACE:-5}
 # and the full bin/fm-watch.sh fan-out multiplies those. The graph already
 # carries deliberate undirected sources that stop re-expansion, so no small
 # structural change cuts it without narrowing source-following, which this
-# script must not do. Measured on a 24 GB Mac with two workers: 600 s wall,
-# worker_rss_sum_kib=8676656. Single worker with the RSS ceiling: 283 s wall,
-# tests/fm-launch-prompt-signals-live-e2e.test.sh peaks 7137360 KiB in 221 s,
-# tests/fm-stat-shadowing.test.sh reaches 8670320 KiB, trips the ceiling, and
-# falls back (memory-fallback) in 62 s. The 8 GiB ceiling is therefore a
-# backstop against swap exhaustion, not a few-GB peak target: one worker
-# bounds the sum, but a single heavy root can still reach 7-8 GiB.
+# script must not do.
 ROOT_MEMORY_KIB=${FM_LINT_ROOT_MEMORY_KIB:-12582912}
-# Resident-memory ceiling (8 GiB) for macOS, where ulimit -v is unavailable.
-ROOT_RSS_KIB=${FM_LINT_ROOT_RSS_KIB:-8388608}
+# Footprint ceiling (6 GiB) for macOS, where ulimit -v is unavailable. The
+# Mac this is sized for has 24 GB and other work to run; two lint runs can hold
+# a host test slot each, so the ceiling keeps their sum at half the machine. It
+# is a backstop against swap exhaustion, not a peak target: fm-watch.sh,
+# fm-spawn.sh, fm-teardown.sh, fm-stat-shadowing.test.sh and
+# fm-launch-prompt-signals-live-e2e.test.sh all pass it with source following
+# (measured 2026-12-23, still growing when stopped), so here they are checked by
+# the no-source retry and CI judges their cross-file codes.
+ROOT_RSS_KIB=${FM_LINT_ROOT_RSS_KIB:-6291456}
 for bound_pair in \
   "FM_LINT_ROOT_SECONDS=$ROOT_SECONDS" \
   "FM_LINT_ROOT_GRACE=$ROOT_GRACE" \
