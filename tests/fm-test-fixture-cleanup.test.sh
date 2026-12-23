@@ -243,8 +243,46 @@ test_registries_avoid_git_worktree_root() {
   pass "test registries and fixture roots stay out of a git worktree TMPDIR"
 }
 
+# The shape of a detached process-event listener: nothing on its command line
+# names the fixture, only its environment does, and it keeps recreating the
+# home's state directory, which makes the removal fail or come back.
+test_cleanup_reaps_detached_writer_naming_its_root_in_environment() {
+  local harness child_dir writer i
+  if [ ! -r /proc/self/environ ]; then
+    pass "skipped: this host shows no process environment under /proc"
+    return 0
+  fi
+  harness=$(fm_test_tmproot fm-test-cleanup-writer-harness)
+  # shellcheck disable=SC2016 # the writer expands its own environment
+  printf '%s\n' 'while [ "$SECONDS" -lt 20 ]; do mkdir -p "$FM_HOME/state"; sleep 0.01; done' \
+    > "$harness/writer.sh"
+  child_dir=$(bash -c '
+    # shellcheck source=tests/lib.sh
+    . "$1"
+    d=$(fm_test_tmproot fm-test-cleanup-writer)
+    ( FM_HOME="$d/home" bash "$2/writer.sh" </dev/null >/dev/null 2>&1 &
+      printf "%s\n" "$!" > "$2/writer.pid" )
+    while [ ! -d "$d/home/state" ]; do sleep 0.01; done
+    printf "%s\n" "$d"
+  ' _ "$LIB" "$harness")
+  writer=$(cat "$harness/writer.pid" 2>/dev/null || true)
+  [ -n "$writer" ] || fail "the child suite never started its writer"
+  i=0
+  while [ "$i" -lt 30 ] && kill -0 "$writer" 2>/dev/null; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  if kill -0 "$writer" 2>/dev/null; then
+    kill -KILL "$writer" 2>/dev/null || true
+    fail "the owning suite's teardown left its detached writer pid $writer running"
+  fi
+  assert_absent "$child_dir" "a detached writer brought the removed fixture root back"
+  pass "fm_test_cleanup stops a detached writer that only its environment ties to the root"
+}
+
 test_fixture_root_gone_after_normal_exit
 test_fixture_root_gone_after_sigterm
+test_cleanup_reaps_detached_writer_naming_its_root_in_environment
 test_cleanup_registry_resists_precreation
 test_fixture_registration_failure_rolls_back_root
 test_orphan_sweep_respects_fixture_ownership
