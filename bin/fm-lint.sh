@@ -199,20 +199,14 @@ fm_lint_signal_name() {  # <signal-number>
   esac
 }
 
-# Peak RSS of a finished root process: GNU time writes max_rss_kib=<KiB> while
-# BSD time -l writes "maximum resident set size" in bytes. When the RSS
-# watchdog kills a root before /usr/bin/time writes its summary, fall back to
-# the measured KiB reported on stderr.
+# Peak memory of a finished root process. A root the memory watchdog stopped
+# reports the figure it was judged on (stderr). Otherwise the peak RSS: GNU time
+# writes max_rss_kib=<KiB>, BSD time -l "maximum resident set size" in bytes.
 fm_lint_root_rss() {  # <rss-file> [err-file]
-  local file=$1 err=${2:-} kib
-  kib=$(awk '
-    /^max_rss_kib=/ { value = substr($0, 13) + 0; found = 1 }
-    /maximum resident set size/ { value = int($1 / 1024); found = 1 }
-    END { if (found) print value }
-  ' "$file" 2>/dev/null)
-  if [ -z "$kib" ] && [ -n "$err" ] && [ -r "$err" ]; then
+  local file=$1 err=${2:-} kib=
+  if [ -n "$err" ] && [ -r "$err" ]; then
     kib=$(awk '
-      /resident memory [0-9]+ KiB exceeded ceiling/ {
+      /process memory [0-9]+ KiB exceeded ceiling/ {
         for (i = 1; i <= NF; i++) {
           if ($i == "memory" && $(i + 1) ~ /^[0-9]+$/) { value = $(i + 1); found = 1 }
         }
@@ -220,6 +214,11 @@ fm_lint_root_rss() {  # <rss-file> [err-file]
       END { if (found) print value }
     ' "$err" 2>/dev/null)
   fi
+  [ -n "$kib" ] || kib=$(awk '
+    /^max_rss_kib=/ { value = substr($0, 13) + 0; found = 1 }
+    /maximum resident set size/ { value = int($1 / 1024); found = 1 }
+    END { if (found) print value }
+  ' "$file" 2>/dev/null)
   printf '%s\n' "${kib:-unavailable}"
 }
 
