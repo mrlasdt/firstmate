@@ -1035,7 +1035,9 @@ SH
   i=1
   while [ "$i" -le 40 ]; do
     (
-      harness_pid=$(sh -c 'printf "%s\n" "$PPID"')
+      # exec: bash 3.2 keeps a command-substitution shell between, whose pid
+      # is dead by the time another contender checks the holder.
+      harness_pid=$(exec sh -c 'printf "%s\n" "$PPID"')
       : > "$home/state/harness-$harness_pid"
       : > "$ready/$i"
       lock_concurrency_barrier "$ready" 40
