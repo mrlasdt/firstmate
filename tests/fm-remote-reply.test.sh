@@ -130,6 +130,20 @@ await_reply_result() { # <result-path>
   return 1
 }
 
+# Block until a continuity break is captured, applied, and released by whichever
+# listener holds the source. A `start` returns at once when a re-armed listener
+# already holds it, and that holder is then still on its way to the capture or,
+# after it, to dropping the registration.
+await_break_result() { # <result-path>
+  local _
+  await_reply_result "$1" || return 1
+  for _ in $(seq 1 200); do
+    [ "$(reply_owner)" != live ] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+
 sha256_file() {
   if command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$1" | awk '{print $1}'
@@ -1165,8 +1179,8 @@ GEN=$((GEN + 1))
 remote_env "$ROOT/bin/fm-procevent.sh" start "$SID" > "$TMP_ROOT/start-two.out" 2>&1 &
 RUNNER=$!
 wait "$RUNNER" || fail "continuity break was not captured as a structured result"
-RESULT_TWELVE=$(find "$PARENT/state/procevent-inbox" -name "$SID.$GEN.result" -print -quit)
-[ -n "$RESULT_TWELVE" ] || fail "continuity break produced no durable result"
+RESULT_TWELVE="$PARENT/state/procevent-inbox/$SID.$GEN.result"
+await_break_result "$RESULT_TWELVE" || fail "continuity break produced no durable result"
 [ "$(remote_env "$ADAPTER" classify "$RESULT_TWELVE")" = continuity-broken ] \
   || fail "truncated source was not classified as a continuity break"
 set +e
@@ -1245,8 +1259,8 @@ break_repaired_route() { # <label> [expected-handle-status]
   remote_env "$ROOT/bin/fm-procevent.sh" start "$SID" > "$TMP_ROOT/start-$label-break.out" 2>&1 &
   runner=$!
   wait "$runner" || fail "the $label continuity break was not captured"
-  RESULT_BREAK=$(find "$PARENT/state/procevent-inbox" -name "$SID.$GEN.result" -print -quit)
-  [ -n "$RESULT_BREAK" ] || fail "the $label continuity break produced no durable result"
+  RESULT_BREAK="$PARENT/state/procevent-inbox/$SID.$GEN.result"
+  await_break_result "$RESULT_BREAK" || fail "the $label continuity break produced no durable result"
   [ "$(remote_env "$ADAPTER" classify "$RESULT_BREAK")" = continuity-broken ] \
     || fail "the $label truncation was not classified as a continuity break"
   set +e
