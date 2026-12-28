@@ -349,6 +349,8 @@ test_a_card_without_a_write_up_shows_its_context_and_no_more_details() {
 test_addresses_link_without_their_surrounding_punctuation() {
   local home out about
   home=$(make_home link-trim)
+  # The backticks are literal text under test, not an expansion.
+  # shellcheck disable=SC2016
   about='see https://en.wikipedia.org/wiki/Race_(condition), `https://x.example/tick` [https://x.example/square] (https://x.example/round). https://x.example/bang!'
   out=$(render_calls "$home" "$(jq -cn --arg about "$about" '[{key:"sample-links",type:"decision",repo:"sample",
     title:"Links",about:$about,today:"a",after:"b",options:[{value:"yes",label:"Yes"}]}]')")
