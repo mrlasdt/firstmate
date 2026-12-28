@@ -531,6 +531,56 @@ test_a_done_twin_takes_no_card_from_unfinished_work() {
   pass "a finished task takes no card from unfinished work with the same id"
 }
 
+# A copy of bin/ whose task probe gets no answer from the home named harbor.
+silent_harbor_board() {  # <name>
+  local dir="$TMP_ROOT/$1-root" file
+  mkdir -p "$dir/bin"
+  for file in "$ROOT"/bin/*; do ln -s "$file" "$dir/bin/"; done
+  rm "$dir/bin/fm-captain-hold.sh"
+  cat > "$dir/bin/fm-captain-hold.sh" <<SH
+#!/usr/bin/env bash
+case "\${1-} \${FM_HOME-}" in "open "*-mate-harbor) exit 2 ;; esac
+exec "$ROOT/bin/fm-captain-hold.sh" "\$@"
+SH
+  chmod +x "$dir/bin/fm-captain-hold.sh"
+  printf '%s\n' "$dir/bin/fm-bearings-board.sh"
+}
+
+test_a_done_twin_takes_no_card_when_a_mate_gives_no_answer() {
+  local home data mate id BOARD
+  home=$(new_home silent-twin)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  cat > "$home/brief.json" <<'JSON'
+{"question":"Old main question?","why_it_matters":"w","background":"b",
+ "options":[{"value":"yes","label":"Yes","consequence":"c"},{"value":"no","label":"No","consequence":"d"}],
+ "recommend_value":"no","recommend_reason":"r"}
+JSON
+  hold "$home" twin-call --brief-file "$home/brief.json"
+  in_home "$home" fm-tasks-axi.sh "done" twin-call >/dev/null
+  for id in docs-update api-key; do
+    in_home "$home" fm-tasks-axi.sh add "$id" "Old work" --repo sample >/dev/null
+    in_home "$home" fm-tasks-axi.sh "done" "$id" >/dev/null
+    in_home "$mate" fm-tasks-axi.sh add "$id" "New work" --repo sample >/dev/null
+    in_home "$mate" fm-tasks-axi.sh start "$id" >/dev/null || fail "could not start $id"
+  done
+  hold "$mate" twin-call
+  ledger "$mate"
+  printf 'fail\n' > "$home/lavish-state/pr-40"
+  write_cards "$data" "$(merge_card docs-update 40)" "$(credential_card api-key)" \
+    "$(card twin-call | jq -c '.recommend_value = "yes"')"
+  BOARD=$(silent_harbor_board silent-twin)
+  export FM_BEARINGS_BOARD_TEMPLATE="$ROOT/.agents/skills/bearings/assets/board-template.html"
+
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = "merge.docs-update api-key twin-call" ] \
+    || fail "a finished same-named task dropped a card: $(board_keys "$home") $ERR"
+  [ "$(card_field "$home" twin-call '[.owner, .brief, .recommend_value]')" = '[null,null,"yes"]' ] \
+    || fail "an unknown owner took the main write-up: $(card_field "$home" twin-call .) $ERR"
+  unset FM_BEARINGS_BOARD_TEMPLATE
+  pass "a finished task takes no card when a mate gives no answer"
+}
+
 test_a_mate_card_keeps_its_own_write_up() {
   local home data mate
   home=$(new_home mate-brief)
@@ -941,6 +991,7 @@ test_an_id_closed_in_one_home_belongs_to_the_open_one
 test_a_call_closed_in_a_mate_home_is_dropped
 test_a_credential_card_is_dropped_only_when_its_task_is_done
 test_a_done_twin_takes_no_card_from_unfinished_work
+test_a_done_twin_takes_no_card_when_a_mate_gives_no_answer
 test_a_mate_card_keeps_its_own_write_up
 test_a_card_no_home_has_takes_the_main_write_up
 test_a_merge_card_for_a_merged_pull_request_is_dropped

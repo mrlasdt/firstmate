@@ -550,6 +550,7 @@ homes_view() {
 }
 
 # Where <task-id> is recorded, one "<owner> <state>" line per home that has it.
+# Returns 1 with no line when a mate gave no answer and no home has it unfinished.
 call_owners() {  # <view-json-file> <task-id>
   local view=$1 task=$2 main found='' listed id home remote state
   main=$(probe_call '' "$task")
@@ -568,10 +569,7 @@ call_owners() {  # <view-json-file> <task-id>
       else
         state=$(probe_call "$home" "$task")
       fi
-      case "$state" in
-        absent|unknown) ;;
-        *) found=$found"$id $state"$'\n' ;;
-      esac
+      [ "$state" = absent ] || found=$found"$id $state"$'\n'
     done <<< "$listed"
   fi
   # A mate's list names no unfinished task that is not held for him.
@@ -586,7 +584,10 @@ call_owners() {  # <view-json-file> <task-id>
       fi
     fi
   fi
-  printf '%s' "$found"
+  if grep -q ' unknown$' <<< "$found" && ! grep -Eq ' (open .*|closed)$' <<< "$found"; then
+    return 1
+  fi
+  sed '/ unknown$/d' <<< "$found"
 }
 
 scan_mates() {  # <view-json-file> <task-id> [--archived]
@@ -595,10 +596,7 @@ scan_mates() {  # <view-json-file> <task-id> [--archived]
   while IFS=$'\t' read -r id home; do
     [ -n "$id" ] || continue
     state=$(probe_call "$home" "$task" "$@")
-    case "$state" in
-      absent|unknown) ;;
-      *) printf '%s %s\n' "$id" "$state" ;;
-    esac
+    [ "$state" = absent ] || printf '%s %s\n' "$id" "$state"
   done < <(jq -r '.mates[] | select(.readable and (.remote | not)) | [.id, .home] | @tsv' "$view")
 }
 
@@ -659,7 +657,7 @@ merge_pr_states() {  # <data.json>
 # main home's stored write-up) and `call<TAB>home<TAB>task` (a call open for him
 # now) lines, and refuses when one task id is open in two homes.
 check_homes() {  # <data.json> <dest>
-  local data=$1 dest=$2 view unread key type task pr prs pr_state owners live unfinished owner state reason open twice
+  local data=$1 dest=$2 view unread key type task pr prs pr_state owners unsure live unfinished owner state reason open twice
   view=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-bearings-homes.XXXXXX") || return 1
   homes_view > "$view" || { rm -f -- "$view"; return 1; }
   unread=$(jq -r '(if .snapshot == false then "fleet snapshot unavailable" else empty end),
@@ -674,7 +672,8 @@ check_homes() {  # <data.json> <dest>
     case "$key" in
       "$PIN_PREFIX"*) printf 'drop\t%s\tthe board page\047s own row\n' "$key" >> "$dest"; continue ;;
     esac
-    owners=$(call_owners "$view" "$task")
+    unsure=
+    owners=$(call_owners "$view" "$task") || unsure=1
     owner=
     reason=
     if [ -n "$owners" ]; then
@@ -700,7 +699,7 @@ check_homes() {  # <data.json> <dest>
         'open '*) ! set_aside "${state#open }" || reason="set aside until ${state#open }" ;;
       esac
     fi
-    if [ "$type" = decision ] && { [ "$owner" = main ] || { [ -z "$owner" ] && [ -z "$unread" ]; }; }; then
+    if [ "$type" = decision ] && { [ "$owner" = main ] || { [ -z "$owner" ] && [ -z "$unread$unsure" ]; }; }; then
       printf 'writeup\t%s\n' "$key" >> "$dest"
     fi
     if [ -z "$reason" ] && [ "$type" = merge ]; then
