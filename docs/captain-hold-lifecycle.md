@@ -14,7 +14,7 @@ This document records the deterministic mechanism, structured surfaces, compatib
 | Why does cleanup of finished work leave a captain call open? | [Cleanup never closes a captain call](#cleanup-never-closes-a-captain-call) |
 | How does a keyed answer from chat or a board reach the call? | [Answer-time resolution](#answer-time-resolution) |
 | How is a call closed when it stopped being a question? | [Reconcile](#reconcile-re-check-reality-never-a-blind-close) |
-| Why did a decision card disappear from the board? | [Card hygiene](#card-hygiene-a-landed-subject-is-not-a-live-call) |
+| Why did a decision card disappear from the board? | [Card hygiene](#card-hygiene-the-cards-match-the-open-calls-of-every-home) |
 | Where does a hold appear in snapshots and Bearings? | [Structured read surfaces](#structured-read-surfaces) |
 | Where is a decision's full write-up stored and shown? | [Decision write-ups](#decision-write-ups) |
 | What does a `RECORD DIVERGENCE` section mean? | [Record divergence](#record-divergence) |
@@ -282,6 +282,7 @@ Two channels feed that one intake today, and both are ordinary callers rather th
 - The runner pipes whatever that prints into the intake.
 - Any built-in adapter with an `answers` command therefore works.
 - The runner names no adapter, parses no result, and carries no decision rule.
+- A line this home skips can be passed to a second mate's own intake when [board answers for a second mate](configuration.md#board-answers-for-a-second-mate-configboard-mate-answers) is switched on.
 
 `bin/fm-procevent-lavish.sh answers` is one such built-in adapter command.
 It reads only rows tagged `choice` and relays a card's declared close mode.
@@ -400,6 +401,7 @@ Every check uses exact identity and none reads prose:
 The check also runs the other way: a call open for him now in any home, in bucket `live` or `aged`, with no card left on the page stops the build before the page changes and is named `missing-card: <home>/<task>`.
 One task id open in two homes refuses and names both; when only one copy is open, that home owns the card.
 When none is open, a home where the task is not done owns it, so a finished task with the same id elsewhere takes no card from unfinished work.
+When a second mate gives no answer and no home has the task unfinished, no home owns the card and it is kept.
 
 ### Dropped and kept cards
 
@@ -701,6 +703,8 @@ The board's half is pinned in `tests/fm-bearings-board.test.sh`:
 - A reopen retires the pre-reopen source generation and waits for a fresh live listener.
 - A rebuild of an already-armed board with no live listener starts one.
 
+[`tests/bearings-one-display/run.test.sh`](../tests/bearings-one-display/run.test.sh), run through `tests/fm-bearings-one-display.test.sh`, pins the every-home card checks, the plain rebuild and pinned row, second-mate answer delivery, and replies on cards.
+
 That suite drives its Lavish session through a protocol-shaped stub.
 `tests/fm-bearings-board-lavish-live-e2e.test.sh` is the default-on capability guard for the installed provider, and [`verification/process-event-sources.md`](verification/process-event-sources.md) owns the version-scoped evidence.
 [`verification/process-event-sources.md`](verification/process-event-sources.md) owns the process-event ownership and reclamation evidence exercised by `tests/fm-procevent.test.sh`.
@@ -727,7 +731,7 @@ The exact commands and their summarized outputs are recorded in the shipping PR'
 To refresh this record, run:
 
 - The four suites above: `tests/fm-captain-hold-lifecycle.test.sh`, `tests/fm-classify-decision-key.test.sh`, `tests/fm-fleet-snapshot-view.test.sh`, and `tests/fm-bearings-snapshot.test.sh`.
-- `tests/fm-send-resolve-key.test.sh`, `tests/fm-bearings-board.test.sh`, `tests/fm-bearings-board-render.test.sh`, and `tests/fm-procevent.test.sh`.
+- `tests/fm-send-resolve-key.test.sh`, `tests/fm-bearings-board.test.sh`, `tests/fm-bearings-one-display.test.sh`, `tests/fm-bearings-board-render.test.sh`, and `tests/fm-procevent.test.sh`.
 - `bin/fm-lint.sh`.
 
 After a lavish-axi upgrade, run `FM_BEARINGS_LAVISH_LIVE=1 tests/fm-bearings-board-lavish-live-e2e.test.sh`.
