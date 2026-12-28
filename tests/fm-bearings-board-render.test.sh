@@ -356,11 +356,9 @@ test_addresses_link_without_their_surrounding_punctuation() {
     title:"Links",about:$about,today:"a",after:"b",options:[{value:"yes",label:"Yes"}]}]')")
   printf '%s' "$out" | jq -e --arg about "$about" '.error == "" and .cards[0].context[0].v == $about' \
     >/dev/null || fail "linking changed the visible text: $out"
-  # Linked where it stands in the text, then once more in the card's links row.
-  printf '%s' "$out" | jq -e '[
+  printf '%s' "$out" | jq -e '.links == [
       "https://en.wikipedia.org/wiki/Race_(condition)", "https://x.example/tick",
-      "https://x.example/square", "https://x.example/round", "https://x.example/bang"] as $urls
-      | .links == $urls + $urls and .cards[0].link_list == $urls' \
+      "https://x.example/square", "https://x.example/round", "https://x.example/bang"]' \
     >/dev/null || fail "an address was linked with the wrong end: $out"
   pass "addresses link without their surrounding punctuation"
 }

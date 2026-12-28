@@ -65,23 +65,27 @@
 #
 # DECISION WRITE-UPS. A decision card MAY carry `brief`, the write-up of the
 # call, in the shape bin/fm-decision-brief-lib.sh owns. The card's front shows
-# the question, the before and after boxes, what was seen and not checked (no
-# line when nothing was left unchecked), each option's consequence and catch,
-# the reason for the pick, and the page button. Every http or https address in
-# the card or its write-up is linked on the front. More details keeps the
+# the question, the before and after boxes, what was seen and not checked, each
+# option's consequence and catch, the reason for the pick, and the page button.
+# The not-checked line is left out when it says `nothing`, and reads `not stated`
+# when a write-up with before and after lines has none. More details keeps the
 # background, the date raised and the evidence; why it matters sits there too
 # when the write-up has both before and after lines, and on the front otherwise.
-# The write-up is stored with the
-# hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
-# decision card from that stored record by task id, replacing any copy the
-# composer attached. A card with no stored write-up keeps whatever valid `brief`
-# the payload gave it. Only `decision` cards carry one.
-# Whichever write-up a card ends up with owns its recommendation, so every
-# surface shows the one record. When it recommends an option the card offers,
-# the composer's `recommend_value` must name that same option, because `after`
-# describes that pick: build refuses a missing or different value, naming the
-# card key and both values. No recommendation clears `recommend_value`, and one
-# the card does not offer draws that card without a rec badge.
+# The write-up is stored with the hold (`fm-captain-hold.sh hold --brief-file`),
+# so build fills each surviving decision card from that stored record by task id,
+# replacing any copy the composer attached. The stored write-up also owns that
+# card's options (value, label, consequence, catch) and recommendation in place
+# of the composer's, and the answer sent is still the option's value. A card with
+# no stored write-up keeps its own options and whatever valid `brief` the payload
+# gave it; when that write-up recommends an option, `recommend_value` must name
+# the same one, because `after` describes that pick: build refuses a missing or
+# different value, naming the card key and both values. A write-up with no
+# recommendation clears `recommend_value`. Only `decision` cards carry one.
+#
+# ADDRESSES. A card MAY carry `page`, an http or https address, drawn as its main
+# button when no write-up gives one. Every http or https address in the card or
+# its write-up is clickable on the front: where it stands in the text, or else
+# once in the card's links row.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
 # option and a text box (`allow_freeform`), both set here so the guarantee does not depend on the composer's
@@ -194,6 +198,7 @@ validate_payload() {  # <data.json>
       and (optional_string("about"))
       and (optional_string("decide"))
       and (optional_string("detail"))
+      and ((has("page") | not) or (.page | brief_address))
       and (optional_https_url("pr_url"))
       and optional_subject
       and (if has("subject") then .type == "decision" else true end)
@@ -392,7 +397,10 @@ effective_payload() {  # <data.json> <dest.json>
       | . as $card
       | select($card.type != "decision" or (($dropped | index($card.key)) == null))
       | if .type == "decision" and ($briefs[.key] != null)
-        then .brief = $briefs[.key] else . end
+        then .brief = $briefs[.key]
+          | .options = .brief.options
+          | .recommend_value = .brief.recommend_value
+        else . end
       # The write-up supplies the before and after boxes it carries.
       | if .type == "decision" and .brief.today != null then .today = .brief.today else . end
       | if .type == "decision" and .brief.after != null then .after = .brief.after else . end
@@ -402,8 +410,6 @@ effective_payload() {  # <data.json> <dest.json>
           # on an option and the after box can never name different answers.
           (.brief.recommend_value) as $rec
           | if $rec == null then del(.recommend_value)
-            elif ([.options[].value] | index($rec)) == null
-            then del(.recommend_value) | ._rec_mismatch = $rec
             elif .recommend_value != $rec
             then ._rec_conflict = "card \(.key) has recommend_value \(.recommend_value // "missing") but its write-up recommends \($rec)"
             else . end
@@ -426,11 +432,6 @@ effective_payload() {  # <data.json> <dest.json>
     rm -f -- "$dest"
     fail "$conflicts"
   fi
-  # A write-up recommending an option its card does not offer leaves that card
-  # without a rec badge; the mismatch is reported for that card only.
-  jq -r '.captains_call[]? | select(._rec_mismatch != null)
-    | "rec-mismatch: \(.key) (write-up recommends \(._rec_mismatch), which the card does not offer; drawn without a rec badge)"' "$dest" >&2 || return 1
-  jq 'del(.captains_call[]?._rec_mismatch)' "$dest" > "$dest.clean" && mv -f -- "$dest.clean" "$dest" || return 1
 }
 
 # The OWNER column bin/fm-procevent.sh already publishes: live, none,

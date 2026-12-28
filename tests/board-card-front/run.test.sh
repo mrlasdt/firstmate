@@ -111,6 +111,8 @@ accepts() { jq "$1" "$TMP_ROOT/full.json" > "$TMP_ROOT/try.json" \
 bad=''
 for limit in '.today:160' '.after:160' '.seen:200' '.not_checked:160' '.options[0].catch:120'; do
   field=${limit%:*} max=${limit##*:}
+  accepts "$field = \"a\\nb\"" && bad="$bad $field-accepted-newline"
+  accepts "$field = \"a\\rb\"" && bad="$bad $field-accepted-return"
   accepts "$field = (\"x\" * $max)" || bad="$bad $field-refused-at-$max"
   accepts "$field = (\"x\" * ($max + 1))" && bad="$bad $field-accepted-over-$max"
   accepts "$field = \"  \"" && bad="$bad $field-accepted-blank"
@@ -126,6 +128,20 @@ if [ -z "$bad" ]; then
   ok "store_a_write_up_with_the_new_fields.limits"
 else
   no "store_a_write_up_with_the_new_fields.limits:$bad"
+fi
+
+refusal() { jq "$1" "$TMP_ROOT/full.json" > "$TMP_ROOT/try.json" \
+  && fm_decision_brief_normalize "$TMP_ROOT/try.json" 2>&1 >/dev/null; }
+text=$(refusal '.seen = ("x" * 201) | .options[1].catch = "a\nb" | .page = "example.com"')
+missing=''
+for want in 'seen must be one line of 1 to 200 characters' \
+  'options[1].catch must be one line of 1 to 120 characters' 'page must be an http or https address'; do
+  [[ "$text" == *"$want"* ]] || missing="$missing [$want]"
+done
+if [ -z "$missing" ]; then
+  ok "a_refused_write_up.names_each_field_and_limit"
+else
+  no "a_refused_write_up.names_each_field_and_limit: $text"
 fi
 
 # --- `brief` prints the new lines -------------------------------------------
@@ -184,7 +200,7 @@ stored() { # <key> <jq filter over the old write-up>
   jq "{schema: \"fm-captain-brief.v1\"} + ($2)" "$TMP_ROOT/old.json" > "$HOME_DIR/data/captain-briefs/$1.json"
 }
 stored card-links '.'
-stored card-hidden '.background = "The note is at https://example.com/only-background."'
+stored card-hidden '.background = "The note is at https://example.com/only-background, not https://example.com/pull/9."'
 stored card-same '.background = "Again https://example.com/same, and again." | .options[0].consequence = "See https://example.com/same."'
 stored card-page '. + {page: "https://example.com/answer-here"}'
 BAD='Run javascript:alert(1) or ftp://example.com/file now.'
@@ -195,6 +211,9 @@ stored card-bad "{question: \"$BAD\", why_it_matters: \"$BAD\", background: \"$B
   today: \"$BAD\", after: \"$BAD\", seen: \"$BAD\", not_checked: \"$BAD\"}"
 stored card-checked '. + {not_checked: "nothing", seen: "All 3 logs were read."}'
 stored card-norec 'del(.recommend_value)'
+stored card-owned '. + {options: [.options[0] + {catch: "One setting changes."}, .options[1] + {catch: "none known"}]}'
+stored card-unstated '. + {today: "stored today", after: "stored after"}'
+stored card-two-pages '. + {page: "https://example.com/from-write-up"}'
 
 card() { # <key> <title> [extra object]
   local extra=${3:-}
@@ -223,7 +242,11 @@ payload "$TMP_ROOT/cards.json" \
   "$(card card-page 'S206 Open the page' '{"options":[{"value":"a","label":"Done"}]}')" \
   "$(card card-bad 'S207 Unsafe addresses' "$(jq -cn --arg bad "$BAD" '{about:$bad, decide:$bad, options:[{value:"a", label:"Monday"}]}')")" \
   "$(card card-checked 'S208 All checked')" \
-  "$(card card-norec 'S209 No recommendation' '{"recommend_value":"b"}' | jq -c 'del(.recommend_value)')"
+  "$(card card-norec 'S209 No recommendation' '{"recommend_value":"b"}' | jq -c 'del(.recommend_value)')" \
+  "$(card card-owned 'S210 Other options typed' '{"recommend_value":"ship","options":[{"value":"ship","label":"Ship","hint":"typed"},{"value":"wait","label":"Wait"}]}')" \
+  "$(card card-unstated 'S211 Nothing said on checks')" \
+  "$(card card-own-page 'S212 Page with no write-up' '{"page":"https://example.com/own-page","detail":"Also https://example.com/in-detail."}')" \
+  "$(card card-two-pages 'S213 Two pages' '{"page":"https://example.com/from-card"}')"
 
 render() { node "$HARNESS" "$1"; }
 check() { # <name> <key> <jq boolean expr over that card>
@@ -266,12 +289,23 @@ check "not_checked_is_nothing.the_line_is_not_shown" card-checked \
 check "why_it_matters_with_two_sentences_old_write_up.whole_text_on_the_front" card-old \
   '.lines[0] == {k:"why it matters",v:"'"$OLD_WHY"'"} and [.more[].k] == ["background","raised","evidence"]'
 check "two_addresses_in_about_write_up_stored.both_clickable_on_the_front" card-links \
-  '.link_list == ["https://example.com/one","https://example.com/two"]
-   and (.link_list - .front_links) == []'
+  '.front_links == ["https://example.com/one","https://example.com/two"] and .link_list == []'
 check "an_address_only_in_background_or_pr_url.clickable_on_the_front" card-hidden \
   '.link_list == ["https://example.com/pull/9","https://example.com/only-background"]'
-check "one_address_in_several_fields.one_link" card-same \
-  '.link_list == ["https://example.com/same"]'
+check "an_address_already_clickable_on_the_front.not_listed_again" card-same \
+  '(.front_links | unique) == ["https://example.com/same"] and .link_list == []'
+check "a_card_whose_options_differ_from_its_write_up.the_write_up_options_are_drawn_and_answered" card-owned \
+  '[.options[] | [.label, .catch, .rec]] == [
+     ["Monday","Catch: One setting changes.",true],["Friday","Catch: none known",false],["Reconcile","",false]]
+   and .options[0].hint == "Readers get it at the start of the week."
+   and .boxes[1].label == "if you pick Monday" and .answer.data.selection == "a"'
+check "before_and_after_but_no_not_checked_line.says_not_stated" card-unstated \
+  '[.lines[] | select(.k == "not checked") | .v] == ["not stated"]'
+check "page_on_a_card_with_no_write_up.is_the_main_button" card-own-page \
+  '.page_button == "https://example.com/own-page" and .page_above_options
+   and .link_list == ["https://example.com/in-detail"]'
+check "page_on_both.the_write_up_page_is_the_button" card-two-pages \
+  '.page_button == "https://example.com/from-write-up" and .link_list == ["https://example.com/from-card"]'
 check "page_is_set.its_link_is_the_main_button_above_the_options" card-page \
   '.page_button == "https://example.com/answer-here" and .page_above_options and .link_list == []'
 check "a_javascript_or_ftp_address_in_any_field.stays_text" card-bad \
@@ -293,6 +327,25 @@ if build_board "$TMP_ROOT/bad-page.json" >/dev/null 2>&1; then
   no "a_javascript_or_ftp_address_in_any_field.page_refused"
 else
   ok "a_javascript_or_ftp_address_in_any_field.page_refused"
+fi
+
+jq '.captains_call = [.captains_call[0] | .key = "card-nostore" | .page = "javascript:alert(1)"]' \
+  "$TMP_ROOT/cards.json" > "$TMP_ROOT/bad-page.json"
+if build_board "$TMP_ROOT/bad-page.json" >/dev/null 2>&1; then
+  no "a_javascript_or_ftp_address_in_any_field.card_page_refused"
+else
+  ok "a_javascript_or_ftp_address_in_any_field.card_page_refused"
+fi
+
+jq '.captains_call = [.captains_call[0] | .key = "card-nostore" | .brief = $old[0]
+  | .options = [{value: "ship", label: "Ship"}, {value: "wait", label: "Wait"}] | .recommend_value = "ship"]' \
+  --slurpfile old "$TMP_ROOT/old.json" "$TMP_ROOT/cards.json" > "$TMP_ROOT/unoffered.json"
+if text=$(build_board "$TMP_ROOT/unoffered.json" 2>&1); then
+  no "an_attached_write_up_recommending_an_unoffered_option.refused (build accepted it)"
+elif [[ "$text" == *'card card-nostore has recommend_value ship but its write-up recommends a'* ]]; then
+  ok "an_attached_write_up_recommending_an_unoffered_option.refused"
+else
+  no "an_attached_write_up_recommending_an_unoffered_option.refused: $text"
 fi
 
 # Nobody types the boxes again: the write-up alone supplies them.
@@ -348,7 +401,7 @@ PROBE='(() => {
   };
   const page = show("card-page"), button = page.querySelector(".bb-pagebtn");
   out.pageButton = seen(button) && rect(button).bottom <= rect(page.querySelector(".bb-opts")).top;
-  const links = show("card-links");
+  const links = show("card-hidden");
   out.links = [...links.querySelectorAll(".bb-links a")].filter(seen).length;
   out.fits = document.documentElement.scrollWidth <= document.documentElement.clientWidth;
   show("card-full");

@@ -592,23 +592,20 @@ __FM_BEARINGS_BOARD_DATA__
     row.appendChild(linked(el("span", "bb-ln__v"), v));
     return row;
   }
-  /* every address the card or its write-up holds, each once; the page address
-     has its own button */
-  function addressList(item) {
+  /* addresses the card or its write-up holds that are not yet shown, each once */
+  function addressList(item, shown) {
     var brief = item.brief || {};
-    var texts = [item.about, item.decide, item.pr_url, item.title, item.today, item.after];
+    var texts = [item.about, item.decide, item.detail, item.page, item.pr_url, item.title, item.today, item.after];
     item.options.forEach(function (o) { texts.push(o.label, o.hint); });
     texts.push(brief.question, brief.why_it_matters, brief.background, brief.today, brief.after,
       brief.seen, brief.not_checked, brief.recommend_reason, brief.report);
     (brief.options || []).forEach(function (o) { texts.push(o.label, o.consequence, o["catch"]); });
-    var seen = Object.create(null);
-    if (brief.page) seen[brief.page] = true;
     var urls = [];
     texts.forEach(function (text) {
       String(text || "").split(ADDRESS).forEach(function (part, i) {
         if (!(i % 2)) return;
         var url = trimUrl(part);
-        if (!seen[url]) { seen[url] = true; urls.push(url); }
+        if (!shown[url]) { shown[url] = true; urls.push(url); }
       });
     });
     return urls;
@@ -664,12 +661,14 @@ __FM_BEARINGS_BOARD_DATA__
     if (brief && !hasBoxes(brief)) pad.appendChild(lineRow("why it matters", brief.why_it_matters));
     if (item.today && item.after) pad.appendChild(beforeAfter(item));
     if (brief && brief.seen) pad.appendChild(lineRow("seen", brief.seen));
-    if (brief && brief.not_checked && brief.not_checked !== "nothing") {
-      pad.appendChild(lineRow("not checked", brief.not_checked, "bb-ln--nc"));
+    var unchecked = brief && (brief.not_checked || (hasBoxes(brief) ? "not stated" : ""));
+    if (unchecked && unchecked !== "nothing") {
+      pad.appendChild(lineRow("not checked", unchecked, "bb-ln--nc"));
     }
-    if (brief && brief.page) {
-      var page = anchor("fm-btn fm-btn--primary bb-pagebtn", brief.page, "Open the page");
-      page.title = brief.page;
+    var pageUrl = (brief && brief.page) || item.page;
+    if (pageUrl) {
+      var page = anchor("fm-btn fm-btn--primary bb-pagebtn", pageUrl, "Open the page");
+      page.title = pageUrl;
       pad.appendChild(page);
     }
 
@@ -699,7 +698,12 @@ __FM_BEARINGS_BOARD_DATA__
     });
     form.appendChild(opts);
     if (brief) form.appendChild(lineRow(recommended ? "why my pick" : "recommendation", brief.recommend_reason));
-    var urls = item.type === "merge" ? [] : addressList(item);
+    var shown = Object.create(null);
+    if (pageUrl) shown[pageUrl] = true;
+    [pad, form].forEach(function (front) {
+      Array.prototype.forEach.call(front.querySelectorAll(".bb-link"), function (a) { shown[a.textContent] = true; });
+    });
+    var urls = item.type === "merge" ? [] : addressList(item, shown);
     if (urls.length) {
       var links = el("div", "bb-links");
       urls.forEach(function (url) { links.appendChild(anchor("bb-link", url, url)); });

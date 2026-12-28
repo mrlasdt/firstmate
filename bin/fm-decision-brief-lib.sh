@@ -54,25 +54,31 @@ FM_DECISION_BRIEF_JQ_DEFS='
     | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
       and (try (((. + "T00:00:00Z") | fromdateiso8601 | strftime("%Y-%m-%d")) == $d) catch false);
   def brief_limits: {today: 160, after: 160, seen: 200, not_checked: 160, catch: 120};
-  def brief_optional_line($name):
-    . as $r
-    | (has($name) | not) or ($r[$name] | brief_text and length <= brief_limits[$name]);
+  def brief_line($name):
+    brief_text and length <= brief_limits[$name] and (test("[\r\n]") | not);
+  def brief_address: brief_text and test("^https?://[^[:space:]]+$");
+  def brief_line_fault($name; $path):
+    select(has($name) and (.[$name] | brief_line($name) | not))
+    | "\($path) must be one line of 1 to \(brief_limits[$name]) characters";
+  def brief_line_faults:
+    [ (("today", "after", "seen", "not_checked") as $n | brief_line_fault($n; $n)),
+      (.options | arrays | to_entries[]
+        | .key as $i | .value | objects | brief_line_fault("catch"; "options[\($i)].catch")),
+      (select(has("page") and (.page | brief_address | not))
+        | "page must be an http or https address") ];
   def brief_present($names):
     . as $r | reduce $names[] as $n ({}; if ($r | has($n)) then .[$n] = $r[$n] else . end);
   def brief_option:
     type == "object"
     and ((keys - ["value", "label", "consequence", "catch"]) == [])
     and (.value | brief_slug) and (.value != "reconcile")
-    and (.label | brief_text) and (.consequence | brief_text)
-    and brief_optional_line("catch");
+    and (.label | brief_text) and (.consequence | brief_text);
   def brief_valid:
     type == "object"
     and ((keys - ["schema", "question", "why_it_matters", "background", "options",
                   "recommend_value", "recommend_reason", "asked", "report",
                   "today", "after", "seen", "not_checked", "page"]) == [])
-    and brief_optional_line("today") and brief_optional_line("after")
-    and brief_optional_line("seen") and brief_optional_line("not_checked")
-    and ((has("page") | not) or (.page | brief_text and test("^https?://[^[:space:]]+$")))
+    and brief_line_faults == []
     and ((has("schema") | not) or .schema == "fm-captain-brief.v1")
     and (.question | brief_text)
     and (.why_it_matters | brief_text)
@@ -103,11 +109,14 @@ fm_decision_brief_path() {  # <data-dir> <task-id>
 
 # Validate a candidate write-up file and print its normalized JSON.
 fm_decision_brief_normalize() {  # <input.json>
+  local faults
   [ -f "$1" ] && [ -r "$1" ] || { echo "write-up file is not readable: $1" >&2; return 1; }
   jq -e "$FM_DECISION_BRIEF_JQ_DEFS"'
     if brief_valid then brief_normalized else error("invalid") end
-  ' "$1" 2>/dev/null \
-    || { echo "write-up is not a valid $FM_DECISION_BRIEF_SCHEMA record: $1" >&2; return 1; }
+  ' "$1" 2>/dev/null && return 0
+  faults=$(jq -r "$FM_DECISION_BRIEF_JQ_DEFS"'objects | brief_line_faults | join("; ")' "$1" 2>/dev/null)
+  echo "write-up is not a valid $FM_DECISION_BRIEF_SCHEMA record: $1${faults:+ ($faults)}" >&2
+  return 1
 }
 
 # Durably store a write-up for a task. A byte-identical stored record is left
