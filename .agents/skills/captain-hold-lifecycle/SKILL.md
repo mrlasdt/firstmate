@@ -22,6 +22,7 @@ The originating investigation or review is never its own inventory entry, so hol
 Put the question and its options in the hold reason, and keep one held task per genuine gate: a multi-question review is one held task pointing at its report, not a row per question. Represent that task with exactly one board card that consolidates its questions and options; never fan one task id into duplicate same-key cards.
 Register or re-hold through `bin/fm-captain-hold.sh hold`, which is idempotent per task id.
 Whenever you raise a decision, write its full write-up and store it with the hold through `--brief-file`: what is being decided, why it matters, the background in plain words, each option with what happens if it is picked, and the recommendation with its reason.
+Add the card's one-line fields too: `today` and `after` (before and after the recommended pick), `seen` (what you saw and where), `not_checked` (what nobody looked at, or `nothing`), each option's `catch` (what it undoes, blocks or leaves behind, or `none known`), and `page` when it is answered on a page.
 `bin/fm-decision-brief-lib.sh` owns the fields and `bin/fm-captain-hold.sh brief <id>` reads it back.
 Chat and the Bearings board both present that one stored record, never a fresh paraphrase, so the captain can decide without scrolling back or opening a report.
 A hold without a write-up still works, but write one for every decision the captain will see.

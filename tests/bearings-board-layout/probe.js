@@ -24,6 +24,8 @@
     const button = c.querySelector("button[type=submit]");
     const more = c.querySelector("details.bb-more");
     r.noteVisible = vis(note);
+    const first = c.querySelector(".bb-opt__hint");
+    r.optionsInFull = vis(first) && first.textContent.includes("CONSEQ-" + (i + 1) + "A");
     r.reconcileLast = radios.length > 0 && radios[radios.length - 1].value === "reconcile";
     r.recFirst = radios.length > 0 && !!radios[0].closest(".bb-opt").querySelector(".bb-opt__rec");
     if (more && note) {
@@ -34,7 +36,7 @@
       const body = () => [...more.querySelectorAll("p")].find((p) => p.checkVisibility());
       r.moreClosedOnLoad = !more.open && !body();
       more.querySelector("summary").click();
-      r.moreOpensWithOptions = !!body() && more.textContent.includes("each option in full") && vis(more) && more.textContent.includes("CONSEQ-" + (i + 1) + "A");
+      r.moreOpensWithHistory = !!body() && vis(more) && more.textContent.includes("BG-MARKER-" + (i + 1));
     }
     out.cards.push(r);
   });

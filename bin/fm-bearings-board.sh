@@ -54,21 +54,23 @@
 # hidden is worse than a card wrongly shown. Cleanup is therefore a normal
 # rebuild effect rather than a committed migration or direct state mutation.
 #
-# BEFORE AND AFTER. Every decision card carries non-empty `today` (what happens
-# now) and `after` (what happens once the recommended option is picked) strings,
-# which the page shows side by side. A card missing either is refused by its key
-# and the missing field.
+# BEFORE AND AFTER. Every decision card ends up with non-empty `today` (what
+# happens now) and `after` (what happens once the recommended option is picked)
+# strings, which the page shows side by side. A write-up that has them supplies
+# them and replaces the card's copy; otherwise the card carries them. A card
+# left without either is refused by its key and the missing field.
 #
-# OPTION ORDER AND FULL OPTIONS. build puts a decision card's recommended option
-# first and keeps the other options in payload order. The page's More details
-# lists each write-up option's label and consequence, in card order, as "each
-# option in full".
+# OPTION ORDER. build puts a decision card's recommended option first and keeps
+# the other options in payload order.
 #
-# DECISION WRITE-UPS. A decision card MAY carry `brief`, the full write-up of the
-# call (question, why it matters, background, each option's consequence, the
-# recommendation and its reason), in the shape bin/fm-decision-brief-lib.sh owns;
-# the template shows about/decide, the before and after boxes and the option
-# hints on the card, and keeps the write-up behind More details.
+# DECISION WRITE-UPS. A decision card MAY carry `brief`, the write-up of the
+# call, in the shape bin/fm-decision-brief-lib.sh owns. The card's front shows
+# the question, the before and after boxes, what was seen and not checked (no
+# line when nothing was left unchecked), each option's consequence and catch,
+# the reason for the pick, and the page button. Every http or https address in
+# the card or its write-up is linked on the front. More details keeps the
+# background, the date raised and the evidence; why it matters sits there too
+# when the write-up has both before and after lines, and on the front otherwise.
 # The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
 # decision card from that stored record by task id, replacing any copy the
@@ -240,7 +242,8 @@ validate_payload() {  # <data.json>
   ' "$1" >/dev/null
 }
 
-# One line per before/after box a decision card would lose.
+# One line per before/after box a decision card would lose. It reads the
+# effective payload, where a stored write-up has already supplied its own.
 missing_before_after() {  # <data.json>
   jq -r '
     .captains_call[]
@@ -390,6 +393,9 @@ effective_payload() {  # <data.json> <dest.json>
       | select($card.type != "decision" or (($dropped | index($card.key)) == null))
       | if .type == "decision" and ($briefs[.key] != null)
         then .brief = $briefs[.key] else . end
+      # The write-up supplies the before and after boxes it carries.
+      | if .type == "decision" and .brief.today != null then .today = .brief.today else . end
+      | if .type == "decision" and .brief.after != null then .after = .brief.after else . end
       | if .type == "decision" and (.brief != null)
         then
           # The write-up owns the recommendation, so its text, the rec marker
@@ -453,9 +459,6 @@ command_build() {
   [ -f "$data" ] || fail "board data does not exist: $data"
   jq empty "$data" 2>/dev/null || fail "board data is not valid JSON: $data"
   validate_payload "$data" || fail "board data does not satisfy $BOARD_SCHEMA: $data"
-  local missing
-  missing=$(missing_before_after "$data") || fail "cannot check the decision cards: $data"
-  [ -z "$missing" ] || fail "${missing//$'\n'/; }"
   [ -f "$TEMPLATE" ] && [ ! -L "$TEMPLATE" ] || fail "board template is missing: $TEMPLATE"
   [ "$(grep -cxF "$PLACEHOLDER" "$TEMPLATE")" -eq 1 ] \
     || fail "board template does not carry exactly one data slot: $TEMPLATE"
@@ -465,6 +468,15 @@ command_build() {
   if ! effective_payload "$data" "$effective"; then
     rm -f -- "$effective"
     fail "cannot reconcile the board payload against landed work"
+  fi
+  local missing
+  if ! missing=$(missing_before_after "$effective"); then
+    rm -f -- "$effective"
+    fail "cannot check the decision cards: $data"
+  fi
+  if [ -n "$missing" ]; then
+    rm -f -- "$effective"
+    fail "${missing//$'\n'/; }"
   fi
   json=$(jq -c . "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
   rm -f -- "$effective"

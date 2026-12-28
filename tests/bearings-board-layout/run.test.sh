@@ -123,14 +123,14 @@ check "layout.captains_call_full_width_above_charted_next_then_the_rest" \
 check "layout.larger_captains_call_title" '.titleSize == "26px"'
 check "layout.today_and_after_side_by_side_on_every_decision_card" \
   '(.cards | length) == 5 and ([.cards[0:4][] | .todayVisible and .afterVisible and .sideBySide] | all)
-   and .cards[0].afterLabel == "after: Exponential backoff"'
+   and .cards[0].afterLabel == "if you pick Exponential backoff"'
 check "layout.options_then_reconcile_then_text_box_then_queue_then_more_details_last" \
   '[.cards[0:3][] | .order and .reconcileLast and .recFirst and .moreLast] | all'
 check "layout.text_box_on_every_decision_card" '[.cards[0:4][] | .noteVisible] | all'
-check "layout.more_details_closed_then_lists_each_option_in_full" \
-  '[.cards[0:3][] | .moreClosedOnLoad and .moreOpensWithOptions] | all'
+check "layout.options_in_full_on_the_front_and_history_in_more_details" \
+  '[.cards[0:3][] | .optionsInFull and .moreClosedOnLoad and .moreOpensWithHistory] | all'
 check "links.clickable_wherever_an_address_appears" \
-  '["about","hint","today","doc","pull/7"] - [.anchors[] | select(.target == "_blank") | .href | ltrimstr("https://example.com/")] == []'
+  '["about","hint","conseq","today","doc","pull/7"] - [.anchors[] | select(.target == "_blank") | .href | ltrimstr("https://example.com/")] == []'
 check "links.a_click_inside_an_option_does_not_pick_it" \
   '.linkPicks == false and .labelPicks == true'
 check "links.only_http_and_payload_html_never_injected" \

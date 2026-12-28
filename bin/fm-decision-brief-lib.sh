@@ -11,7 +11,8 @@
 # card (the board template renders it).
 #
 # Fields (all strings except options; unknown keys are refused; each text field
-# is at most 4000 characters and a write-up carries 1-12 options):
+# is at most 4000 characters, the one-line fields have the shorter limits in
+# brief_limits, and a write-up carries 1-12 options):
 #   question          what is being decided
 #   why_it_matters    the consequence of leaving it open or choosing wrongly
 #   background        the situation in plain words; blank lines separate paragraphs
@@ -22,6 +23,17 @@
 #   recommend_reason  why the recommendation is the recommendation
 #   asked             OPTIONAL YYYY-MM-DD date the call was raised
 #   report            OPTIONAL path or URL of the evidence behind it
+# The lines the board card shows on its front, all OPTIONAL; an absent one is
+# left out of the stored record, and a present one is never null or blank:
+#   today             what is true now, one line (160)
+#   after             what is true if the recommended option is picked, one line
+#                     (160)
+#   seen              what was seen and where, one line (200)
+#   not_checked       what nobody looked at, one line (160); the exact word
+#                     `nothing` when all was checked
+#   page              an http or https address, for a decision answered on a page
+#   options[].catch   what the option undoes, blocks or leaves behind, or
+#                     `none known` (120)
 #
 # The stored file is $DATA/captain-briefs/<task-id>.json: the validated fields in
 # a fixed order plus schema=fm-captain-brief.v1, so storing the same write-up
@@ -41,15 +53,26 @@ FM_DECISION_BRIEF_JQ_DEFS='
     . as $d
     | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
       and (try (((. + "T00:00:00Z") | fromdateiso8601 | strftime("%Y-%m-%d")) == $d) catch false);
+  def brief_limits: {today: 160, after: 160, seen: 200, not_checked: 160, catch: 120};
+  def brief_optional_line($name):
+    . as $r
+    | (has($name) | not) or ($r[$name] | brief_text and length <= brief_limits[$name]);
+  def brief_present($names):
+    . as $r | reduce $names[] as $n ({}; if ($r | has($n)) then .[$n] = $r[$n] else . end);
   def brief_option:
     type == "object"
-    and ((keys - ["value", "label", "consequence"]) == [])
+    and ((keys - ["value", "label", "consequence", "catch"]) == [])
     and (.value | brief_slug) and (.value != "reconcile")
-    and (.label | brief_text) and (.consequence | brief_text);
+    and (.label | brief_text) and (.consequence | brief_text)
+    and brief_optional_line("catch");
   def brief_valid:
     type == "object"
     and ((keys - ["schema", "question", "why_it_matters", "background", "options",
-                  "recommend_value", "recommend_reason", "asked", "report"]) == [])
+                  "recommend_value", "recommend_reason", "asked", "report",
+                  "today", "after", "seen", "not_checked", "page"]) == [])
+    and brief_optional_line("today") and brief_optional_line("after")
+    and brief_optional_line("seen") and brief_optional_line("not_checked")
+    and ((has("page") | not) or (.page | brief_text and test("^https?://[^[:space:]]+$")))
     and ((has("schema") | not) or .schema == "fm-captain-brief.v1")
     and (.question | brief_text)
     and (.why_it_matters | brief_text)
@@ -63,10 +86,11 @@ FM_DECISION_BRIEF_JQ_DEFS='
     and ((has("asked") | not) or (.asked == null) or (.asked | brief_date))
     and ((has("report") | not) or (.report == null) or (.report | brief_text));
   def brief_normalized:
-    {schema: "fm-captain-brief.v1", question, why_it_matters, background,
-     options: [.options[] | {value, label, consequence}],
-     recommend_value: (.recommend_value // null), recommend_reason,
-     asked: (.asked // null), report: (.report // null)};
+    {schema: "fm-captain-brief.v1", question, why_it_matters, background}
+    + brief_present(["today", "after", "seen", "not_checked", "page"])
+    + {options: [.options[] | {value, label, consequence} + brief_present(["catch"])],
+       recommend_value: (.recommend_value // null), recommend_reason,
+       asked: (.asked // null), report: (.report // null)};
 '
 
 fm_decision_brief_dir() {  # <data-dir>
@@ -117,9 +141,15 @@ fm_decision_brief_read() {  # <data-dir> <task-id>
 fm_decision_brief_render() {
   jq -r '
     def lines: gsub("\r"; "");
+    def section($title): if . then $title, lines, "" else empty end;
     "Decision: \(.question | lines)",
     (if .asked then "Raised: \(.asked)" else empty end),
     "",
+    (.today | section("Today")),
+    (.after | section("After")),
+    (.seen | section("Seen")),
+    (.not_checked | section("Not checked")),
+    (.page | section("Page")),
     "Why it matters",
     (.why_it_matters | lines),
     "",
@@ -127,7 +157,8 @@ fm_decision_brief_render() {
     (.background | lines),
     "",
     "Options",
-    (.options[] | "- \(.label) [\(.value)]: \(.consequence | lines)"),
+    (.options[] | "- \(.label) [\(.value)]: \(.consequence | lines)",
+      (if .catch then "  Catch: \(.catch | lines)" else empty end)),
     "",
     "Recommendation",
     (if .recommend_value then
