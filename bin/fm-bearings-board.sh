@@ -54,11 +54,22 @@
 # hidden is worse than a card wrongly shown. Cleanup is therefore a normal
 # rebuild effect rather than a committed migration or direct state mutation.
 #
+# BEFORE AND AFTER. Every decision card carries non-empty `today` (what happens
+# now) and `after` (what happens once the recommended option is picked) strings,
+# which the page shows side by side. A card missing either is refused by its key
+# and the missing field.
+#
+# OPTION ORDER AND FULL OPTIONS. build puts a decision card's recommended option
+# first and keeps the other options in payload order. The page's More details
+# lists `full_options` ([{label, text}]) as "each option in full"; when a card
+# does not carry it, build fills it from the card's write-up (each option's label
+# and consequence, in card order).
+#
 # DECISION WRITE-UPS. A decision card MAY carry `brief`, the full write-up of the
 # call (question, why it matters, background, each option's consequence, the
 # recommendation and its reason), in the shape bin/fm-decision-brief-lib.sh owns;
-# the template shows a card's code, title and option labels, and keeps the
-# write-up (or, without one, about/decide and option hints) behind "brief me".
+# the template shows about/decide, the before and after boxes and the option
+# hints on the card, and keeps the write-up behind More details.
 # The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
 # decision card from that stored record by task id, replacing any copy the
@@ -69,7 +80,7 @@
 # payload gave it. Only `decision` cards carry one.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
-# option, injected here so the guarantee does not depend on the composer's
+# option and a text box (`allow_freeform`), both set here so the guarantee does not depend on the composer's
 # memory, and the payload validator reserves that value across every card type.
 # The validator's reservation scope must equal the adapter's reconcile
 # classification scope, which is all card types because the captured payload
@@ -179,6 +190,9 @@ validate_payload() {  # <data.json>
       and (optional_string("about"))
       and (optional_string("decide"))
       and (optional_string("detail"))
+      and ((has("full_options") | not)
+        or (.full_options | type == "array"
+          and ([.[] | type == "object" and (.label | nonempty_string) and (.text | type == "string")] | all)))
       and (optional_https_url("pr_url"))
       and optional_subject
       and (if has("subject") then .type == "decision" else true end)
@@ -225,6 +239,19 @@ validate_payload() {  # <data.json>
     and ([.landed[] | landed_item] | all)
     and ([.charted[] | charted_item] | all)
   ' "$1" >/dev/null
+}
+
+# One line per before/after box a decision card would lose.
+missing_before_after() {  # <data.json>
+  jq -r '
+    .captains_call[]
+    | select(.type == "decision")
+    | . as $card
+    | ("today", "after")
+    | . as $field
+    | select($card[$field] | (type == "string" and test("[^[:space:]]")) | not)
+    | "card \($card.key) is missing \"\($field)\""
+  ' "$1"
 }
 
 # --- Lavish session liveness -------------------------------------------------
@@ -323,9 +350,9 @@ stored_briefs() {  # <data.json>
   printf '%s\n' "$out"
 }
 
-# Drop every stale decision card, then give every surviving decision card the
-# standard reconcile choice. Injecting it here is what makes "every decision
-# card offers reconcile" a property of the board rather than of the composer's
+# Drop every stale decision card, then give every surviving decision card its
+# option order, full options, text box and the standard reconcile choice.
+# Doing it here makes each one a property of the board rather than of the composer's
 # memory; the validator prevents duplicate decision options.
 effective_payload() {  # <data.json> <dest.json>
   local data=$1 dest=$2 landed_keys key reason drop='' tmp landed=0 briefs
@@ -375,7 +402,22 @@ effective_payload() {  # <data.json> <dest.json>
             end
         else . end
       | if .type == "decision"
-        then .options += [{
+        then
+          .recommend_value as $rec
+          | .options |= sort_by(.value != $rec)
+          | if has("full_options") or .brief == null then .
+            else
+              .brief.options as $written
+              | [.options[].value] as $offered
+              | .full_options = [
+                  ($offered[] as $value | $written[] | select(.value == $value)),
+                  ($written[] | select(.value as $value | $offered | index($value) == null))
+                  | {label, text: .consequence}
+                ]
+            end
+        else . end
+      | if .type == "decision"
+        then .allow_freeform = true | .options += [{
           value: "reconcile",
           label: "Reconcile",
           hint: "Re-check the latest state, then close this with evidence or keep it open with a note"
@@ -415,6 +457,9 @@ command_build() {
   [ -f "$data" ] || fail "board data does not exist: $data"
   jq empty "$data" 2>/dev/null || fail "board data is not valid JSON: $data"
   validate_payload "$data" || fail "board data does not satisfy $BOARD_SCHEMA: $data"
+  local missing
+  missing=$(missing_before_after "$data") || fail "cannot check the decision cards: $data"
+  [ -z "$missing" ] || fail "${missing//$'\n'/; }"
   [ -f "$TEMPLATE" ] && [ ! -L "$TEMPLATE" ] || fail "board template is missing: $TEMPLATE"
   [ "$(grep -cxF "$PLACEHOLDER" "$TEMPLATE")" -eq 1 ] \
     || fail "board template does not carry exactly one data slot: $TEMPLATE"

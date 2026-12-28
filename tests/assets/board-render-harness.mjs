@@ -6,12 +6,11 @@
 // Prints one JSON document:
 //   { stats:[{n,label}], captains_call:[text], underway:[{title,sub,badges}],
 //     charted:[{title,sub,badges,pickable}], empty, more, error,
-//     cards:[{title, badges, shown:[text], options:[{label,hint,rec,row,rowClickable}],
-//             briefMe:null|{before:{hidden,expanded,label}, after:{...same},
-//                           sections:[{k,v:[bullet]}], options:[{label,consequence:[bullet]}]},
+//     cards:[{title, badges, context:[{k,v}], boxes:[{label,text}],
+//             options:[{label,hint,rec}], note, more:null|[{k,v}],
 //             answer:{prompt,data}|null}] }
-// "shown" is the card's text before anything is expanded. "answer" is what the
-// card queues when its first radio is checked and its form submitted.
+// "more" is what the card's More details holds. "answer" is what the card queues
+// when its first radio is checked and its form submitted.
 import { readFileSync } from "node:fs";
 
 const html = readFileSync(process.argv[2], "utf8");
@@ -77,6 +76,7 @@ byId.set("bearings-data", dataNode);
 
 globalThis.document = {
   createElement: (tag) => new Node(tag),
+  createTextNode: (text) => { const n = new Node("#text"); n.textContent = text; return n; },
   // Lazily mint any element the page asks for: the shim tracks whatever ids
   // the shipped template actually uses instead of pinning a fixed list.
   getElementById: (id) => {
@@ -96,16 +96,13 @@ globalThis.document = {
 globalThis.window = {};
 globalThis.TextEncoder = TextEncoder;
 
-// The shipped renderer is the first plain <script>; the fork's local block is a
-// separate <script id="bb-local"> that needs a real browser (tests/bearings-board-layout).
+// The renderer is the first plain <script>; layout itself needs a real browser
+// (tests/bearings-board-layout).
 const scriptStart = html.indexOf("<script>") + "<script>".length;
 const script = html.slice(scriptStart, html.indexOf("</script>", scriptStart));
 new Function(script)();
 
 const all = (n, match) => n.children.flatMap((c) => [...(match(c) ? [c] : []), ...all(c, match)]);
-const visibleText = (n) =>
-  n.hidden ? [] : n.children.length ? n.children.flatMap(visibleText) : n.textContent ? [n.textContent] : [];
-
 const badgesOf = (row) =>
   row.children
     .filter((c) => c.className.includes("fm-badge"))
@@ -147,11 +144,10 @@ const errorText = [...byId.entries()]
 const empty = ch.children.filter((c) => c.className.includes("bb-empty")).map((c) => c.textContent);
 const more = ch.children.filter((c) => c.className.includes("bb-morechip")).map((c) => c.textContent);
 
-// Captain's Call cards: what shows by default, the "brief me" view opened by a
-// real click, and the answer queued by checking a radio and submitting.
+// Captain's Call cards: what each shows, and the answer queued by checking a
+// radio and submitting.
 const classOf = (n) => n.className.split(/\s+/);
 const firstWith = (n, cls) => n.querySelectorAll("." + cls)[0];
-const textsOf = (n) => all(n, (c) => classOf(c).includes("bb-brief__li")).map((li) => li.textContent);
 globalThis.FormData = class {
   constructor(form) {
     this.values = new Map();
@@ -167,34 +163,21 @@ const callNode = byId.get("bb-call") || new Node("div");
 const cards = callNode.children
   .filter((c) => classOf(c).includes("bb-decision"))
   .map((card) => {
-    const shown = visibleText(card);
-    const me = firstWith(card, "bb-brief__me");
-    const full = firstWith(card, "bb-brief__full");
-    let briefMe = null;
-    if (me && full) {
-      const state = () => ({ hidden: full.hidden, expanded: me.attributes["aria-expanded"], label: me.textContent });
-      const before = state();
-      me.click();
-      const after = state();
-      briefMe = {
-        before, after,
-        sections: full.children.map((sec) => ({
-          k: firstWith(sec, "bb-brief__k")?.textContent ?? "",
-          v: firstWith(sec, "bb-brief__opt") ? [] : textsOf(sec),
-        })),
-        options: full.querySelectorAll("bb-brief__opt").map((o) => ({
-          label: firstWith(o, "bb-brief__optname")?.textContent ?? "",
-          consequence: textsOf(o),
-        })),
-      };
-    }
+    const context = card.querySelectorAll("bb-ctx__row").map((row) => ({
+      k: firstWith(row, "bb-ctx__k").textContent, v: firstWith(row, "bb-ctx__v").textContent }));
+    const boxes = card.querySelectorAll("bb-ba__box").map((box) => ({
+      label: box.children[0].textContent, text: box.children[1].textContent }));
     const options = card.querySelectorAll("bb-opt").map((o) => ({
       label: firstWith(o, "bb-opt__label")?.textContent ?? "",
       hint: firstWith(o, "bb-opt__hint")?.textContent ?? "",
       rec: !!firstWith(o, "bb-opt__rec"),
-      row: o.tagName,
-      rowClickable: [o, ...all(o, (c) => c.tagName !== "input")].some((n) => !!n.handlers?.click),
     }));
+    const details = firstWith(card, "bb-more");
+    const more = details
+      ? all(details, (c) => c.tagName === "h4").map((h) => ({
+          k: h.textContent, v: h.parentNode.children[h.parentNode.children.indexOf(h) + 1].textContent }))
+      : null;
+    const note = all(card, (c) => c.tagName === "input" && c.name === "note").length === 1;
     let answer = null;
     const form = all(card, (c) => c.tagName === "form")[0];
     const radio = form && all(form, (c) => c.type === "radio")[0];
@@ -206,7 +189,7 @@ const cards = callNode.children
     return {
       title: firstWith(card, "bb-decision__title")?.textContent ?? "",
       badges: all(card, (c) => classOf(c).includes("fm-badge")).map((b) => b.textContent),
-      shown, options, briefMe, answer,
+      context, boxes, options, note, more, answer,
     };
   });
 

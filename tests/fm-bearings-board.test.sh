@@ -149,6 +149,8 @@ write_valid_payload() {  # <path>
       "title": "Perishable-first admission",
       "about": "A payload string that tries to break out: </script><b>x</b>",
       "decide": "Adopt it?",
+      "today": "First come, first served.",
+      "after": "Perishables go first.",
       "options": [
         { "value": "yes", "label": "Adopt", "hint": "recommended" },
         { "value": "no", "label": "Keep current" }
@@ -462,10 +464,12 @@ test_build_injects_binds_then_arms() {
   extract_payload "$board" | jq -S . > "$home/extracted.json" \
     || fail "the built board does not carry parseable payload JSON"
   jq -S '.captains_call = [.captains_call[]
-      | .options = [.options[] | select(.value != "reconcile")]]' \
+      | .options = [.options[] | select(.value != "reconcile")]
+      | if .type == "decision" then del(.allow_freeform) else . end]' \
     "$home/extracted.json" > "$home/stripped.json"
   jq -S '.captains_call = [.captains_call[]
-      | .options = [.options[] | select(.value != "reconcile")]]' \
+      | .options = [.options[] | select(.value != "reconcile")]
+      | if .type == "decision" then del(.allow_freeform) else . end]' \
     "$data" > "$home/expected.json"
   diff -u "$home/expected.json" "$home/stripped.json" >/dev/null \
     || fail "the injected payload does not round-trip to the input document"
@@ -758,15 +762,15 @@ test_build_drops_decision_cards_whose_subject_already_landed() {
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
   jq '.captains_call = [
-        {"key":"landed-by-task","type":"decision","repo":"sample","title":"Already shipped",
+        {"key":"landed-by-task","type":"decision","repo":"sample","title":"Already shipped","today":"a","after":"b",
          "options":[{"value":"yes","label":"Yes"}]},
-        {"key":"timeout-reattach","type":"decision","repo":"sample","title":"Already merged",
+        {"key":"timeout-reattach","type":"decision","repo":"sample","title":"Already merged","today":"a","after":"b",
          "pr_url":"https://github.com/sample/sample/pull/7",
          "options":[{"value":"yes","label":"Yes"}]},
-        {"key":"quota-version","type":"decision","repo":"sample","title":"Old quota release",
+        {"key":"quota-version","type":"decision","repo":"sample","title":"Old quota release","today":"a","after":"b",
          "subject":{"artifact":"quota-axi","version":"0.1.37"},
          "options":[{"value":"yes","label":"Yes"}]},
-        {"key":"still-open","type":"decision","repo":"sample","title":"Genuinely open",
+        {"key":"still-open","type":"decision","repo":"sample","title":"Genuinely open","today":"a","after":"b",
          "subject":{"artifact":"quota-axi","version":"0.2.0"},
          "options":[{"value":"yes","label":"Yes"}]}
       ]
@@ -807,7 +811,7 @@ EOF
   write_valid_payload "$data"
   jq '.captains_call = [{
         "key":"remote-mate-call","type":"decision","repo":"sample",
-        "title":"Remote secondmate decision",
+        "title":"Remote secondmate decision","today":"a","after":"b",
         "options":[{"value":"yes","label":"Yes"}]
       }]
       | .landed = []' "$data" > "$data.tmp" && mv "$data.tmp" "$data"

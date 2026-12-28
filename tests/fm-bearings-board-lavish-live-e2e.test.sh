@@ -65,6 +65,8 @@ cat > "$LAB/payload.json" <<'JSON'
       "type": "decision",
       "repo": "sample",
       "title": "Guard placeholder",
+      "today": "Now.",
+      "after": "Then.",
       "options": [{ "value": "yes", "label": "Yes" }]
     }
   ],
