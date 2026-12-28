@@ -97,7 +97,6 @@ Every surface reads that one record rather than re-summarizing:
 - `bin/fm-bearings-board.sh build` validates an optional `brief` on a `decision` card and fills it from the stored record by task id, replacing any composer copy.
   A write-up's `today` and `after` replace the card's own, and the card shows the write-up on its front; `bin/fm-bearings-board.sh`'s header owns what sits where.
   A stored write-up also owns the card's options and recommendation; where the card's `after` is the composer's, `build` refuses a `recommend_value` that is missing or differs from the write-up's recommendation.
-- The board card keeps only the write-up's history and sources under More details.
 - Chat reads the same record through `brief`; `/ahoy` derives its decisions from visible session history and does not read it.
 
 A secondmate-owned decision's write-up stays in that secondmate home and is not projected into the main snapshot.
