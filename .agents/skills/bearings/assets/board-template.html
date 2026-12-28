@@ -595,17 +595,17 @@ __FM_BEARINGS_BOARD_DATA__
   /* addresses the card or its write-up holds that are not yet shown, each once */
   function addressList(item, shown) {
     var brief = item.brief || {};
-    var texts = [item.about, item.decide, item.detail, item.page, item.pr_url, item.title, item.today, item.after];
+    var texts = [item.about, item.decide, item.detail, item.title, item.today, item.after];
     item.options.forEach(function (o) { texts.push(o.label, o.hint); });
     texts.push(brief.question, brief.why_it_matters, brief.background, brief.today, brief.after,
       brief.seen, brief.not_checked, brief.recommend_reason, brief.report);
     (brief.options || []).forEach(function (o) { texts.push(o.label, o.consequence, o["catch"]); });
     var urls = [];
+    function add(url) { if (url && !shown[url]) { shown[url] = true; urls.push(url); } }
+    [item.page, item.pr_url].forEach(add);
     texts.forEach(function (text) {
       String(text || "").split(ADDRESS).forEach(function (part, i) {
-        if (!(i % 2)) return;
-        var url = trimUrl(part);
-        if (!shown[url]) { shown[url] = true; urls.push(url); }
+        if (i % 2) add(trimUrl(part));
       });
     });
     return urls;

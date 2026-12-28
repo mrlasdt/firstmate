@@ -247,7 +247,8 @@ payload "$TMP_ROOT/cards.json" \
   "$(card card-owned 'S210 Other options typed' '{"recommend_value":"ship","options":[{"value":"ship","label":"Ship","hint":"typed"},{"value":"wait","label":"Wait"}]}')" \
   "$(card card-unstated 'S211 Nothing said on checks')" \
   "$(card card-own-page 'S212 Page with no write-up' '{"page":"https://example.com/own-page","detail":"Also https://example.com/in-detail."}')" \
-  "$(card card-two-pages 'S213 Two pages' '{"page":"https://example.com/from-card"}')"
+  "$(card card-two-pages 'S213 Two pages' '{"page":"https://example.com/from-card?q=a'\''b"}')" \
+  "$(card card-whole 'S214 Whole addresses' '{"page":"https://example.com/page?q=a'\''b","pr_url":"https://example.com/pull/7?q=c'\''d"}')"
 
 render() { node "$HARNESS" "$1"; }
 check() { # <name> <key> <jq boolean expr over that card>
@@ -307,7 +308,10 @@ check "page_on_a_card_with_no_write_up.is_the_main_button" card-own-page \
   '.page_button == "https://example.com/own-page" and .page_above_options
    and .link_list == ["https://example.com/in-detail"]'
 check "page_on_both.the_write_up_page_is_the_button" card-two-pages \
-  '.page_button == "https://example.com/from-write-up" and .link_list == ["https://example.com/from-card"]'
+  '.page_button == "https://example.com/from-write-up" and .link_list == ["https://example.com/from-card?q=a'\''b"]'
+check "a_page_or_pr_address_with_a_quote.linked_whole_and_never_shortened" card-whole \
+  '.page_button == "https://example.com/page?q=a'\''b"
+   and .link_list == ["https://example.com/pull/7?q=c'\''d"]'
 check "page_is_set.its_link_is_the_main_button_above_the_options" card-page \
   '.page_button == "https://example.com/answer-here" and .page_above_options and .link_list == []'
 check "a_javascript_or_ftp_address_in_any_field.stays_text" card-bad \
