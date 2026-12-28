@@ -499,6 +499,29 @@ JSON
   pass "a mate's card does not take the main home's write-up"
 }
 
+test_a_card_no_home_has_takes_the_main_write_up() {
+  local home data
+  home=$(new_home unowned-brief)
+  data="$home/payload.json"
+  mkdir -p "$home/data/captain-briefs"
+  cat > "$home/data/captain-briefs/stray-call.json" <<'JSON'
+{"question":"Stored question?","why_it_matters":"w","background":"b",
+ "options":[{"value":"yes","label":"Yes","consequence":"c"},{"value":"no","label":"No","consequence":"d"}],
+ "recommend_value":"yes","recommend_reason":"r"}
+JSON
+  write_cards "$data" "$(card stray-call | jq -c '.recommend_value = "no"')"
+  build "$home" "$data" --asked
+  [ "$RC" -eq 1 ] || fail "a pick differing from the stored write-up was built ($RC): $OUT $ERR"
+  assert_contains "$ERR" "card stray-call has recommend_value no but its write-up recommends yes" \
+    "the refusal did not name both picks: $ERR"
+
+  write_cards "$data" "$(card stray-call | jq -c '.recommend_value = "yes"')"
+  must_build "$home" "$data" --asked
+  [ "$(card_field "$home" stray-call '[.owner, .brief.question]')" = '[null,"Stored question?"]' ] \
+    || fail "the stored write-up was lost: $(card_field "$home" stray-call .) $ERR"
+  pass "a card no home has still takes the main write-up"
+}
+
 test_a_merge_card_for_a_merged_pull_request_is_dropped() {
   local home data mate
   home=$(new_home merged)
@@ -782,6 +805,7 @@ test_an_id_closed_in_one_home_belongs_to_the_open_one
 test_a_call_closed_in_a_mate_home_is_dropped
 test_a_credential_card_is_dropped_only_when_its_task_is_done
 test_a_mate_card_keeps_its_own_write_up
+test_a_card_no_home_has_takes_the_main_write_up
 test_a_merge_card_for_a_merged_pull_request_is_dropped
 test_a_call_set_aside_to_a_date_waits_for_it
 test_an_open_call_without_a_card_stops_the_build

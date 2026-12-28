@@ -121,9 +121,9 @@
 # hints on the card, and keeps the write-up behind More details.
 # The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
-# decision card `main` owns from that stored record by task id, replacing any copy
-# the composer attached. A card with no stored write-up keeps whatever valid `brief`
-# the payload gave it. Only `decision` cards carry one.
+# decision card no second mate owns from the main home's stored record by task id,
+# replacing any copy the composer attached. A card with no stored write-up keeps
+# whatever valid `brief` the payload gave it. Only `decision` cards carry one.
 # Whichever write-up a card ends up with owns its recommendation, so every
 # surface shows the one record. When it recommends an option the card offers,
 # the composer's `recommend_value` must name that same option, because `after`
@@ -803,7 +803,7 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
       | if $owners[.key] != null then .owner = $owners[.key] else . end
       | ([card_ids[] | $replies[.] // empty] | add // [] | sort_by(.at)) as $said
       | if ($said | length) > 0 then .replies = $said else . end
-      | if .type == "decision" and .owner == "main" and ($briefs[.key] != null)
+      | if .type == "decision" and ($owners[.key] // "main") == "main" and ($briefs[.key] != null)
         then .brief = $briefs[.key] else . end
       | if .type == "decision" and (.brief != null)
         then
