@@ -379,9 +379,10 @@ It reads one fleet snapshot, and each local second mate's own full task list bec
 
 Every check uses exact identity and none reads prose:
 
-- The card's key is the task id (a merge card names it in `task_id`), so `bin/fm-captain-hold.sh open --distinguish-absent --until` is asked in the home that records the task: the main home or a second mate's.
+- The card's key is the task id (a merge card names it in `task_id`), so `bin/fm-captain-hold.sh open --distinguish-absent --distinguish-done --until` is asked in the home that records the task: the main home or a second mate's.
   - Exit 0 with a future hold date means he set the call aside, and drops the card until that date.
-  - Exit 1 means the task is present but closed, or no longer held for the captain, and drops a decision card.
+  - Exit 1 means the task is present and not done but no longer held for the captain, and drops a decision card.
+  - Exit 4 means the task is done, and drops a decision or credential card.
   - Exit 2 means the answer could not be established, and keeps the card.
   - Exit 3 means the task is not in that home; a task in no home is looked for in each Done archive (`open --archived`), and keeps its card when it is nowhere.
 
@@ -389,7 +390,7 @@ Every check uses exact identity and none reads prose:
 - The payload's own `landed` rows are the recently-landed artifacts.
   A decision card whose task cannot be found open, and whose task id or `pr_url` appears among them, has already shipped its subject, so it drops.
 - A version decision can carry a structured `subject` with an artifact and numeric three-part version.
-  A landed row carrying the same artifact at that version or a newer one supersedes the card without parsing prose.
+  A landed row carrying the same artifact at that version or a newer one supersedes a card whose task cannot be found open, without parsing prose.
 - An open call is never dropped for a landed subject.
 - A merge card drops when its pull request or task is among the landed rows of any home, or when its pull request reads as merged or closed.
   The states are read together through `bin/fm-pr-lib.sh` under one 5 second limit, and a card whose state is not read is kept and named `coverage-unknown: <key> (pull request state unread)`.
@@ -400,7 +401,7 @@ One task id open in two homes refuses and names both; when only one copy is open
 ### Dropped and kept cards
 
 Dropped cards are named on stderr as `dropped-landed-card:` lines, so a rebuild states what it removed rather than quietly shrinking Captain's Call.
-The landing procedure requires one immediate board rebuild to remove already-stale merged-PR and superseded-version cards without a committed migration or change-worktree state mutation.
+The landing procedure requires one immediate board rebuild to remove already-stale merged-PR cards and closed-call cards without a committed migration or change-worktree state mutation.
 A subject whose state cannot be established is kept, because a wrongly shown card is safer than a wrongly hidden call.
 A second mate home that cannot be read, or a remote one whose summary list was cut, keeps its cards and is named `coverage-unknown: <home>`.
 The validator's reservation scope must equal the adapter's reconcile-classification scope.

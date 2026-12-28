@@ -265,6 +265,31 @@ test_a_row_he_closed_stays_closed_until_he_asks() {
   pass "a row he closed comes back only when he asks for the page"
 }
 
+test_a_parked_page_row_keeps_its_date() {
+  local home data id
+  home=$(new_home parked-row)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  id=$(page_rows "$home" Queued | sed -n "s/^- \\[.\\] \\(${PAGE_ROW}[0-9-]*\\).*/\\1/p")
+  in_home "$home" fm-captain-hold.sh hold "$id" --reason "Later" --until 2026-12-25 >/dev/null \
+    || fail "could not park the page row"
+
+  parked() {  # <when>
+    [ "$(in_home "$home" fm-captain-hold.sh open "$id" --until)" = 2026-12-25 ] \
+      || fail "$1 removed the date of the parked page row: $(cat "$home/data/backlog.md")"
+  }
+  must_build "$home" "$data"
+  parked "a rebuild"
+  must_build "$home" "$data" --asked
+  parked "asking for the page"
+  end_session_as_captain "$home"
+  must_build "$home" "$data"
+  parked "a rebuild of the ended page"
+  pass "a page row set aside to a date keeps it across rebuilds"
+}
+
 test_a_plain_rebuild_of_an_open_page_only_writes_the_file() {
   local home data
   home=$(new_home live)
@@ -418,6 +443,60 @@ test_a_call_closed_in_a_mate_home_is_dropped() {
   [ "$(card_field "$home" main-call .owner)" = '"main"' ] || fail "the main card has the wrong owner"
   [ "$(card_field "$home" mate-open .owner)" = '"harbor"' ] || fail "the mate card has the wrong owner"
   pass "a call closed in a mate home is dropped and each card names its owner"
+}
+
+credential_card() {  # <task-id>
+  card "$1" | jq -c '.type = "credential"'
+}
+
+test_a_credential_card_is_dropped_only_when_its_task_is_done() {
+  local home data mate
+  home=$(new_home credential)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  hold "$home" main-done
+  hold "$home" main-archived
+  hold "$mate" mate-done
+  in_home "$home" fm-tasks-axi.sh "done" main-archived >/dev/null
+  awk 'index($0, "main-archived") && /^- / { skip = 1; print > archive; next }
+    skip && /^  / { print > archive; next } { skip = 0; print > live }' \
+    archive="$home/data/done-archive.md" live="$home/backlog.new" "$home/data/backlog.md"
+  mv "$home/backlog.new" "$home/data/backlog.md"
+  in_home "$home" fm-tasks-axi.sh "done" main-done >/dev/null
+  in_home "$mate" fm-tasks-axi.sh "done" mate-done >/dev/null
+  in_home "$home" fm-tasks-axi.sh add main-unheld "Log in" --repo sample >/dev/null
+  in_home "$mate" fm-tasks-axi.sh add mate-unheld "Log in too" --repo sample >/dev/null
+  ledger "$mate"
+  write_cards "$data" "$(credential_card main-done)" "$(credential_card main-archived)" \
+    "$(credential_card mate-done)" "$(credential_card main-unheld)" \
+    "$(credential_card mate-unheld)" "$(credential_card nowhere)"
+
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = "main-unheld mate-unheld nowhere" ] \
+    || fail "a credential card does not follow its task: $(board_keys "$home") $ERR"
+  pass "a credential card is dropped only when its task is done in its home"
+}
+
+test_a_mate_card_keeps_its_own_write_up() {
+  local home data mate
+  home=$(new_home mate-brief)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  cat > "$home/brief.json" <<'JSON'
+{"question":"Old main question?","why_it_matters":"w","background":"b",
+ "options":[{"value":"yes","label":"Yes","consequence":"c"},{"value":"no","label":"No","consequence":"d"}],
+ "recommend_value":"no","recommend_reason":"r"}
+JSON
+  hold "$home" twin-call --brief-file "$home/brief.json"
+  in_home "$home" fm-tasks-axi.sh "done" twin-call >/dev/null
+  hold "$mate" twin-call
+  ledger "$mate"
+  write_cards "$data" "$(card twin-call | jq -c '.recommend_value = "yes"')"
+
+  must_build "$home" "$data" --asked
+  [ "$(card_field "$home" twin-call '[.owner, .brief, .recommend_value]')" = '["harbor",null,"yes"]' ] \
+    || fail "the main write-up reached a mate's card: $(card_field "$home" twin-call .) $ERR"
+  pass "a mate's card does not take the main home's write-up"
 }
 
 test_a_merge_card_for_a_merged_pull_request_is_dropped() {
@@ -693,6 +772,7 @@ test_rebuilds_keep_one_pinned_row
 test_a_failing_or_hung_tailscale_leaves_the_local_link
 test_an_archived_row_does_not_stick
 test_a_row_he_closed_stays_closed_until_he_asks
+test_a_parked_page_row_keeps_its_date
 test_a_plain_rebuild_of_an_open_page_only_writes_the_file
 test_a_rebuild_keeps_an_unqueued_pick
 test_a_long_mate_queue_hides_no_open_call
@@ -700,6 +780,8 @@ test_an_open_call_is_not_dropped_for_a_landed_pull_request
 test_a_merge_card_follows_its_pull_request_state
 test_an_id_closed_in_one_home_belongs_to_the_open_one
 test_a_call_closed_in_a_mate_home_is_dropped
+test_a_credential_card_is_dropped_only_when_its_task_is_done
+test_a_mate_card_keeps_its_own_write_up
 test_a_merge_card_for_a_merged_pull_request_is_dropped
 test_a_call_set_aside_to_a_date_waits_for_it
 test_an_open_call_without_a_card_stops_the_build

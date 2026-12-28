@@ -1310,6 +1310,7 @@ families_for_changed_path() {
   esac
   case "$path" in
     bin/fm-bearings-board.sh|.agents/skills/bearings/assets/board-template.html|\
+    bin/fm-captain-hold.sh|bin/fm-procevent.sh|bin/fm-procevent-lavish.sh|\
     tests/assets/board-render-harness.mjs|tests/bearings-board-helpers.sh|tests/bearings-one-display/*)
       printf '%s\n' "__script__:fm-bearings-one-display.test.sh"
       ;;

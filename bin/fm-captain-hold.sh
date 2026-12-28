@@ -34,7 +34,7 @@
 #   fm-captain-hold.sh binding <source-id>
 #   fm-captain-hold.sh complete <origin-id> (--none | <task-id>...)
 #   fm-captain-hold.sh verify <origin-id>
-#   fm-captain-hold.sh open <task-id> [--identity] [--until] [--distinguish-absent] [--archived]
+#   fm-captain-hold.sh open <task-id> [--identity] [--until] [--distinguish-absent] [--distinguish-done] [--archived]
 #   fm-captain-hold.sh diverged
 #   fm-captain-hold.sh reconcile list
 #   fm-captain-hold.sh reconcile close <task-id> --evidence-file <path>
@@ -233,6 +233,8 @@
 # With `--archived`, a task found only in the markdown Done archive returns 1, so
 # the bearings board can tell a call closed long ago from one this home never
 # had.
+# With `--distinguish-done`, a task that is done returns 4 instead of 1, so the
+# board can tell it from one that is only no longer held for the captain.
 # It prints nothing on these predicate results and mutates nothing, unless
 # `--identity` asks it to print this call's
 # LIFECYCLE identity, which it does on an exit 0 only. That identity - the
@@ -2595,14 +2597,15 @@ EOF
 # exist holds nothing. Every read failure over a record that DOES exist is a 2,
 # printed to stderr, because a mechanical closer must never read "cannot tell"
 # as permission to close.
-command_open() {  # <task-id> [--identity] [--until] [--distinguish-absent]
-  local id='' identity=0 print_until=0 hold_until distinguish_absent=0 archived=0 data state root file backend show shown_body
+command_open() {  # <task-id> [--identity] [--until] [--distinguish-absent] [--distinguish-done] [--archived]
+  local id='' identity=0 print_until=0 hold_until distinguish_absent=0 distinguish_done=0 archived=0 data state root file backend show shown_body
   local status=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --identity) identity=1 ;;
       --until) print_until=1 ;;
       --distinguish-absent) distinguish_absent=1 ;;
+      --distinguish-done) distinguish_done=1 ;;
       --archived) archived=1 ;;
       -*) usage >&2; exit 2 ;;
       *)
@@ -2656,12 +2659,16 @@ command_open() {  # <task-id> [--identity] [--until] [--distinguish-absent]
       [ "$print_until" -eq 0 ] || printf '%s\n' "$hold_until"
       return 0
     fi
+    [ "$state" != "done" ] || [ "$distinguish_done" = 0 ] || return 4
     return 1
   fi
   if [ "$FM_BACKLOG_ROW_RESULT" = not_found ]; then
     if [ "$archived" = 1 ] && [ "$backend" = markdown ]; then
       task_show_archived "$id" || status=$?
-      [ "$status" -ne 0 ] || return 1
+      if [ "$status" -eq 0 ]; then
+        [ "$distinguish_done" = 0 ] || return 4
+        return 1
+      fi
       [ "$status" -ne 124 ] || exit 2
     fi
     [ "$distinguish_absent" = 0 ] || return 3

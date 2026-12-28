@@ -53,7 +53,8 @@
 # at priority 0 with the page's local link, and its tailnet link when
 # `tailscale serve` publishes the Lavish port. A rebuild updates that row in
 # place and closes it when no card is left or the page is ended. A row closed by
-# someone else comes back only with --asked. Its id is kept in
+# someone else comes back only with --asked, and a row set aside to a future UTC
+# date is left untouched until then. Its id is kept in
 # state/bearings-board.pin, it is never drawn as a card, and a failure to file it
 # prints `pinned-row: not filed` without failing the build.
 #
@@ -73,7 +74,8 @@
 # list, and the home that records each card's task
 # (`bin/fm-captain-hold.sh open`); a task found only in a Done archive counts too.
 # A decision card is dropped when its task is no longer an open captain call in
-# that home, and any card when its hold is set aside to a future UTC date. A
+# that home, a credential card only when its task is done there, and any card
+# when its hold is set aside to a future UTC date. A
 # decision card whose task cannot be found open is also dropped when its work
 # item, PR, or structured artifact/version subject appears among the payload's
 # own landed rows; a newer published version also supersedes a version card. An
@@ -119,8 +121,8 @@
 # hints on the card, and keeps the write-up behind More details.
 # The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
-# decision card from that stored record by task id, replacing any copy the
-# composer attached. A card with no stored write-up keeps whatever valid `brief`
+# decision card `main` owns from that stored record by task id, replacing any copy
+# the composer attached. A card with no stored write-up keeps whatever valid `brief`
 # the payload gave it. Only `decision` cards carry one.
 # Whichever write-up a card ends up with owns its recommendation, so every
 # surface shows the one record. When it recommends an option the card offers,
@@ -406,18 +408,27 @@ pinned_row_close() {  # <task-id-or-empty>
   rm -f -- "$PIN_FILE"
 }
 
+# True for a `hold --until` date later than today, in UTC.
+set_aside() {  # <until-or-->
+  local today=${FM_SNAPSHOT_NOW:-$(date -u +%Y-%m-%d)}
+  [[ "$1" =~ ^[0-9] ]] && [[ "$1" > "${today%%T*}" ]]
+}
+
 # Keep exactly one pinned row for the page, or none. An empty <url> means the
 # page is not open. Never fails the build: the page is already published.
 pinned_row() {  # <card-count> <asked-0-or-1> <local-session-url>
-  local cards=$1 asked=$2 url=$3 id='' rc=0 tail reason
+  local cards=$1 asked=$2 url=$3 id='' rc=0 until='' tail reason
   [ ! -f "$PIN_FILE" ] || IFS= read -r id < "$PIN_FILE" || true
   case "$id" in "$PIN_PREFIX"*[!A-Za-z0-9._-]*) id= ;; "$PIN_PREFIX"*) ;; *) id= ;; esac
+  if [ -n "$id" ]; then
+    until=$("$SCRIPT_DIR/fm-captain-hold.sh" open "$id" --until 2>/dev/null) || rc=$?
+    [ "$rc" -ne 0 ] || ! set_aside "$until" || return 0
+  fi
   if [ -z "$url" ] || [ "$cards" -eq 0 ]; then
     pinned_row_close "$id" || true
     return 0
   fi
   if [ -n "$id" ]; then
-    "$SCRIPT_DIR/fm-captain-hold.sh" open "$id" >/dev/null 2>&1 || rc=$?
     case "$rc" in
       0) ;;
       1)
@@ -452,19 +463,21 @@ as_home() {  # <home> <script> [args...]
 }
 
 # One `open` probe of the home at <home>, or of this one when <home> is empty:
-# prints "open <until|->", "closed", "absent" or "unknown".
+# prints "open <until|->", "done", "closed" (not done, not held for him),
+# "absent" or "unknown".
 probe_call() {  # <home> <task-id> [--archived]
   local home=$1 task=$2 out rc=0
   shift 2
   if [ -n "$home" ]; then
-    out=$(as_home "$home" fm-captain-hold.sh open "$task" --distinguish-absent --until "$@" 2>/dev/null) || rc=$?
+    out=$(as_home "$home" fm-captain-hold.sh open "$task" --distinguish-absent --distinguish-done --until "$@" 2>/dev/null) || rc=$?
   else
-    out=$("$SCRIPT_DIR/fm-captain-hold.sh" open "$task" --distinguish-absent --until "$@" 2>/dev/null) || rc=$?
+    out=$("$SCRIPT_DIR/fm-captain-hold.sh" open "$task" --distinguish-absent --distinguish-done --until "$@" 2>/dev/null) || rc=$?
   fi
   case "$rc" in
     0) printf 'open %s\n' "${out##*$'\n'}" ;;
     1) printf 'closed\n' ;;
     3) printf 'absent\n' ;;
+    4) printf 'done\n' ;;
     *) printf 'unknown\n' ;;
   esac
 }
@@ -526,11 +539,11 @@ call_owners() {  # <view-json-file> <task-id>
   esac
   listed=$(jq -r --arg task "$task" '.mates[] | select(.readable)
     | select((.open | any(.id == $task)) or (.landed | any(.id == $task)))
-    | [.id, .remote, ([.open[] | select(.id == $task) | .until][0] // "closed"), .home] | @tsv' "$view")
+    | [.id, .remote, ([.open[] | select(.id == $task) | .until][0] // "done"), .home] | @tsv' "$view")
   if [ -n "$listed" ]; then
     while IFS=$'\t' read -r id remote state home; do
       if [ "$remote" = true ]; then
-        [ "$state" = closed ] || state="open $state"
+        [ "$state" = done ] || state="open $state"
       else
         state=$(probe_call "$home" "$task")
       fi
@@ -543,8 +556,8 @@ call_owners() {  # <view-json-file> <task-id>
     found=$(scan_mates "$view" "$task")
     # A call closed long enough ago has left the list for the Done archive.
     if [ -z "$found" ]; then
-      if [ "$(probe_call '' "$task" --archived)" = closed ]; then
-        found='main closed'
+      if [ "$(probe_call '' "$task" --archived)" = done ]; then
+        found='main done'
       else
         found=$(scan_mates "$view" "$task" --archived)
       fi
@@ -622,9 +635,7 @@ merge_pr_states() {  # <data.json>
 # card whose call is open) and `call<TAB>home<TAB>task` (a call open for him now)
 # lines, and refuses when one task id is open in two homes.
 check_homes() {  # <data.json> <dest>
-  local data=$1 dest=$2 view today key type task pr prs owners live owner state reason open twice
-  today=${FM_SNAPSHOT_NOW:-$(date -u +%Y-%m-%d)}
-  today=${today%%T*}
+  local data=$1 dest=$2 view key type task pr prs owners live owner state reason open twice
   view=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-bearings-homes.XXXXXX") || return 1
   homes_view > "$view"
   jq -r '(.mates[] | select((.readable | not) or .cut) | .id),
@@ -654,8 +665,9 @@ check_homes() {  # <data.json> <dest>
         [ -z "$live" ] || printf 'held\t%s\n' "$key" >> "$dest"
       fi
       case "$state" in
+        done) [ "$type" = merge ] || reason='no longer an open captain call' ;;
         closed) [ "$type" != decision ] || reason='no longer an open captain call' ;;
-        'open '[0-9]*) [[ ! "${state#open }" > "$today" ]] || reason="set aside until ${state#open }" ;;
+        'open '*) ! set_aside "${state#open }" || reason="set aside until ${state#open }" ;;
       esac
     fi
     if [ -z "$reason" ] && [ "$type" = merge ]; then
@@ -791,7 +803,7 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
       | if $owners[.key] != null then .owner = $owners[.key] else . end
       | ([card_ids[] | $replies[.] // empty] | add // [] | sort_by(.at)) as $said
       | if ($said | length) > 0 then .replies = $said else . end
-      | if .type == "decision" and ($briefs[.key] != null)
+      | if .type == "decision" and .owner == "main" and ($briefs[.key] != null)
         then .brief = $briefs[.key] else . end
       | if .type == "decision" and (.brief != null)
         then
