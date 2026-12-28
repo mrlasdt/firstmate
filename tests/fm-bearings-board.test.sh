@@ -244,13 +244,24 @@ test_stored_write_up_owns_the_recommendation() {
   write_valid_payload "$data"
   write_brief_json "$brief"
   mkdir -p "$home/data/captain-briefs"
-  # A stored write-up replaces the composer's options and pick.
+  # A stored write-up with no after line refuses composer text written for
+  # another pick.
   jq '.recommend_value = "yes"' "$brief" > "$home/data/captain-briefs/$key.json"
   jq '.captains_call[0] |= (.options = [{value:"ship", label:"Ship"}] | .recommend_value = "ship")' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  if run_board "$home" build "$data" >/dev/null 2>"$home/refusal.err"; then
+    fail "build put an after box written for another pick under the stored one"
+  fi
+  assert_grep "card $key has recommend_value ship but its write-up recommends yes" "$home/refusal.err" \
+    "the refusal did not name the card and both values"
+  assert_absent "$board" "a refused build still wrote a board"
+  # With its own after line it replaces the composer's options, pick and text.
+  jq '.recommend_value = "yes" | .after = "Perishables are admitted first."' "$brief" \
+    > "$home/data/captain-briefs/$key.json"
   run_board "$home" build "$data" >/dev/null || fail "build refused a card its stored write-up replaces"
   extract_payload "$board" | jq -e '.captains_call[0] | .recommend_value == "yes"
+      and .after == "Perishables are admitted first."
       and [.options[].value] == ["yes","no","reconcile"]' >/dev/null \
-    || fail "the card did not take its options and pick from the stored write-up"
+    || fail "the card did not take its options, pick and after box from the stored write-up"
   # A stored write-up with no recommendation clears the card's marker.
   jq '.recommend_value = null' "$brief" > "$home/data/captain-briefs/$key.json"
   run_board "$home" build "$data" >/dev/null || fail "build failed with a recommendation-free write-up"

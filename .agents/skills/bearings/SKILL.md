@@ -104,8 +104,9 @@ Compose the payload from the same snapshot with the same ranking judgment as the
 - Every decision card also carries `today` (what happens now) and `after` (what happens once the recommended pick is taken), both non-empty; `build` refuses a card left without them.
   A stored write-up with `today` and `after` supplies them and replaces yours, so type them only for a write-up without them.
 - A decision whose hold carries a stored write-up (`decision_briefs` in the snapshot; `captain-hold-lifecycle` owns writing it) needs no copy from you: `build` fills the card's `brief` from that record by task id, and the template shows it on the card, keeping the background, date raised and evidence under More details.
-  A stored write-up also owns the card's options (value, label, consequence, catch) and recommendation: `build` replaces yours with them, so write `after` for the option it recommends (`bin/fm-bearings-snapshot.sh --fields briefs` shows it); the answer sent is still the option's value.
-  A card with no stored write-up keeps its own options; when you attach a write-up to it that recommends an option, set `recommend_value` to that option, or `build` refuses the card, naming its key and both values.
+  A stored write-up also owns the card's options (value, label, consequence, catch) and recommendation: `build` replaces yours with them, and the answer sent is still the option's value.
+  A card with no stored write-up keeps its own options.
+  When you type `after` (the stored write-up has no `after` line, or you attach the write-up yourself) and the write-up recommends an option, write `after` for that option and name it in `recommend_value` (`bin/fm-bearings-snapshot.sh --fields briefs` shows it), listing it among your options; `build` refuses a missing or different value, naming the card key and both values.
   A write-up with no recommendation clears `recommend_value`.
   A decision with no stored write-up has just what the card carries and no More details, so write one when you raise the decision.
   When a card is answered on a page and no write-up gives its `page`, set the card's own `page` (http or https) so it shows as the main button.

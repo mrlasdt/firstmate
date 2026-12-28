@@ -77,10 +77,13 @@
 # card's options (value, label, consequence, catch) and recommendation in place
 # of the composer's, and the answer sent is still the option's value. A card with
 # no stored write-up keeps its own options and whatever valid `brief` the payload
-# gave it; when that write-up recommends an option, `recommend_value` must name
-# the same one, because `after` describes that pick: build refuses a missing or
-# different value, naming the card key and both values. A write-up with no
-# recommendation clears `recommend_value`. Only `decision` cards carry one.
+# gave it. When the card's `after` is the composer's (a stored write-up without an
+# `after` line, or a write-up the composer attached) and the write-up recommends
+# an option, `recommend_value` must name that one, because `after` describes that
+# pick: build refuses a missing or different value, naming the card key and both
+# values. A stored write-up with an `after` line replaces the composer's pick
+# without that check. A write-up with no recommendation clears
+# `recommend_value`. Only `decision` cards carry one.
 #
 # ADDRESSES. A card MAY carry `page`, an http or https address, drawn as its main
 # button when no write-up gives one. Every http or https address in the card or
@@ -399,7 +402,7 @@ effective_payload() {  # <data.json> <dest.json>
       | if .type == "decision" and ($briefs[.key] != null)
         then .brief = $briefs[.key]
           | .options = .brief.options
-          | .recommend_value = .brief.recommend_value
+          | if .brief.after != null then .recommend_value = .brief.recommend_value else . end
         else . end
       # The write-up supplies the before and after boxes it carries.
       | if .type == "decision" and .brief.today != null then .today = .brief.today else . end

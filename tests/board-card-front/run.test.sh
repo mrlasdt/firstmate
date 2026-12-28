@@ -211,7 +211,8 @@ stored card-bad "{question: \"$BAD\", why_it_matters: \"$BAD\", background: \"$B
   today: \"$BAD\", after: \"$BAD\", seen: \"$BAD\", not_checked: \"$BAD\"}"
 stored card-checked '. + {not_checked: "nothing", seen: "All 3 logs were read."}'
 stored card-norec 'del(.recommend_value)'
-stored card-owned '. + {options: [.options[0] + {catch: "One setting changes."}, .options[1] + {catch: "none known"}]}'
+stored card-owned '. + {today: "stored today", after: "The mail goes out Monday.",
+  options: [.options[0] + {catch: "One setting changes."}, .options[1] + {catch: "none known"}]}'
 stored card-unstated '. + {today: "stored today", after: "stored after"}'
 stored card-two-pages '. + {page: "https://example.com/from-write-up"}'
 
@@ -298,7 +299,8 @@ check "a_card_whose_options_differ_from_its_write_up.the_write_up_options_are_dr
   '[.options[] | [.label, .catch, .rec]] == [
      ["Monday","Catch: One setting changes.",true],["Friday","Catch: none known",false],["Reconcile","",false]]
    and .options[0].hint == "Readers get it at the start of the week."
-   and .boxes[1].label == "if you pick Monday" and .answer.data.selection == "a"'
+   and .boxes[1] == {label:"if you pick Monday",text:"The mail goes out Monday."}
+   and .answer.data.selection == "a"'
 check "before_and_after_but_no_not_checked_line.says_not_stated" card-unstated \
   '[.lines[] | select(.k == "not checked") | .v] == ["not stated"]'
 check "page_on_a_card_with_no_write_up.is_the_main_button" card-own-page \
@@ -346,6 +348,31 @@ elif [[ "$text" == *'card card-nostore has recommend_value ship but its write-up
   ok "an_attached_write_up_recommending_an_unoffered_option.refused"
 else
   no "an_attached_write_up_recommending_an_unoffered_option.refused: $text"
+fi
+
+for named in b missing; do
+  jq --arg named "$named" '.captains_call = [.captains_call[1] | .after = "The mail goes out Friday."
+    | if $named == "missing" then del(.recommend_value) else .recommend_value = $named end]' \
+    "$TMP_ROOT/cards.json" > "$TMP_ROOT/other-pick.json"
+  name="a_stored_write_up_without_after.composer_pick_${named}_refused"
+  if text=$(build_board "$TMP_ROOT/other-pick.json" 2>&1); then
+    no "$name (build accepted it)"
+  elif [[ "$text" == *"card card-old has recommend_value $named but its write-up recommends a"* ]]; then
+    ok "$name"
+  else
+    no "$name: $text"
+  fi
+done
+
+jq '.captains_call = [.captains_call[1] | .after = "The mail goes out Monday."]' \
+  "$TMP_ROOT/cards.json" > "$TMP_ROOT/same-pick.json"
+if build_board "$TMP_ROOT/same-pick.json" > "$TMP_ROOT/build.log" 2>&1; then
+  out=$(render "$BOARD_FILE")
+  check "a_stored_write_up_without_after.composer_text_sits_under_the_pick_it_names" card-old \
+    '.boxes[1] == {label:"if you pick Monday",text:"The mail goes out Monday."}
+     and [.options[] | .rec] == [true,false,false]'
+else
+  no "a_stored_write_up_without_after.composer_text_sits_under_the_pick_it_names: $(cat "$TMP_ROOT/build.log")"
 fi
 
 # Nobody types the boxes again: the write-up alone supplies them.
