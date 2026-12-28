@@ -427,9 +427,9 @@ pinned_row() {  # <card-count> <asked-0-or-1> <local-session-url>
 }
 
 # --- Captain's Call hygiene ---------------------------------------------------
-# A held decision whose subject already shipped is not a live call, so it is
-# dropped here instead of being carded again. All checks use exact structured
-# identities; unknown subject state keeps the card.
+# A call that is closed, set aside or already shipped is not a live card, and a
+# live call must have one. All checks use exact structured identities; unknown
+# state keeps the card.
 
 # One `open` probe of the home at <home>, or of this one when <home> is empty:
 # prints "open <until|->", "closed", "absent" or "unknown".
@@ -549,7 +549,7 @@ open_calls() {  # <view-json-file>
 # `drop<TAB>key<TAB>reason` and `owner<TAB>key<TAB>home` lines, and refuses when
 # one task id is in two homes or an open call has no card.
 check_homes() {  # <data.json> <dest>
-  local data=$1 dest=$2 view today key type task pr owners owner state reason open covered twice missing='' line
+  local data=$1 dest=$2 view today key type task pr owners owner state reason open covered twice missing=''
   today=${FM_SNAPSHOT_NOW:-$(date -u +%Y-%m-%d)}
   today=${today%%T*}
   view=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-bearings-homes.XXXXXX") || return 1
@@ -612,10 +612,6 @@ stored_briefs() {  # <data.json>
   printf '%s\n' "$out"
 }
 
-# Drop every stale decision card, then give every surviving decision card its
-# option order, text box and the standard reconcile choice.
-# Doing it here makes each one a property of the board rather than of the composer's
-# memory; the validator prevents duplicate decision options.
 # The task ids a card answers for: its key, and a merge card's task.
 CARD_IDS_JQ='def card_ids: [.key] + (if .type == "merge"
   then [(.task_id // empty | tostring), (.key | ltrimstr("merge."))] else [] end) | unique;'
@@ -648,6 +644,10 @@ prune_replies() {  # <effective-payload-json>
   done
 }
 
+# Drop every stale card, then give every surviving decision card its
+# option order, text box and the standard reconcile choice.
+# Doing it here makes each one a property of the board rather than of the composer's
+# memory; the validator prevents duplicate decision options.
 effective_payload() {  # <data.json> <dest.json> <verdicts>
   local data=$1 dest=$2 verdicts=$3 landed_keys key reason drop='' tmp owners briefs conflicts replies
   landed_keys=$(jq -r '
