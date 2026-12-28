@@ -591,6 +591,16 @@ __FM_BEARINGS_BOARD_DATA__
     return box;
   }
 
+  /* A rebuild reloads this page in place. Lavish restores each card's selected
+     answer and note; window.name also survives the reload and carries the rest:
+     the card he was on and the queued work he picked for dispatch. */
+  var kept = {};
+  try { kept = JSON.parse(window.name) || {}; } catch (e) { kept = {}; }
+  function keep(part) {
+    Object.keys(part).forEach(function (k) { kept[k] = part[k]; });
+    window.name = JSON.stringify(kept);
+  }
+
   data.captains_call.forEach(function (item) {
     var card = el("div", "fm-card fm-card--poster bb-decision");
     var pad = el("div", "bb-decision__pad");
@@ -710,9 +720,11 @@ __FM_BEARINGS_BOARD_DATA__
   var stackPrev = document.getElementById("bb-stack-prev");
   var stackNext = document.getElementById("bb-stack-next");
   var stackNav = stackCount.parentNode;
+  var keys = data.captains_call.map(function (item) { return item.key; });
   function showCard(i) {
     active = Math.max(0, Math.min(cards.length - 1, i));
     cards.forEach(function (c, j) { c.hidden = j !== active; });
+    if (cards.length) keep({ card: keys[active], at: active });
     var answered = deck.querySelectorAll(".is-queued").length;
     stackCount.textContent = "card " + (active + 1) + " of " + cards.length +
       (answered ? " · " + answered + " answered" : "");
@@ -725,7 +737,9 @@ __FM_BEARINGS_BOARD_DATA__
   if (cards.length) {
     stackPrev.addEventListener("click", function () { showCard(active - 1); });
     stackNext.addEventListener("click", function () { showCard(active + 1); });
-    showCard(0);
+    /* a card that left the pile leaves him at the same place in it */
+    var was = keys.indexOf(kept.card);
+    showCard(was >= 0 ? was : Number(kept.at) || 0);
   } else {
     deck.classList.add("bb-call--empty");
     deck.appendChild(el("div", "bb-empty", "Nothing needs your action right now."));
@@ -782,6 +796,7 @@ __FM_BEARINGS_BOARD_DATA__
   }
   function refreshBar(limitMessage) {
     var n = pickedIds().length;
+    keep({ dispatch: pickedIds() });
     barCount.textContent = limitMessage || (n ? n + " picked for dispatch" : "pick queued work to dispatch");
     barBtn.disabled = !n;
   }
@@ -796,6 +811,7 @@ __FM_BEARINGS_BOARD_DATA__
       var pick = document.createElement("input");
       pick.type = "checkbox"; pick.className = "bb-pick"; pick.value = t.id;
       pick.setAttribute("aria-label", "Pick " + t.id + " for dispatch");
+      pick.checked = (kept.dispatch || []).indexOf(t.id) >= 0;
       pick.addEventListener("change", function () {
         if (pick.checked && utf8ByteLength(pickedIds().join(",")) > 512) {
           pick.checked = false;

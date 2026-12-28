@@ -288,7 +288,7 @@ test_build_injects_binds_then_arms() {
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
 
-  out=$(run_board "$home" build "$data") || fail "a valid payload did not build"
+  out=$(run_board "$home" build "$data" --asked) || fail "a valid payload did not build"
   assert_contains "$out" "board: $board" "build did not report the board path: $out"
   assert_contains "$out" "served: $board" "build did not establish the Lavish session: $out"
   assert_contains "$out" "bound: " "build did not report the answer binding: $out"
@@ -379,7 +379,7 @@ EOF
 SH
   chmod +x "$home/fakebin/lavish-axi"
 
-  ORDER_PROOF_HOLD="$hold" run_board "$home" build "$data" >/dev/null \
+  ORDER_PROOF_HOLD="$hold" run_board "$home" build "$data" --asked >/dev/null \
     || fail "the order-proof board build failed"
 
   # Arm starts the listener, which captures the answer and closes the hold on
@@ -412,7 +412,7 @@ SH
   chmod +x "$home/fakebin/lavish-axi"
 
   set +e
-  run_board "$home" build "$data" >/dev/null 2>&1
+  run_board "$home" build "$data" --asked >/dev/null 2>&1
   rc=$?
   set -e
   [ "$rc" -ne 0 ] || fail "build continued after Lavish session establishment failed"
@@ -430,7 +430,7 @@ test_rebuild_is_idempotent_and_does_not_double_arm() {
   data="$home/payload.json"
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
-  run_board "$home" build "$data" >/dev/null || fail "the first build failed"
+  run_board "$home" build "$data" --asked >/dev/null || fail "the first build failed"
 
   jq '.generated = "2026-08-19T01:00Z"' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
   out=$(run_board "$home" build "$data") || fail "the rebuild failed"
@@ -486,7 +486,7 @@ test_build_reopens_a_session_the_captain_ended() {
   data="$home/payload.json"
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
-  run_board "$home" build "$data" >/dev/null || fail "the first build failed"
+  run_board "$home" build "$data" --asked >/dev/null || fail "the first build failed"
   sid=$(run_lavish_source_id "$home" "$board")
   claim="$home/procevent-claims/$sid.claim"
   old_pid=$(sed -n '2p' "$claim")
@@ -505,7 +505,7 @@ test_build_reopens_a_session_the_captain_ended() {
     || fail "the old listener did not receive its terminal result"
   rm -f "$home/lavish-state/poll-trigger"
   end_session_as_captain "$home"
-  out=$(run_board "$home" build "$data") || fail "the rebuild refused a recoverable ended session"
+  out=$(run_board "$home" build "$data" --asked) || fail "the rebuild refused a recoverable ended session"
   rm -f "$home/lavish-state/hold-after-terminal"
   assert_contains "$out" "session: reopened" \
     "the rebuild did not reopen the ended session: $out"
@@ -527,7 +527,7 @@ test_build_reopens_when_an_opened_session_ends_before_listing() {
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
   : > "$home/lavish-state/end-before-next-list"
-  out=$(run_board "$home" build "$data") || fail "the raced session build failed: $out"
+  out=$(run_board "$home" build "$data" --asked) || fail "the raced session build failed: $out"
   assert_contains "$out" "session: reopened" \
     "the build trusted an opened response after the server no longer listed it: $out"
   sid=$(run_lavish_source_id "$home" "$board")
@@ -546,7 +546,7 @@ test_build_refuses_to_arm_when_the_session_stays_ended() {
   # register a poll against it.
   : > "$home/lavish-state/refuse-reopen"
   set +e
-  out=$(run_board "$home" build "$data" 2>&1)
+  out=$(run_board "$home" build "$data" --asked 2>&1)
   rc=$?
   set -e
   [ "$rc" -ne 0 ] || fail "build armed a poll on a session that stayed ended: $out"
@@ -565,7 +565,7 @@ test_build_starts_a_listener_for_an_already_armed_board() {
   data="$home/payload.json"
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
-  run_board "$home" build "$data" >/dev/null || fail "the first build failed"
+  run_board "$home" build "$data" --asked >/dev/null || fail "the first build failed"
   sid=$(run_lavish_source_id "$home" "$board")
 
   # Registered is not listening: drop the listener the way a crashed generation
@@ -662,7 +662,7 @@ test_build_fails_when_reconcile_cannot_establish_a_listener() {
   home=$(make_home no-listener)
   data="$home/payload.json"
   write_valid_payload "$data"
-  run_board "$home" build "$data" >/dev/null || fail "could not establish the listener fixture"
+  run_board "$home" build "$data" --asked >/dev/null || fail "could not establish the listener fixture"
   sid=$(run_lavish_source_id "$home" "$home/.lavish/bearings-board.html")
   cat > "$home/fakebin/ps" <<'SH'
 #!/usr/bin/env bash

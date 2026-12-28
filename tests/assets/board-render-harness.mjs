@@ -2,14 +2,19 @@
 // shim and print what the renderer actually produced, so board behavior is
 // asserted through the real template rather than by reading its source.
 //
-// Usage: node board-render-harness.mjs <built-board.html>
+// Usage: node board-render-harness.mjs <built-board.html> [window-name]
 // Prints one JSON document:
 //   { stats:[{n,label}], captains_call:[text], underway:[{title,sub,badges}],
 //     links:[href of every address linked on a Captain's Call card],
 //     charted:[{title,sub,badges,pickable}], empty, more, error,
 //     cards:[{title, badges, context:[{k,v}], boxes:[{label,text}],
 //             options:[{label,hint,rec}], note, more:null|[{k,v}],
-//             answer:{prompt,data}|null}] }
+//             answer:{prompt,data}|null, replies:[{label,text}],
+//             question, controls:[name|type|value]}],
+//     shown, picked:[id], window_name }
+// "question" and "controls" are what Lavish restores a card's state by across a
+// refresh; "shown" is the visible card's index, "picked" the checked dispatch
+// rows and "window_name" what the page left for its next load.
 // "more" is what the card's More details holds. "answer" is what the card queues
 // when its first radio is checked and its form submitted.
 import { readFileSync } from "node:fs";
@@ -94,7 +99,7 @@ globalThis.document = {
     return byId.get(id);
   },
 };
-globalThis.window = {};
+globalThis.window = { name: process.argv[3] || "" };
 globalThis.TextEncoder = TextEncoder;
 
 // The renderer is the first plain <script>; layout itself needs a real browser
@@ -145,6 +150,13 @@ const errorText = [...byId.entries()]
 const empty = ch.children.filter((c) => c.className.includes("bb-empty")).map((c) => c.textContent);
 const more = ch.children.filter((c) => c.className.includes("bb-morechip")).map((c) => c.textContent);
 
+// What the page restored on load, read before any card below is submitted.
+const windowName = window.name;
+const shown = (byId.get("bb-call") || new Node("div")).children
+  .filter((n) => n.className.split(/\s+/).includes("bb-decision"))
+  .findIndex((n) => !n.hidden);
+const picked = ch.querySelectorAll(".bb-pick:checked").map((c) => c.value);
+
 // Captain's Call cards: what each shows, and the answer queued by checking a
 // radio and submitting.
 const classOf = (n) => n.className.split(/\s+/);
@@ -180,7 +192,12 @@ const cards = callNode.children
       : null;
     const note = all(card, (c) => c.tagName === "input" && c.name === "note").length === 1;
     let answer = null;
+    const replies = card.querySelectorAll("bb-reply").map((r) => ({
+      label: r.children[0].textContent, text: r.children[1].textContent }));
     const form = all(card, (c) => c.tagName === "form")[0];
+    const controls = form
+      ? all(form, (c) => c.tagName === "input").map((c) => [c.name, c.type, c.type === "radio" ? c.value : ""].join("|"))
+      : [];
     const radio = form && all(form, (c) => c.type === "radio")[0];
     if (radio) {
       radio.checked = true;
@@ -190,10 +207,13 @@ const cards = callNode.children
     return {
       title: firstWith(card, "bb-decision__title")?.textContent ?? "",
       badges: all(card, (c) => classOf(c).includes("fm-badge")).map((b) => b.textContent),
-      context, boxes, options, note, more, answer,
+      context, boxes, options, note, more, answer, replies,
+      question: form?.attributes["data-lavish-question"] ?? "",
+      controls,
     };
   });
 
 const links = all(callNode, (c) => c.tagName === "a").map((a) => a.href);
 process.stdout.write(
-  JSON.stringify({ stats, captains_call, underway, charted, empty, more, error: errorText, cards, links }) + "\n");
+  JSON.stringify({ stats, captains_call, underway, charted, empty, more, error: errorText, cards, links,
+    shown, picked, window_name: windowName }) + "\n");

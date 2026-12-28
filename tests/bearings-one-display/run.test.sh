@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+# Behavior tests for the bearings board as the one display of open decisions:
+# a rebuild never brings an ended page back and keeps one pinned row, the cards
+# are checked against every home, an answer reaches the second mate that owns
+# the call, and an answer from firstmate shows on its card.
+# Homes, lavish-axi and tailscale are all fixtures, and the date is frozen.
+set -u
+
+SUITE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(cd "$SUITE_DIR/../.." && pwd)
+
+# shellcheck source=tests/lib.sh
+# shellcheck disable=SC1091
+. "$ROOT/tests/lib.sh"
+
+BOARD="$ROOT/bin/fm-bearings-board.sh"
+HARNESS="$ROOT/tests/assets/board-render-harness.mjs"
+TMP_ROOT=$(fm_test_tmproot fm-bearings-one-display)
+TMP_ROOT=$(cd "$TMP_ROOT" && pwd -P)
+
+command -v jq >/dev/null 2>&1 || { echo "skip: jq not found"; exit 0; }
+command -v node >/dev/null 2>&1 || { echo "skip: node not found"; exit 0; }
+command -v tasks-axi >/dev/null 2>&1 || { echo "skip: tasks-axi not found"; exit 0; }
+
+# shellcheck source=tests/bearings-board-helpers.sh
+# shellcheck disable=SC1091
+. "$ROOT/tests/bearings-board-helpers.sh"
+
+export FM_SNAPSHOT_NOW=2026-12-22T03:00:00Z
+unset FM_SNAPSHOT_NOW_EPOCH
+
+PAGE_ROW=bearings-board-page-
+
+new_home() {  # <name>
+  local home
+  home=$(make_home "$1")
+  mkdir -p "$home/config" "$home/projects"
+  fm_test_tasks_toml "$home/.tasks.toml"
+  printf '## In flight\n\n## Queued\n\n## Done\n' > "$home/data/backlog.md"
+  printf '%s\n' "$home"
+}
+
+# A second mate home beside <home>, registered in its data/secondmates.md.
+new_mate() {  # <home> <id>
+  local mate="$1-mate-$2"
+  mkdir -p "$mate/data" "$mate/state" "$mate/config" "$mate/projects"
+  ln -s "$ROOT/bin" "$mate/bin"
+  : > "$mate/AGENTS.md"
+  printf '%s\n' "$2" > "$mate/.fm-secondmate-home"
+  fm_test_tasks_toml "$mate/.tasks.toml"
+  printf '## In flight\n\n## Queued\n\n## Done\n' > "$mate/data/backlog.md"
+  printf -- '- %s - fixture domain (home: %s; scope: fixture work; projects: sample; added 2026-12-01)\n' \
+    "$2" "$mate" >> "$1/data/secondmates.md"
+  printf '%s\n' "$mate"
+}
+
+# Run a bin/ script as <home> itself, with none of another home's overrides.
+in_home() {  # <home> <script> <args...>
+  local home=$1 script=$2
+  shift 2
+  env -u FM_STATE_OVERRIDE -u FM_DATA_OVERRIDE -u FM_CONFIG_OVERRIDE \
+    PATH="$home/fakebin:$PATH" FM_HOME="$home" "$ROOT/bin/$script" "$@"
+}
+
+hold() {  # <home> <task-id> [extra hold args...]
+  local home=$1 id=$2
+  shift 2
+  in_home "$home" fm-captain-hold.sh hold "$id" --title "Choose $id" \
+    --reason "Which way for $id?" --repo sample "$@" >/dev/null \
+    || fail "could not hold $id in $home"
+}
+
+# Publish a mate's summary ledger, the way its own supervision does.
+ledger() {  # <mate>
+  in_home "$1" fm-home-summary-refresh.sh >/dev/null 2>&1 \
+    || fail "could not publish the ledger of $1"
+}
+
+card() {  # <key>
+  jq -cn --arg key "$1" '{key:$key, type:"decision", repo:"sample", title:("Card " + $key),
+    today:"a", after:"b", options:[{value:"yes",label:"Yes"},{value:"no",label:"No"}]}'
+}
+
+merge_card() {  # <task-id> <pr-number>
+  jq -cn --arg id "$1" --arg url "https://github.com/example/sample/pull/$2" '{
+    key:("merge." + $id), type:"merge", repo:"sample", title:("Merge " + $id), risk:"low",
+    task_id:$id, pr_url:$url, options:[{value:"merge",label:"Merge now"},{value:"hold",label:"Not yet"}]}'
+}
+
+write_cards() {  # <path> <card-json>...
+  local path=$1
+  shift
+  { [ "$#" -eq 0 ] || printf '%s\n' "$@"; } | jq -s '{schema:"fm-bearings-board.v1", home:"test-home",
+    generated:"2026-12-22T03:00Z", prs_live:false, captains_call:., underway:[], landed:[],
+    charted:[{id:"sample-queued",repo:"sample",title:"Queued work",reason:"",dispatchable:true}],
+    charted_more:0}' > "$path"
+}
+
+board_page() { printf '%s\n' "$1/.lavish/bearings-board.html"; }
+
+board_keys() {  # <home>
+  extract_payload "$(board_page "$1")" | jq -r '[.captains_call[].key] | join(" ")'
+}
+
+card_field() {  # <home> <key> <jq-filter>
+  extract_payload "$(board_page "$1")" \
+    | jq -c --arg key "$2" ".captains_call[] | select(.key == \$key) | $3"
+}
+
+page_rows() {  # <home> <section: Queued|Done>
+  awk -v want="## $2" -v row="$PAGE_ROW" '
+    /^## / { inside = ($0 == want) }
+    inside && index($0, row) && /^- / { print }
+  ' "$1/data/backlog.md"
+}
+
+page_opens() {  # <home>: lavish-axi calls that opened or reopened the board page
+  grep -c 'bearings-board\.html' "$1/lavish-state/calls" 2>/dev/null || true
+}
+
+render() {  # <home> [window-name]
+  node "$HARNESS" "$(board_page "$1")" "${2-}"
+}
+
+# Run a build, keeping its stdout, stderr and status in OUT, ERR and RC.
+build() {  # <home> <data> [build args...]
+  local home=$1 data=$2
+  shift 2
+  RC=0
+  OUT=$(run_board "$home" build "$data" "$@" 2>"$home/build.err") || RC=$?
+  ERR=$(cat "$home/build.err")
+}
+
+must_build() {  # <home> <data> [build args...]
+  build "$@"
+  [ "$RC" -eq 0 ] || fail "build failed ($RC): $OUT $ERR"
+}
+
+# --- Slice 1: the page never comes back by itself, and it has one row ---
+
+test_a_plain_rebuild_never_reopens_an_ended_page() {
+  local home data
+  home=$(new_home ended)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  end_session_as_captain "$home"
+  : > "$home/lavish-state/calls"
+
+  must_build "$home" "$data"
+  assert_contains "$OUT" "session: closed, not reopened" "a rebuild did not leave the ended page closed: $OUT"
+  [ ! -s "$home/lavish-state/open" ] || fail "a rebuild reopened the page he ended"
+  [ "$(page_opens "$home")" = 0 ] || fail "a rebuild called lavish-axi on the ended page"
+  for word in "served:" "bound:" "armed:" "listening:"; do
+    assert_not_contains "$OUT" "$word" "a rebuild of an ended page still reported $word"
+  done
+  [ -z "$(page_rows "$home" Queued)" ] || fail "the pinned row stayed after the page ended"
+  [ -n "$(page_rows "$home" Done)" ] || fail "the pinned row was not closed when the page ended"
+  pass "a plain rebuild leaves an ended page closed and closes its row"
+}
+
+test_asking_for_the_page_reopens_it() {
+  local home data
+  home=$(new_home asked)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  end_session_as_captain "$home"
+
+  must_build "$home" "$data" --asked
+  assert_contains "$OUT" "session: reopened" "asking for the page did not reopen it: $OUT"
+  [ -s "$home/lavish-state/open" ] || fail "the reopened page is not listed open"
+  pass "build --asked reopens a page he ended"
+}
+
+test_rebuilds_keep_one_pinned_row() {
+  local home data row id show
+  home=$(new_home one-row)
+  data="$home/payload.json"
+  cat > "$home/lavish-state/tailscale.json" <<'EOF'
+{"Web":{"host.example.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:4387"}}}}}
+EOF
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  must_build "$home" "$data"
+  must_build "$home" "$data"
+
+  [ "$(page_rows "$home" Queued | wc -l | tr -d ' ')" = 1 ] \
+    || fail "rebuilds did not keep exactly one page row: $(cat "$home/data/backlog.md")"
+  [ -z "$(page_rows "$home" Done)" ] || fail "a rebuild closed and refiled the page row"
+  row=$(page_rows "$home" Queued)
+  id=$(printf '%s\n' "$row" | sed -n "s/^- \\[.\\] \\(${PAGE_ROW}[0-9-]*\\).*/\\1/p")
+  [ -n "$id" ] || fail "the page row has no id: $row"
+  show=$(in_home "$home" fm-tasks-axi.sh show "$id" --full)
+  assert_contains "$show" "http://127.0.0.1:4387/session/0123456789abcdef" "the row lost the local link"
+  assert_contains "$show" "https://host.example.ts.net:8443/session/0123456789abcdef" "the row lost the tailnet link"
+  assert_contains "$show" "priority: 0" "the row is not pinned"
+  assert_not_contains "$show" "done with" "the row asks whether he is done with the page"
+  [ "$(grep -c '^- \[ \]' "$home/data/backlog.md")" = 2 ] \
+    || fail "rebuilds filed another task or hold: $(cat "$home/data/backlog.md")"
+
+  # No card left open: the row closes, and it comes back only with a card.
+  in_home "$home" fm-tasks-axi.sh "done" call-one >/dev/null
+  write_cards "$data"
+  must_build "$home" "$data"
+  [ -z "$(page_rows "$home" Queued)" ] || fail "the row stayed with no card open"
+  pass "rebuilds keep one pinned row that closes when no card is open"
+}
+
+test_a_row_he_closed_stays_closed_until_he_asks() {
+  local home data id
+  home=$(new_home closed-row)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  id=$(page_rows "$home" Queued | sed -n "s/^- \\[.\\] \\(${PAGE_ROW}[0-9-]*\\).*/\\1/p")
+  in_home "$home" fm-tasks-axi.sh "done" "$id" >/dev/null
+
+  must_build "$home" "$data"
+  [ -z "$(page_rows "$home" Queued)" ] || fail "a rebuild refiled the row he closed"
+  must_build "$home" "$data" --asked
+  [ "$(page_rows "$home" Queued | wc -l | tr -d ' ')" = 1 ] || fail "asking again did not pin the page"
+  pass "a row he closed comes back only when he asks for the page"
+}
+
+test_a_plain_rebuild_of_an_open_page_only_writes_the_file() {
+  local home data
+  home=$(new_home live)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  : > "$home/lavish-state/calls"
+  jq '.captains_call[0].title = "Card rewritten"' "$data" > "$data.new" && mv "$data.new" "$data"
+
+  must_build "$home" "$data"
+  assert_contains "$OUT" "session: live" "the open page was not reported live: $OUT"
+  assert_contains "$OUT" "already-armed:" "the armed listener was replaced: $OUT"
+  [ "$(page_opens "$home")" = 0 ] || fail "a rebuild called lavish-axi to open an open page"
+  [ "$(card_field "$home" call-one .title)" = '"Card rewritten"' ] || fail "the page file was not rewritten"
+  pass "a plain rebuild of an open page writes the file and opens nothing"
+}
+
+# Lavish refreshes an open page itself and restores a card's selected answer and
+# note by the card's question and control identity; the page keeps the card he
+# was on and his dispatch picks, which Lavish does not restore.
+test_a_rebuild_keeps_an_unqueued_pick() {
+  local home data before after out
+  home=$(new_home picks)
+  data="$home/payload.json"
+  hold "$home" call-one
+  hold "$home" call-two
+  write_cards "$data" "$(card call-one)" "$(card call-two)"
+  must_build "$home" "$data" --asked
+  before=$(render "$home" | jq -c '.cards[1] | [.question, .controls]')
+
+  in_home "$home" fm-tasks-axi.sh "done" call-one >/dev/null
+  hold "$home" call-three
+  write_cards "$data" "$(card call-three)" "$(card call-two)"
+  must_build "$home" "$data"
+  after=$(render "$home" | jq -c '.cards[1] | [.question, .controls]')
+  [ "$before" = "$after" ] || fail "a kept card changed the identity its pick is restored by: $before / $after"
+
+  out=$(render "$home" '{"card":"call-two","at":0,"dispatch":["sample-queued"]}')
+  printf '%s' "$out" | jq -e '.shown == 1 and .picked == ["sample-queued"]
+    and (.window_name | fromjson | .card == "call-two" and .dispatch == ["sample-queued"])' >/dev/null \
+    || fail "the refreshed page lost the card he was on or his dispatch pick: $out"
+  out=$(render "$home" '{"card":"call-gone","at":1}')
+  printf '%s' "$out" | jq -e '.shown == 1 and .picked == []' >/dev/null \
+    || fail "a settled card did not leave him at the same place: $out"
+  pass "a rebuild keeps a selected, unqueued pick"
+}
+
+test_a_plain_rebuild_never_reopens_an_ended_page
+test_asking_for_the_page_reopens_it
+test_rebuilds_keep_one_pinned_row
+test_a_row_he_closed_stays_closed_until_he_asks
+test_a_plain_rebuild_of_an_open_page_only_writes_the_file
+test_a_rebuild_keeps_an_unqueued_pick

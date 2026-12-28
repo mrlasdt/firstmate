@@ -8,10 +8,15 @@
 # agent never authors board UI at invocation time.
 #
 # Usage:
-#   fm-bearings-board.sh build <data.json>
+#   fm-bearings-board.sh build <data.json> [--asked]
 #   fm-bearings-board.sh path
 #
-# build      Validate the payload, drop the Captain's Call cards whose subject
+# build      --asked is what /bearings lavish runs: it serves the page, reopening
+#            one he ended. Without it the run is a refresh that never brings the
+#            page back: an ended page only gets its file rewritten, and an open
+#            one is refreshed by Lavish from that file (THE PAGE IS NEVER BROUGHT
+#            BACK below).
+#            Validate the payload, drop the Captain's Call cards whose subject
 #            already landed, give every surviving decision card the standard
 #            reconcile choice, and inject the result into a fresh copy of the
 #            shipped template at the stable board path. Establish the Lavish
@@ -24,7 +29,7 @@
 #            here rather than left to agent memory). Output starts with
 #            `board: <path>`, then includes lavish-axi's session output and
 #            the remaining status:
-#              session: live | reopened
+#              session: live | reopened | closed, not reopened
 #              served: <path>
 #              bound: <source-id>
 #              armed: <source-id>            (first registration)
@@ -34,6 +39,23 @@
 #            line, so a rebuild states what it removed instead of quietly
 #            shrinking Captain's Call.
 # path       Print the stable board path for this home.
+#
+# THE PAGE IS NEVER BROUGHT BACK. A plain build reads the server's session
+# listing and calls no `lavish-axi <board>`. When the board is listed open, the
+# rewritten file is all Lavish needs: it reloads an open page itself, restoring
+# each card's selected answer and note, and the page keeps the card he was on and
+# his dispatch picks. The armed listener stays as it is. When it is not listed
+# open, the build writes the file, prints `session: closed, not reopened`, and
+# opens, binds and arms nothing. A listing that cannot be read refuses.
+#
+# ONE PINNED ROW. While the page is open and holds at least one Captain's Call
+# card, this home's backlog carries one captain-held `bearings-board-page-*` task
+# at priority 0 with the page's local link, and its tailnet link when
+# `tailscale serve` publishes the Lavish port. A rebuild updates that row in
+# place and closes it when no card is left or the page is ended. A row closed by
+# someone else comes back only with --asked. Its id is kept in
+# state/bearings-board.pin, it is never drawn as a card, and a failure to file it
+# prints `pinned-row: not filed` without failing the build.
 #
 # A LIVE SESSION IS PROVED, NEVER ASSUMED. `lavish-axi <file>` exits 0 even
 # when it refuses to reopen a session the captain ended from the browser,
@@ -122,7 +144,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FM_HOME="${FM_HOME:-$FM_ROOT}"
 DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
+STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
+PIN_FILE="$STATE/bearings-board.pin"
+PIN_PREFIX=bearings-board-page-
 
+# shellcheck source=bin/fm-timeout-lib.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/fm-timeout-lib.sh"
 # shellcheck source=bin/fm-decision-brief-lib.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/fm-decision-brief-lib.sh"
@@ -271,22 +299,24 @@ lavish_status_field() {  # <lavish-axi output>
 
 # The server's own listing, keyed on the canonical artifact path. Rows are
 # `<file>,<status>,"<url>",<pending>`, and only a live session is listed `open`.
+# Prints that session's URL. 1 means not listed open, 2 that the listing could
+# not be read.
 lavish_session_listed_open() {  # <canonical-board-path>
   local listing
-  listing=$(lavish-axi 2>/dev/null) || return 1
+  listing=$(lavish-axi 2>/dev/null) || return 2
   printf '%s\n' "$listing" | awk -v path="$1" '
     { line = $0; sub(/^[[:space:]]+/, "", line) }
     index(line, path ",") == 1 {
       rest = substr(line, length(path) + 2)
       split(rest, field, ",")
-      if (field[1] == "open") { found = 1 }
+      if (field[1] == "open") { found = 1; url = field[2]; gsub(/"/, "", url) }
     }
-    END { exit found ? 0 : 1 }
+    END { if (found) print url; exit found ? 0 : 1 }
   '
 }
 
 lavish_board_live() {  # <establish output> <canonical-board-path>
-  lavish_session_listed_open "$2"
+  lavish_session_listed_open "$2" >/dev/null
 }
 
 # Establish the board session and PROVE it is live before anything arms a poll
@@ -314,6 +344,65 @@ establish_board_session() {  # <board>
   status=$(lavish_status_field "$out")
   version=$(lavish-axi --version 2>/dev/null | tr -d '[:space:]')
   fail "the board Lavish session is not live after reopening it (lavish-axi ${version:-version-unknown} reported status ${status:-none}); refusing to arm a poll on an ended session"
+}
+
+# --- The page's pinned row -----------------------------------------------------
+
+# The address of the same session on this machine's tailnet, when `tailscale
+# serve` publishes the port the local address uses. Prints nothing otherwise.
+tailnet_url() {  # <local-session-url>
+  local port path serve host
+  command -v tailscale >/dev/null 2>&1 || return 0
+  [[ "$1" =~ ^http://[^/]+:([0-9]+)(/.*)$ ]] || return 0
+  port=${BASH_REMATCH[1]}
+  path=${BASH_REMATCH[2]}
+  serve=$(fm_run_timed 5 tailscale serve status --json 2>/dev/null) || return 0
+  host=$(printf '%s' "$serve" | jq -r --arg port "$port" '
+    [.Web // {} | to_entries[]
+      | select((.value.Handlers["/"].Proxy // "") | test(":" + $port + "/?$"))
+      | .key][0] // empty' 2>/dev/null) || return 0
+  [ -z "$host" ] || printf 'https://%s%s\n' "${host%:443}" "$path"
+}
+
+pinned_row_close() {  # <task-id-or-empty>
+  [ -n "$1" ] || return 0
+  if ! "$SCRIPT_DIR/fm-tasks-axi.sh" "done" "$1" >/dev/null 2>&1; then
+    printf 'pinned-row: not closed (%s)\n' "$1" >&2
+    return 1
+  fi
+  rm -f -- "$PIN_FILE"
+}
+
+# Keep exactly one pinned row for the page, or none. An empty <url> means the
+# page is not open. Never fails the build: the page is already published.
+pinned_row() {  # <card-count> <asked-0-or-1> <local-session-url>
+  local cards=$1 asked=$2 url=$3 id='' rc=0 tail reason
+  [ ! -f "$PIN_FILE" ] || IFS= read -r id < "$PIN_FILE" || true
+  case "$id" in "$PIN_PREFIX"*[!A-Za-z0-9._-]*) id= ;; "$PIN_PREFIX"*) ;; *) id= ;; esac
+  if [ -z "$url" ] || [ "$cards" -eq 0 ]; then
+    pinned_row_close "$id" || true
+    return 0
+  fi
+  if [ -n "$id" ]; then
+    "$SCRIPT_DIR/fm-captain-hold.sh" open "$id" >/dev/null 2>&1 || rc=$?
+    case "$rc" in
+      0) ;;
+      1)
+        [ "$asked" = 1 ] || return 0
+        pinned_row_close "$id" || return 0
+        id=
+        ;;
+      *) printf 'pinned-row: not filed (cannot read %s)\n' "$id" >&2; return 0 ;;
+    esac
+  fi
+  [ -n "$id" ] || id=$PIN_PREFIX$(date +%s)-$$
+  tail=$(tailnet_url "$url")
+  reason="Board page open, cards to answer: $cards. Open it: $url${tail:+ or $tail}. It closes by itself when no card is open or the page is ended."
+  if ! { "$SCRIPT_DIR/fm-captain-hold.sh" hold "$id" --title "Bearings board page" --reason "$reason" >/dev/null \
+    && "$SCRIPT_DIR/fm-tasks-axi.sh" update "$id" --priority 0 >/dev/null \
+    && (umask 077; mkdir -p "$STATE" && printf '%s\n' "$id" > "$PIN_FILE"); }; then
+    printf 'pinned-row: not filed (%s)\n' "$id" >&2
+  fi
 }
 
 # --- Captain's Call hygiene ---------------------------------------------------
@@ -381,6 +470,11 @@ effective_payload() {  # <data.json> <dest.json>
     printf 'dropped-landed-card: %s (%s)\n' "$key" "$reason" >&2
     drop=$drop$key$'\n'
   done < <(jq -r '.captains_call[]? | select(.type == "decision") | .key' "$data")
+  while IFS= read -r key; do
+    case "$key" in
+      "$PIN_PREFIX"*) drop=$drop$key$'\n' ;;
+    esac
+  done < <(jq -r '.captains_call[]? | select(.type == "decision") | .key' "$data")
   tmp=$(printf '%s' "$drop" | jq -R -s 'split("\n") | map(select(length > 0))') || return 1
   briefs=$(stored_briefs "$data") || return 1
   jq --argjson dropped "$tmp" --argjson briefs "$briefs" '
@@ -447,8 +541,16 @@ await_source_owner() {  # <source-id>
 }
 
 command_build() {
-  local data=${1-} board json tmp sid extracted effective owner version pre_reopen_owner
-  [ "$#" -eq 1 ] || { usage >&2; exit 2; }
+  local data='' asked=0 arg board json tmp sid extracted effective owner version pre_reopen_owner
+  local cards url rc
+  for arg in "$@"; do
+    case "$arg" in
+      --asked) asked=1 ;;
+      -*) usage >&2; exit 2 ;;
+      *) [ -z "$data" ] || { usage >&2; exit 2; }; data=$arg ;;
+    esac
+  done
+  [ -n "$data" ] || { usage >&2; exit 2; }
   command -v jq >/dev/null 2>&1 || fail "jq is required"
   [ -f "$data" ] || fail "board data does not exist: $data"
   jq empty "$data" 2>/dev/null || fail "board data is not valid JSON: $data"
@@ -467,6 +569,7 @@ command_build() {
     fail "cannot reconcile the board payload against landed work"
   fi
   json=$(jq -c . "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
+  cards=$(jq '.captains_call | length' "$effective") || { rm -f -- "$effective"; fail "cannot count the cards"; }
   rm -f -- "$effective"
   # `<` never appears in JSON syntax outside strings, so escaping every
   # occurrence keeps the payload valid JSON while making </script> inert.
@@ -500,15 +603,28 @@ command_build() {
   command -v lavish-axi >/dev/null 2>&1 || fail "lavish-axi is not installed"
   sid=$("$SCRIPT_DIR/fm-procevent-lavish.sh" source-id "$board") \
     || fail "cannot derive the board source id"
-  pre_reopen_owner=$(source_owner "$sid")
-  establish_board_session "$board"
-  if [ "$BOARD_SESSION_REOPENED" = 1 ]; then
-    "$SCRIPT_DIR/fm-procevent-lavish.sh" retire "$board" >/dev/null \
-      || fail "cannot retire the pre-reopen source generation (observed owner: ${pre_reopen_owner:-none})"
-  fi
-  if ! lavish_session_listed_open "$(board_realpath "$board")"; then
-    version=$(lavish-axi --version 2>/dev/null | tr -d '[:space:]')
-    fail "the board Lavish session is not listed open immediately before arming (lavish-axi ${version:-version-unknown}); refusing to arm a poll on observed state not-open"
+  BOARD_SESSION_REOPENED=0
+  if [ "$asked" = 1 ]; then
+    pre_reopen_owner=$(source_owner "$sid")
+    establish_board_session "$board"
+    if [ "$BOARD_SESSION_REOPENED" = 1 ]; then
+      "$SCRIPT_DIR/fm-procevent-lavish.sh" retire "$board" >/dev/null \
+        || fail "cannot retire the pre-reopen source generation (observed owner: ${pre_reopen_owner:-none})"
+    fi
+    if ! url=$(lavish_session_listed_open "$(board_realpath "$board")"); then
+      version=$(lavish-axi --version 2>/dev/null | tr -d '[:space:]')
+      fail "the board Lavish session is not listed open immediately before arming (lavish-axi ${version:-version-unknown}); refusing to arm a poll on observed state not-open"
+    fi
+  else
+    rc=0
+    url=$(lavish_session_listed_open "$(board_realpath "$board")") || rc=$?
+    [ "$rc" -ne 2 ] || fail "cannot read the Lavish session listing"
+    if [ "$rc" -ne 0 ]; then
+      printf 'session: closed, not reopened\n'
+      pinned_row "$cards" 0 ''
+      return 0
+    fi
+    printf 'session: live\n'
   fi
   printf 'served: %s\n' "$board"
 
@@ -543,6 +659,7 @@ command_build() {
     fi
     printf 'listening: live\n'
   fi
+  pinned_row "$cards" "$asked" "$url"
 }
 
 case "${1-}" in
