@@ -399,6 +399,7 @@ Every check uses exact identity and none reads prose:
 
 The check also runs the other way: a call open for him now in any home, in bucket `live` or `aged`, with no card left on the page stops the build before the page changes and is named `missing-card: <home>/<task>`.
 One task id open in two homes refuses and names both; when only one copy is open, that home owns the card.
+When none is open, a home where the task is not done owns it, so a finished task with the same id elsewhere takes no card from unfinished work.
 
 ### Dropped and kept cards
 

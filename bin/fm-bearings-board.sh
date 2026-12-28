@@ -73,6 +73,8 @@
 # snapshot (bin/fm-fleet-snapshot.sh), each local second mate's own full task
 # list, and the home that records each card's task
 # (`bin/fm-captain-hold.sh open`); a task found only in a Done archive counts too.
+# The home where the call is open owns the card, else one where the task is not
+# done, so a finished task with the same id elsewhere takes no card from it.
 # A decision card is dropped when its task is no longer an open captain call in
 # that home, a credential card only when its task is done there, and any card
 # when its hold is set aside to a future UTC date. A
@@ -571,8 +573,10 @@ call_owners() {  # <view-json-file> <task-id>
         *) found=$found"$id $state"$'\n' ;;
       esac
     done <<< "$listed"
-  elif [ "$main" = absent ]; then
-    found=$(scan_mates "$view" "$task")
+  fi
+  # A mate's list names no unfinished task that is not held for him.
+  if ! grep -q ' open ' <<< "$found"; then
+    found=$found$(scan_mates "$view" "$task")
     # A call closed long enough ago has left the list for the Done archive.
     if [ -z "$found" ]; then
       if [ "$(probe_call '' "$task" --archived)" = done ]; then
@@ -655,7 +659,7 @@ merge_pr_states() {  # <data.json>
 # main home's stored write-up) and `call<TAB>home<TAB>task` (a call open for him
 # now) lines, and refuses when one task id is open in two homes.
 check_homes() {  # <data.json> <dest>
-  local data=$1 dest=$2 view unread key type task pr prs pr_state owners live owner state reason open twice
+  local data=$1 dest=$2 view unread key type task pr prs pr_state owners live unfinished owner state reason open twice
   view=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-bearings-homes.XXXXXX") || return 1
   homes_view > "$view" || { rm -f -- "$view"; return 1; }
   unread=$(jq -r '(if .snapshot == false then "fleet snapshot unavailable" else empty end),
@@ -679,6 +683,9 @@ check_homes() {  # <data.json> <dest>
         [ "$(printf '%s\n' "$live" | wc -l)" -eq 1 ] \
           || { rm -f -- "$view"; fail "task $task is in two homes: $(printf '%s\n' "$live" | cut -d' ' -f1 | paste -sd' ' -)"; }
         owners=$live
+      else
+        unfinished=$(printf '%s\n' "$owners" | awk '$2 != "done"')
+        owners=${unfinished:-$owners}
       fi
       owners=${owners%%$'\n'*}
       owner=${owners%% *}

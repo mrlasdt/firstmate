@@ -503,6 +503,34 @@ test_a_credential_card_is_dropped_only_when_its_task_is_done() {
   pass "a credential card is dropped only when its task is done in its home"
 }
 
+test_a_done_twin_takes_no_card_from_unfinished_work() {
+  local home data harbor quay id
+  home=$(new_home done-twin)
+  data="$home/payload.json"
+  harbor=$(new_mate "$home" harbor)
+  quay=$(new_mate "$home" quay)
+  for id in docs-update log-in; do
+    in_home "$home" fm-tasks-axi.sh add "$id" "Old work" --repo sample >/dev/null
+    in_home "$home" fm-tasks-axi.sh "done" "$id" >/dev/null
+  done
+  in_home "$quay" fm-tasks-axi.sh add api-key "Old work" --repo sample >/dev/null
+  in_home "$quay" fm-tasks-axi.sh "done" api-key >/dev/null
+  for id in docs-update log-in api-key; do
+    in_home "$harbor" fm-tasks-axi.sh add "$id" "New work" --repo sample >/dev/null
+    in_home "$harbor" fm-tasks-axi.sh start "$id" >/dev/null || fail "could not start $id"
+  done
+  ledger "$harbor"
+  ledger "$quay"
+  printf 'fail\n' > "$home/lavish-state/pr-40"
+  write_cards "$data" "$(merge_card docs-update 40)" "$(credential_card log-in)" \
+    "$(credential_card api-key)"
+
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = "merge.docs-update log-in api-key" ] \
+    || fail "a finished same-named task dropped a live card: $(board_keys "$home") $ERR"
+  pass "a finished task takes no card from unfinished work with the same id"
+}
+
 test_a_mate_card_keeps_its_own_write_up() {
   local home data mate
   home=$(new_home mate-brief)
@@ -912,6 +940,7 @@ test_a_merge_card_follows_its_pull_request_state
 test_an_id_closed_in_one_home_belongs_to_the_open_one
 test_a_call_closed_in_a_mate_home_is_dropped
 test_a_credential_card_is_dropped_only_when_its_task_is_done
+test_a_done_twin_takes_no_card_from_unfinished_work
 test_a_mate_card_keeps_its_own_write_up
 test_a_card_no_home_has_takes_the_main_write_up
 test_a_merge_card_for_a_merged_pull_request_is_dropped
