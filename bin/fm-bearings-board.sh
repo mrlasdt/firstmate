@@ -54,22 +54,35 @@
 # hidden is worse than a card wrongly shown. Cleanup is therefore a normal
 # rebuild effect rather than a committed migration or direct state mutation.
 #
+# BEFORE AND AFTER. Every decision card carries non-empty `today` (what happens
+# now) and `after` (what happens once the recommended option is picked) strings,
+# which the page shows side by side. A card missing either is refused by its key
+# and the missing field.
+#
+# OPTION ORDER AND FULL OPTIONS. build puts a decision card's recommended option
+# first and keeps the other options in payload order. The page's More details
+# lists each write-up option's label and consequence, in card order, as "each
+# option in full".
+#
 # DECISION WRITE-UPS. A decision card MAY carry `brief`, the full write-up of the
 # call (question, why it matters, background, each option's consequence, the
 # recommendation and its reason), in the shape bin/fm-decision-brief-lib.sh owns;
-# the template shows a card's code, title and option labels, and keeps the
-# write-up (or, without one, about/decide and option hints) behind "brief me".
+# the template shows about/decide, the before and after boxes and the option
+# hints on the card, and keeps the write-up behind More details.
 # The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
 # decision card from that stored record by task id, replacing any copy the
-# composer attached. Whichever write-up a card ends up with, its recommendation
-# replaces the card's `recommend_value` (no recommendation clears it, and one the
-# card does not offer draws that card without a rec badge): every surface shows the one record, and
-# the composer need not carry it. A card with no stored write-up keeps whatever valid `brief` the
-# payload gave it. Only `decision` cards carry one.
+# composer attached. A card with no stored write-up keeps whatever valid `brief`
+# the payload gave it. Only `decision` cards carry one.
+# Whichever write-up a card ends up with owns its recommendation, so every
+# surface shows the one record. When it recommends an option the card offers,
+# the composer's `recommend_value` must name that same option, because `after`
+# describes that pick: build refuses a missing or different value, naming the
+# card key and both values. No recommendation clears `recommend_value`, and one
+# the card does not offer draws that card without a rec badge.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
-# option, injected here so the guarantee does not depend on the composer's
+# option and a text box (`allow_freeform`), both set here so the guarantee does not depend on the composer's
 # memory, and the payload validator reserves that value across every card type.
 # The validator's reservation scope must equal the adapter's reconcile
 # classification scope, which is all card types because the captured payload
@@ -227,6 +240,19 @@ validate_payload() {  # <data.json>
   ' "$1" >/dev/null
 }
 
+# One line per before/after box a decision card would lose.
+missing_before_after() {  # <data.json>
+  jq -r '
+    .captains_call[]
+    | select(.type == "decision")
+    | . as $card
+    | ("today", "after")
+    | . as $field
+    | select($card[$field] | (type == "string" and test("[^[:space:]]")) | not)
+    | "card \($card.key) is missing \"\($field)\""
+  ' "$1"
+}
+
 # --- Lavish session liveness -------------------------------------------------
 # Verified against lavish-axi 0.1.61. `lavish-axi <file>` EXITS 0 even when it
 # refuses to reopen a session the captain ended from the browser, reporting
@@ -323,12 +349,12 @@ stored_briefs() {  # <data.json>
   printf '%s\n' "$out"
 }
 
-# Drop every stale decision card, then give every surviving decision card the
-# standard reconcile choice. Injecting it here is what makes "every decision
-# card offers reconcile" a property of the board rather than of the composer's
+# Drop every stale decision card, then give every surviving decision card its
+# option order, text box and the standard reconcile choice.
+# Doing it here makes each one a property of the board rather than of the composer's
 # memory; the validator prevents duplicate decision options.
 effective_payload() {  # <data.json> <dest.json>
-  local data=$1 dest=$2 landed_keys key reason drop='' tmp landed=0 briefs
+  local data=$1 dest=$2 landed_keys key reason drop='' tmp landed=0 briefs conflicts
   landed_keys=$(jq -c '
     def version_parts: split(".") | map(tonumber);
     . as $payload
@@ -366,22 +392,34 @@ effective_payload() {  # <data.json> <dest.json>
         then .brief = $briefs[.key] else . end
       | if .type == "decision" and (.brief != null)
         then
-          # The write-up owns the recommendation, so its text and the rec
-          # marker on an option can never name different answers.
+          # The write-up owns the recommendation, so its text, the rec marker
+          # on an option and the after box can never name different answers.
           (.brief.recommend_value) as $rec
           | if $rec == null then del(.recommend_value)
-            elif ([.options[].value] | index($rec)) != null then .recommend_value = $rec
-            else del(.recommend_value) | ._rec_mismatch = $rec
-            end
+            elif ([.options[].value] | index($rec)) == null
+            then del(.recommend_value) | ._rec_mismatch = $rec
+            elif .recommend_value != $rec
+            then ._rec_conflict = "card \(.key) has recommend_value \(.recommend_value // "missing") but its write-up recommends \($rec)"
+            else . end
         else . end
       | if .type == "decision"
-        then .options += [{
+        then
+          .recommend_value as $rec
+          | .options |= sort_by(.value != $rec)
+        else . end
+      | if .type == "decision"
+        then .allow_freeform = true | .options += [{
           value: "reconcile",
           label: "Reconcile",
           hint: "Re-check the latest state, then close this with evidence or keep it open with a note"
         }]
         else . end
     ]' "$data" > "$dest" || return 1
+  conflicts=$(jq -r '[.captains_call[]._rec_conflict // empty] | join("; ")' "$dest") || return 1
+  if [ -n "$conflicts" ]; then
+    rm -f -- "$dest"
+    fail "$conflicts"
+  fi
   # A write-up recommending an option its card does not offer leaves that card
   # without a rec badge; the mismatch is reported for that card only.
   jq -r '.captains_call[]? | select(._rec_mismatch != null)
@@ -415,6 +453,9 @@ command_build() {
   [ -f "$data" ] || fail "board data does not exist: $data"
   jq empty "$data" 2>/dev/null || fail "board data is not valid JSON: $data"
   validate_payload "$data" || fail "board data does not satisfy $BOARD_SCHEMA: $data"
+  local missing
+  missing=$(missing_before_after "$data") || fail "cannot check the decision cards: $data"
+  [ -z "$missing" ] || fail "${missing//$'\n'/; }"
   [ -f "$TEMPLATE" ] && [ ! -L "$TEMPLATE" ] || fail "board template is missing: $TEMPLATE"
   [ "$(grep -cxF "$PLACEHOLDER" "$TEMPLATE")" -eq 1 ] \
     || fail "board template does not carry exactly one data slot: $TEMPLATE"

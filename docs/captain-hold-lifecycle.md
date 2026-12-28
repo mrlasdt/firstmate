@@ -95,8 +95,8 @@ Every surface reads that one record rather than re-summarizing:
 
 - `bin/fm-bearings-snapshot.sh` lists `decision_briefs{id,path,question}` for shown main-home decisions, and `--fields briefs` adds the full write-up.
 - `bin/fm-bearings-board.sh build` validates an optional `brief` on a `decision` card and fills it from the stored record by task id, replacing any composer copy.
-  The write-up's recommendation replaces the card's `recommend_value`, and `build` draws a card without a rec badge, reporting the mismatch for that card only, when its write-up recommends an option the card does not offer.
-- The board card shows the write-up open and visual first, including each option's consequence, with a "More details" button for the background and evidence.
+  The write-up owns the recommendation: `build` refuses a card whose `recommend_value` is missing or differs from an offered option the write-up recommends, and draws a card without a rec badge, reporting the mismatch for that card only, when its write-up recommends an option the card does not offer.
+- The board card keeps the write-up under More details: the reason for the pick, each option in full, the question, the background and the evidence.
 - Chat reads the same record through `brief`; `/ahoy` derives its decisions from visible session history and does not read it.
 
 A secondmate-owned decision's write-up stays in that secondmate home and is not projected into the main snapshot.
@@ -705,7 +705,7 @@ Projection and decision-text rendering regressions live in three suites:
 | `tests/fm-fleet-snapshot-view.test.sh` | The total structured-only bucket classifier, hold-until parsing, kind-independent captain actionability, undated-hold aging, and title stripping. |
 | `tests/fm-captain-hold-lifecycle.test.sh`, `tests/fm-bearings-board.test.sh` | Decision write-ups: the hold round trip and idempotent re-hold, refusal of an invalid write-up before any change, snapshot exposure, board payload validation and stored-record injection, and unchanged behavior without a write-up. |
 | `tests/fm-bearings-snapshot.test.sh` | Default and expanded decision-bucket membership, deferral explanations, blocker-overflow disclosure, working-hold dual surfaces, a secondmate's parent `captain-hold-<task>-<n>` line corroborated only by that home's captain hold on the same task id, remote-summary schema invalidation, exact leading-kind inference, artifact-kind mismatch and answered-question exclusion, kind-bearing and kindless local-only landings publishing their recorded note, scout-report precedence over competing pull-request links, and full local and secondmate question transport with Unicode, report pointers, and legacy optional-field fallbacks. |
-| `tests/fm-bearings-board-render.test.sh` | Complete snapshot question and option text reaching the rendered decision card, including Unicode, plus the rendered decision write-up sections and the brief-me view. |
+| `tests/fm-bearings-board-render.test.sh` | Complete snapshot question and option text reaching the rendered decision card, including Unicode, plus the rendered before and after boxes and the write-up under More details. |
 
 ### Refreshing this record
 

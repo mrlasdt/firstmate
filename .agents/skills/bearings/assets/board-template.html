@@ -153,9 +153,6 @@ a { color: inherit; text-decoration: none; }
 
 .bb-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .bb-section__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-/* the muted caption wraps and right-aligns instead of running off a narrow screen */
-.bb-section__head > .fm-sign--eyebrow { flex: none; }
-.bb-section__head > .fm-sign--muted { white-space: normal; text-align: right; line-height: 1.3; min-width: 0; }
 .bb-cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 22px; }
 
 /* ---- Captain's Call: one card at a time, dealt off a visible stack ---- */
@@ -195,41 +192,29 @@ a { color: inherit; text-decoration: none; }
 .bb-decision__repo { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-faint); white-space: nowrap; }
 .bb-decision__title { margin: 0; font-size: var(--fs-h4); font-weight: 800; color: var(--text-strong); line-height: 1.25; }
 .bb-decision__detail { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.45; }
+/* about / decide - scannable context rows */
+.bb-ctx { display: flex; flex-direction: column; gap: 6px; }
+.bb-ctx__row { display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 8px; align-items: baseline; }
+.bb-ctx__k { font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--text-faint); white-space: nowrap; }
+.bb-ctx__v { font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.4; min-width: 0; }
 .bb-decision__link { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ocean-600); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .bb-decision__link:hover { text-decoration: underline; }
-/* "brief me": everything beyond code, title and option labels, as headings and bullets */
-.bb-brief { display: flex; flex-direction: column; gap: 10px; }
-.bb-brief__sec { display: flex; flex-direction: column; gap: 4px; }
-.bb-brief__k { font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.04em;
-  text-transform: uppercase; color: var(--rust-600); }
-.bb-brief__me { align-self: flex-start; font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 800;
-  color: var(--ocean-600); background: none; border: 1.5px solid var(--border-default);
-  border-radius: var(--radius-pill); padding: 5px 12px; cursor: pointer; }
-.bb-brief__me:hover { border-color: var(--ink-500); }
-.bb-brief__me:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.bb-brief__full { display: flex; flex-direction: column; gap: 14px; padding: 12px 14px;
-  background: var(--surface-card-warm); border: 1.5px solid var(--border-default); border-radius: var(--radius-sm); }
-.bb-brief__full[hidden] { display: none; }
-.bb-brief__list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px;
-  font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }
-.bb-brief__optname { color: var(--text-strong); }
 /* One rhythm owner: the answer form is a flex column with the same 12px gap as
    the card pad, and the foot rides margin-top:auto so every Queue answer button
    sits on the same baseline with identical breathing room. */
 .bb-decision form { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; }
 .bb-opts { display: flex; flex-direction: column; gap: 7px; }
-/* The row is deliberately not clickable: only its radio answers, so a click on
-   the text is free for Lavish annotation. */
 .bb-opt {
-  display: flex; align-items: center; gap: 10px; padding: 7px 12px;
+  display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; cursor: pointer;
   background: var(--surface-card-warm); border: 1.5px solid var(--border-default);
   border-radius: var(--radius-sm); transition: border-color 120ms, background 120ms;
 }
-.bb-opt input { accent-color: var(--rust-500); width: 18px; height: 18px; margin: 0; flex: none; cursor: pointer; }
-.bb-opt--rec { border-color: var(--gold-600); }
+.bb-opt:hover { border-color: var(--ink-300); }
+.bb-opt input { accent-color: var(--rust-500); margin-top: 3px; flex: none; }
 .bb-opt__body { min-width: 0; flex: 1 1 auto; }
-.bb-opt__hint { display: block; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.35; margin-top: 1px; }
 .bb-opt__label { display: block; font-size: var(--fs-sm); font-weight: 700; color: var(--text-strong); line-height: 1.3; }
+.bb-opt__hint { display: block; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.35; margin-top: 1px; }
 .bb-opt__rec { flex: none; align-self: center; font-size: var(--fs-2xs); font-weight: 800; text-transform: uppercase;
   letter-spacing: 0.07em; color: var(--navy-700); background: var(--gold-300);
   border: 1px solid var(--gold-600); border-radius: var(--radius-xs); padding: 3px 7px 2px; }
@@ -311,6 +296,39 @@ a { color: inherit; text-decoration: none; }
   .bb-dispatch { flex-wrap: wrap; }
   .bb-dispatch__count { flex-basis: 100%; }
  }
+
+/* page layout: full-width Captain's Call on top with Charted Next below, today and after side by side, links, More details last, dark on a dark system */
+.bb-cols--call { grid-template-columns: minmax(0,1fr); }
+.bb-callwrap .bb-decision__title { font-size: 26px; line-height: 1.25; }
+.bb-callwrap .bb-ctx__v, .bb-callwrap .bb-ba__box, .bb-callwrap .bb-more { font-size: 16px; }
+.bb-ctx__v, .bb-more { overflow-wrap: anywhere; }
+.bb-link { color: var(--ocean-600); text-decoration: underline; overflow-wrap: anywhere; }
+.bb-ba { display: grid; grid-template-columns: minmax(0,1fr) 22px minmax(0,1fr); gap: 8px; align-items: center; }
+.bb-ba__box { height: 100%; padding: 9px 12px; border-radius: var(--radius-sm); border: 1.5px solid; font-size: var(--fs-sm);
+  color: var(--text-strong); line-height: 1.35; overflow-wrap: anywhere; }
+.bb-ba__box b { display: block; font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: 0.04em; text-transform: uppercase; }
+.bb-ba__box--today { background: var(--rust-050); border-color: var(--rust-300); }
+.bb-ba__box--today b { color: var(--rust-600); }
+.bb-ba__box--after { background: var(--sea-050); border-color: var(--sea-500); }
+.bb-ba__box--after b { color: var(--sea-700); }
+.bb-ba__arrow { text-align: center; font-size: 20px; font-weight: 800; color: var(--text-strong); }
+@media (max-width: 560px) { .bb-ba { grid-template-columns: 1fr; } .bb-ba__arrow { transform: rotate(90deg); } }
+.bb-more { border-top: 1px solid var(--border-soft); padding-top: 10px; font-size: var(--fs-sm); color: var(--text-muted); }
+.bb-more summary { cursor: pointer; font-weight: 700; color: var(--text-strong); }
+.bb-more h4 { margin: 10px 0 2px; font-family: var(--font-mono); font-size: var(--fs-2xs); text-transform: uppercase; color: var(--text-faint); }
+.bb-more p { margin: 0; white-space: pre-line; line-height: 1.45; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark;
+    --paper-000: #26221c; --paper-100: #1a1713; --paper-200: #2e2921; --paper-300: #3a3329; --cream-line: #4a4134;
+    --white: #211d18; --text-strong: #f5ecd9; --text-body: #e2d6bf; --text-muted: #c3b59b; --text-faint: #a39579;
+    --rust-050: #3a211a; --sea-050: #1c2f26; --sea-200: #355b48; --sea-700: #a9d6bf; --ocean-050: #1c2c36; --ocean-600: #8ec3e0;
+    --gold-100: #3d3219; --shadow-hard: 4px 4px 0 #000; --shadow-hard-sm: 3px 3px 0 #000; --texture-paper: none; }
+  .fm-card--poster, .bb-call::before, .bb-call::after { border-color: #6b5d49; }
+  .fm-badge--online, .fm-badge--danger, .fm-badge--info, .fm-badge--solid, .fm-btn--primary { color: #fffdf7; }
+  .fm-badge--neutral { color: var(--text-strong); }
+  .fm-sign--eyebrow { color: var(--rust-300); } .fm-sign--muted { color: var(--text-muted); }
+  .bb-stat--call .bb-stat__num, .bb-ba__box--today b { color: var(--rust-300); }
+}
 </style>
 </head>
 <body>
@@ -332,7 +350,7 @@ a { color: inherit; text-decoration: none; }
 
   <div class="bb-stats" id="bb-stats"></div>
 
-  <div class="bb-cols">
+  <div class="bb-cols bb-cols--call">
   <section class="bb-section">
     <div class="bb-section__head">
       <span class="fm-sign fm-sign--eyebrow">
@@ -343,8 +361,8 @@ a { color: inherit; text-decoration: none; }
     </div>
     <div class="bb-callwrap">
       <div class="bb-call" id="bb-call"></div>
-      <!-- nav sits under the stack so the active card's top edge aligns with
-           the Charted Next card across the row -->
+      <!-- nav sits under the stack so the active card stays at the top of the
+           section -->
       <div class="bb-stacknav">
         <span class="bb-stacknav__count" id="bb-stack-count">-</span>
         <button type="button" class="bb-stacknav__btn" id="bb-stack-prev" aria-label="Previous card">
@@ -513,105 +531,67 @@ __FM_BEARINGS_BOARD_DATA__
 
   /* Captain's Call deck: every item renders as the same full card */
   var deck = document.getElementById("bb-call");
-  /* A decision card shows only its code, title and one label per option. The
-     rest - the write-up (item.brief), or about/decide and option hints when
-     there is none - sits behind "brief me" as headings and bullets. Every field
-     is optional here because the builder validated the shape. */
-  function briefText(v) { return typeof v === "string" ? v : ""; }
-  /* one bullet per list item, sentence or semicolon clause, so nothing reads as a wall */
-  function bullets(text) {
-    return briefText(text)
-      .split(/\n+/)
-      .flatMap(function (line) {
-        if (/^\s*(?:-|\d+[.)])\s/.test(line)) return [line.replace(/^\s*-\s+/, "")];
-        return line.split(/;\s+|(?<=[.!?])(?<!\b(?:[ap]\.m|[Aa]pprox|[Ee]\.g|[Ii]\.e|etc|vs)\.)(?<!(?<![^\s($~])\d+(?:[.,:]\d+)*%?\.)\s+(?=["'(]?[A-Z])|(?<=[.!?:])\s+(?=[a-h]\)\s)/);
-      })
-      .map(function (part) { return part.trim(); })
-      .filter(Boolean);
+  function ctxRow(k, v) {
+    var row = el("div", "bb-ctx__row");
+    row.appendChild(el("span", "bb-ctx__k", k));
+    row.appendChild(linked(el("span", "bb-ctx__v"), v));
+    return row;
   }
-  function bulletList(parts) {
-    var list = el("ul", "bb-brief__list");
-    parts.forEach(function (part) { list.appendChild(el("li", "bb-brief__li", part)); });
-    return list;
-  }
-  function briefSec(label, body) {
-    var sec = el("div", "bb-brief__sec");
-    sec.appendChild(el("span", "bb-brief__k", label));
-    sec.appendChild(body);
-    return sec;
-  }
-  function briefRecommendation(brief, item) {
-    var rec = briefText(brief.recommend_value || item.recommend_value);
-    var label = rec;
-    (brief.options || []).concat(item.options || []).some(function (o) {
-      if (o && o.value === rec && o.label) { label = o.label; return true; }
-      return false;
+  /* text with every http(s) address as a link */
+  function linked(node, text) {
+    String(text).split(/(https?:\/\/[^\s<>"'`]+)/).forEach(function (part, i) {
+      if (i % 2) {
+        var url = trimUrl(part);
+        var a = el("a", "bb-link", url);
+        a.href = url; a.target = "_blank"; a.rel = "noopener";
+        node.appendChild(a);
+        part = part.slice(url.length);
+      }
+      if (part) node.appendChild(document.createTextNode(part));
     });
-    var reason = briefText(brief.recommend_reason);
-    return (label ? label + ": " : "") + reason;
+    return node;
   }
-  /* the card's options, then any the write-up describes that the card lacks */
-  function optionDetails(brief, item) {
-    /* no prototype: an option value like "__proto__" must not read an Object member */
-    var written = Object.create(null);
-    var offered = Object.create(null);
-    (brief.options || []).forEach(function (o) {
-      if (o && typeof o.value === "string" && o.consequence) written[o.value] = o;
-    });
-    var rows = item.options.map(function (o) {
-      offered[o.value] = true;
-      return { label: o.label, text: written[o.value] ? written[o.value].consequence : o.hint };
-    });
-    (brief.options || []).forEach(function (o) {
-      if (o && written[o.value] && !offered[o.value]) rows.push({ label: o.label, text: o.consequence });
-    });
-    return rows.filter(function (r) { return briefText(r.text); });
-  }
-  function briefMe(brief, item) {
-    var full = el("div", "bb-brief__full");
-    full.hidden = true;
-    function add(label, parts) {
-      if (parts.length) full.appendChild(briefSec(label, bulletList(parts)));
+  /* sentence punctuation after an address is not part of it; a closing
+     parenthesis is, when the address opened it */
+  function trimUrl(url) {
+    while (/[.,;:!?)\]}]$/.test(url)) {
+      if (/\)$/.test(url) && url.split("(").length >= url.split(")").length) break;
+      url = url.slice(0, -1);
     }
-    add("decision", bullets(brief.question || item.decide));
-    add("about", brief.question ? [] : bullets(item.about));
-    add("raised", brief.asked ? [briefText(brief.asked)] : []);
-    add("why it matters", bullets(brief.why_it_matters));
-    add("background", bullets(brief.background));
-    var details = optionDetails(brief, item);
-    if (details.length) {
-      var list = el("ul", "bb-brief__list");
-      details.forEach(function (r) {
-        var li = el("li", "bb-brief__opt");
-        li.appendChild(el("strong", "bb-brief__optname", briefText(r.label)));
-        li.appendChild(bulletList(bullets(r.text)));
-        list.appendChild(li);
-      });
-      full.appendChild(briefSec("options", list));
-    }
-    add("recommendation", brief.recommend_reason ? bullets(briefRecommendation(brief, item)) : []);
-    /* a path or URL, never split into bullets */
-    add("evidence", brief.report ? [briefText(brief.report)] : []);
-    if (!full.children.length) return null;
-
-    var box = el("div", "bb-brief");
-    var me = el("button", "bb-brief__me", "Brief me");
-    me.type = "button";
-    me.setAttribute("aria-expanded", "false");
-    me.addEventListener("click", function () {
-      full.hidden = !full.hidden;
-      me.setAttribute("aria-expanded", full.hidden ? "false" : "true");
-      me.textContent = full.hidden ? "Brief me" : "Hide brief";
+    return url;
+  }
+  function beforeAfter(item) {
+    var picked = item.options.filter(function (o) { return o.value === item.recommend_value; })[0];
+    var row = el("div", "bb-ba");
+    [["today", item.today, "today"], null, ["after", item.after, picked ? "after: " + picked.label : "after"]].forEach(function (side) {
+      if (!side) { row.appendChild(el("div", "bb-ba__arrow", "\u2192")); return; }
+      var box = el("div", "bb-ba__box bb-ba__box--" + side[0]);
+      box.appendChild(linked(el("b"), side[2]));
+      box.appendChild(linked(el("span"), side[1]));
+      row.appendChild(box);
     });
-    box.appendChild(me);
-    box.appendChild(full);
+    return row;
+  }
+  function moreDetails(item, onOpen) {
+    var brief = item.brief;
+    var box = el("details", "bb-more");
+    var summary = el("summary", null, "More details");
+    summary.addEventListener("click", function () { if (!box.open) onOpen(); });
+    box.appendChild(summary);
+    var offered = item.options.map(function (o) { return o.value; });
+    function place(o) { var i = offered.indexOf(o.value); return i < 0 ? offered.length : i; }
+    var each = brief.options.slice().sort(function (a, b) { return place(a) - place(b); })
+      .map(function (o) { return o.label + ": " + o.consequence; }).join("\n");
+    [["why my pick", brief.recommend_reason], ["each option in full", each], ["the full question", brief.question], ["why it matters", brief.why_it_matters], ["background", brief.background],
+     ["raised", brief.asked], ["evidence", brief.report]].forEach(function (part) {
+      if (!part[1]) return;
+      box.appendChild(el("h4", null, part[0]));
+      box.appendChild(linked(el("p"), part[1]));
+    });
     return box;
   }
 
   data.captains_call.forEach(function (item) {
-    var brief = item.type !== "merge" && item.brief && typeof item.brief === "object" ? item.brief : {};
-    /* a leading decision code ("S116 ...") becomes the card's badge */
-    var coded = item.type === "merge" ? null : /^([A-Z]\d+)(?=[\s:])[\s:]*(?:[-–—]\s+)?([^\s:].*)$/.exec(item.title);
     var card = el("div", "fm-card fm-card--poster bb-decision");
     var pad = el("div", "bb-decision__pad");
 
@@ -620,46 +600,47 @@ __FM_BEARINGS_BOARD_DATA__
       top.appendChild(badge("online", "checks green"));
       top.appendChild(badge(item.risk === "low" ? "neutral" : "warn", "risk " + item.risk));
     } else {
-      top.appendChild(badge("solid", coded ? coded[1] : "decision"));
+      top.appendChild(badge("solid", "decision"));
       top.appendChild(el("span", "bb-decision__repo", item.repo));
     }
     pad.appendChild(top);
 
-    pad.appendChild(el("h3", "bb-decision__title", coded ? coded[2] : item.title));
+    pad.appendChild(linked(el("h3", "bb-decision__title"), item.title));
 
     if (item.type === "merge") {
-      if (item.detail) pad.appendChild(el("p", "bb-decision__detail", item.detail));
+      if (item.detail) pad.appendChild(linked(el("p", "bb-decision__detail"), item.detail));
       if (item.pr_url) {
         var pr = el("a", "bb-decision__link", item.pr_url);
         pr.href = item.pr_url; pr.target = "_blank"; pr.rel = "noopener";
         pad.appendChild(pr);
       }
     }
+    if (item.about || item.decide) {
+      var ctx = el("div", "bb-ctx");
+      if (item.about) ctx.appendChild(ctxRow("about", item.about));
+      if (item.decide) ctx.appendChild(ctxRow("decide", item.decide));
+      pad.appendChild(ctx);
+    }
+    if (item.today && item.after) pad.appendChild(beforeAfter(item));
 
     var form = document.createElement("form");
     form.setAttribute("data-lavish-question", item.key);
     var opts = el("div", "bb-opts");
     item.options.forEach(function (o) {
-      var rec = !!item.recommend_value && o.value === item.recommend_value;
-      var row = el("div", "bb-opt" + (rec ? " bb-opt--rec" : ""));
+      var lab = el("label", "bb-opt");
       var input = document.createElement("input");
       input.type = "radio"; input.name = "answer"; input.value = o.value;
-      input.setAttribute("aria-label", o.label);
-      row.appendChild(input);
+      lab.appendChild(input);
       var body = el("span", "bb-opt__body");
-      body.appendChild(el("span", "bb-opt__label", o.label));
-      /* a merge card has no "brief me", so its short hint stays on the row */
-      if (item.type === "merge" && o.hint) body.appendChild(el("span", "bb-opt__hint", o.hint));
-      row.appendChild(body);
-      if (rec) row.appendChild(el("span", "bb-opt__rec", "recommended"));
-      opts.appendChild(row);
+      body.appendChild(linked(el("span", "bb-opt__label"), o.label));
+      if (o.hint) body.appendChild(linked(el("span", "bb-opt__hint"), o.hint));
+      lab.appendChild(body);
+      if (item.recommend_value && o.value === item.recommend_value) {
+        lab.appendChild(el("span", "bb-opt__rec", "rec"));
+      }
+      opts.appendChild(lab);
     });
     form.appendChild(opts);
-
-    if (item.type !== "merge") {
-      var more = briefMe(brief, item);
-      if (more) form.appendChild(more);
-    }
 
     if (item.allow_freeform) {
       var ff = document.createElement("input");
@@ -679,6 +660,8 @@ __FM_BEARINGS_BOARD_DATA__
     answerLimit.setAttribute("role", "alert");
     foot.appendChild(answerLimit);
     form.appendChild(foot);
+    var detailOpens = 0;
+    if (item.brief) form.appendChild(moreDetails(item, function () { detailOpens += 1; }));
 
     form.addEventListener("submit", function (ev) {
       ev.preventDefault();
@@ -703,6 +686,7 @@ __FM_BEARINGS_BOARD_DATA__
           note: note
         };
         if (item.close) ctxData.close = item.close;
+        ctxData.brief_opens = { more_details: detailOpens };
         window.lavish.queuePrompt(
           "Captain's Call answer - " + item.title + ": " + displayAnswer,
           { tag: "choice", text: item.title + " -> " + displayAnswer, element: form,
@@ -757,10 +741,10 @@ __FM_BEARINGS_BOARD_DATA__
     var main = el("div", "bb-row__main");
     /* the snapshot's durable name-or-id label leads the row so a scan says
        WHICH task this is; the run status keeps its place on the second line */
-    main.appendChild(el("div", "bb-row__title", t.name));
+    main.appendChild(linked(el("div", "bb-row__title"), t.name));
     /* captain-facing rows name the repo; the internal task id shows only when
        no repo is known */
-    main.appendChild(el("div", "bb-row__sub",
+    main.appendChild(linked(el("div", "bb-row__sub"),
       t.doing + " · " + t.kind + " · " + (t.repo || t.id)));
     row.appendChild(main);
     uw.appendChild(row);
@@ -775,8 +759,8 @@ __FM_BEARINGS_BOARD_DATA__
     chk.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
     row.appendChild(chk);
     var main = el("div", "bb-row__main");
-    main.appendChild(el("div", "bb-row__title", t.what));
-    main.appendChild(el("div", "bb-row__sub", (t.repo || t.id) + " · " + t.owner));
+    main.appendChild(linked(el("div", "bb-row__title"), t.what));
+    main.appendChild(linked(el("div", "bb-row__sub"), (t.repo || t.id) + " · " + t.owner));
     row.appendChild(main);
     if (t.pr_url) {
       var a = el("a", "bb-row__pr", "#" + t.pr_url.split("/").pop());
@@ -825,10 +809,10 @@ __FM_BEARINGS_BOARD_DATA__
       row.appendChild(el("span", "bb-pick-spacer"));
     }
     var main = el("div", "bb-row__main");
-    main.appendChild(el("div", "bb-row__title", t.title));
-    /* second line keeps the title uncrowded in the half-width column */
+    main.appendChild(linked(el("div", "bb-row__title"), t.title));
+    /* second line keeps the title uncrowded */
     var chSub = t.repo || t.id;
-    main.appendChild(el("div", "bb-row__sub", t.reason ? t.reason + " · " + chSub : chSub));
+    main.appendChild(linked(el("div", "bb-row__sub"), t.reason ? t.reason + " · " + chSub : chSub));
     row.appendChild(main);
     if (isWarning(t)) row.appendChild(badge("danger", "needs repair"));
     else if (t.reason) row.appendChild(badge("warn", "waiting"));
@@ -869,229 +853,6 @@ __FM_BEARINGS_BOARD_DATA__
   }
   } catch (e) {
     renderBoardError("The board data could not be rendered");
-  }
-})();
-</script>
-
-<!-- ============================================================
-     LOCAL (fork) BLOCK - not upstream. Everything the fork adds to the board
-     lives in this one region (CSS + one script) so an upstream sync of the
-     template above conflicts as little as possible. It post-processes the DOM
-     the shipped script rendered and never edits that script's output code.
-     Contents: A) open, visual-first decision brief with a "More details"
-     button; B) http/https addresses as new-tab links; C) always-visible note
-     box; D) per-card counts of brief-control opens, sent with the answer.
-     Tests: tests/bearings-board-layout/ (needs a real browser).
-     ============================================================ -->
-<style id="bb-local-css">
-.lb-q { margin: 0; font-size: 1.05rem; font-weight: 800; color: var(--text-strong); line-height: 1.35; }
-.lb-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; padding: 10px 12px;
-  background: var(--surface-card-warm); border: 1.5px solid var(--border-default); border-radius: var(--radius-sm);
-  font-size: var(--fs-sm); color: var(--text-body); }
-.lb-facts dt { font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.04em;
-  text-transform: uppercase; color: var(--rust-600); padding-top: 2px; }
-.lb-facts dd { margin: 0; overflow-wrap: anywhere; }
-.lb-reason { margin: 0; padding: 9px 12px; font-size: var(--fs-sm); font-weight: 700; color: var(--navy-700);
-  background: var(--gold-100); border: 1.5px solid var(--gold-600); border-left-width: 6px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
-.lb-more { align-self: flex-start; font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 800; color: var(--ocean-600);
-  background: none; border: 1.5px solid var(--border-default); border-radius: var(--radius-pill); padding: 5px 12px; cursor: pointer; }
-.lb-more:hover { border-color: var(--ink-500); }
-.lb-more:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.lb-details { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; background: var(--surface-card-warm);
-  border: 1.5px solid var(--border-default); border-radius: var(--radius-sm); }
-.lb-details[hidden] { display: none; }
-.lb-details p { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.45; overflow-wrap: anywhere; }
-.lb-note { display: flex; flex-direction: column; gap: 4px; }
-.lb-note__k { font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.04em;
-  text-transform: uppercase; color: var(--rust-600); }
-.bb-main a.lb-link { color: var(--ocean-600); font-weight: 600; text-decoration: underline; overflow-wrap: anywhere; }
-</style>
-<script id="bb-local">
-(function () {
-  "use strict";
-  /* Feature-detect: the unit-test DOM shim has no real DOM, so it skips this block. */
-  if (!document.querySelectorAll || !document.createTreeWalker || !document.addEventListener) return;
-  try {
-    var dataEl = document.getElementById("bearings-data");
-    var data = JSON.parse(dataEl.textContent);
-    var calls = data && Array.isArray(data.captains_call) ? data.captains_call : [];
-    function el(tag, cls, text) {
-      var n = document.createElement(tag);
-      if (cls) n.className = cls;
-      if (text != null) n.textContent = text;
-      return n;
-    }
-    function str(v) { return typeof v === "string" ? v : ""; }
-    var counts = {};   /* D: question key -> opens per brief control */
-    function tally(key, what) {
-      var c = counts[key] || (counts[key] = { more_details: 0, brief_me: 0 });
-      c[what] += 1;
-    }
-
-    /* A) open, visual-first brief ------------------------------------ */
-    function firstSentence(text) {
-      var m = /^([\s\S]+?[.!?])(?:\s+|$)([\s\S]*)$/.exec(text.trim());
-      return m ? [m[1], m[2].trim()] : [text.trim(), ""];
-    }
-    function para(parent, text) {
-      text.split(/\n+/).forEach(function (line) { if (line.trim()) parent.appendChild(el("p", null, line.trim())); });
-    }
-    function detailSec(box, label, text) {
-      if (!text) return;
-      var sec = el("div");
-      sec.appendChild(el("span", "bb-brief__k", label));
-      para(sec, text);
-      box.appendChild(sec);
-    }
-    var cards = document.querySelectorAll(".bb-decision");
-    Array.prototype.forEach.call(cards, function (card, i) {
-      var item = calls[i];
-      if (!item || !item.options) return;
-      var form = card.querySelector("form");
-      if (!form) return;
-      var key = item.key;
-      var brief = item.type !== "merge" && item.brief && typeof item.brief === "object" ? item.brief : null;
-      var optsBox = form.querySelector(".bb-opts");
-
-      if (brief && optsBox && str(brief.question)) {
-        var oldBrief = form.querySelector(".bb-brief");
-        var head = el("div", "lb-brief-head");
-        head.style.display = "flex"; head.style.flexDirection = "column"; head.style.gap = "10px";
-        head.appendChild(el("p", "lb-q", brief.question));
-        var why = firstSentence(str(brief.why_it_matters));
-        if (why[0] || brief.asked) {
-          var facts = el("dl", "lb-facts");
-          if (why[0]) { facts.appendChild(el("dt", null, "why it matters")); facts.appendChild(el("dd", null, why[0])); }
-          if (brief.asked) { facts.appendChild(el("dt", null, "raised")); facts.appendChild(el("dd", null, str(brief.asked))); }
-          head.appendChild(facts);
-        }
-        form.insertBefore(head, optsBox);
-
-        /* one compact row per option: label (existing), consequence, recommended badge (existing) */
-        var written = Object.create(null);
-        (brief.options || []).forEach(function (o) {
-          if (o && typeof o.value === "string" && o.consequence) written[o.value] = o.consequence;
-        });
-        var rows = optsBox.querySelectorAll(".bb-opt");
-        item.options.forEach(function (o, j) {
-          var row = rows[j];
-          var text = written[o.value] || str(o.hint);
-          var body = row && row.querySelector(".bb-opt__body");
-          if (body && text && !body.querySelector(".bb-opt__hint")) body.appendChild(el("span", "bb-opt__hint", text));
-        });
-
-        /* the recommendation reason on one highlighted line */
-        var recLabel = "";
-        item.options.forEach(function (o) { if (o.value === (brief.recommend_value || item.recommend_value)) recLabel = o.label; });
-        if (str(brief.recommend_reason)) {
-          var reason = el("p", "lb-reason", (recLabel ? "Recommended - " + recLabel + ": " : "Recommended: ") + brief.recommend_reason);
-          form.insertBefore(reason, optsBox.nextSibling);
-        }
-
-        /* More details: the rest of why-it-matters, the background, the evidence */
-        var details = el("div", "lb-details");
-        details.hidden = true;
-        detailSec(details, "why it matters (rest)", why[1]);
-        detailSec(details, "background", str(brief.background));
-        detailSec(details, "evidence", str(brief.report));
-        if (details.children.length) {
-          var more = el("button", "lb-more", "More details");
-          more.type = "button";
-          more.setAttribute("aria-expanded", "false");
-          more.addEventListener("click", function () {
-            details.hidden = !details.hidden;
-            more.setAttribute("aria-expanded", details.hidden ? "false" : "true");
-            more.textContent = details.hidden ? "More details" : "Hide details";
-            if (!details.hidden) tally(key, "more_details");
-          });
-          var anchor = reason || optsBox;
-          form.insertBefore(more, anchor.nextSibling);
-          form.insertBefore(details, more.nextSibling);
-        }
-        if (oldBrief && oldBrief.parentNode) oldBrief.parentNode.removeChild(oldBrief);
-      }
-
-      /* C) a visible note box on every decision card (merge cards have no Reconcile choice) */
-      if (item.type === "decision" && !form.querySelector("input[name=note]")) {
-        var wrap = el("label", "lb-note");
-        wrap.appendChild(el("span", "lb-note__k", "note"));
-        var note = document.createElement("input");
-        note.type = "text"; note.name = "note"; note.className = "bb-freeform";
-        note.placeholder = "type a note - it travels with your choice (for Reconcile: what to re-check)";
-        wrap.appendChild(note);
-        var foot = form.querySelector(".bb-decision__foot");
-        if (foot) form.insertBefore(wrap, foot); else form.appendChild(wrap);
-      }
-    });
-
-    /* D) count opens of the original "Brief me" button too (cards with no write-up) */
-    document.addEventListener("click", function (ev) {
-      var b = ev.target && ev.target.closest ? ev.target.closest(".bb-brief__me") : null;
-      if (!b || b.getAttribute("aria-expanded") !== "false") return;   /* capture: state before the toggle */
-      var form = b.closest("form");
-      if (form) tally(form.getAttribute("data-lavish-question"), "brief_me");
-    }, true);
-    /* D) ride the counts along with the keyed answer, without touching the shipped submit code */
-    document.addEventListener("submit", function (ev) {
-      var form = ev.target;
-      var key = form && form.getAttribute ? form.getAttribute("data-lavish-question") : null;
-      var lv = window.lavish;
-      if (!key || !lv || typeof lv.queuePrompt !== "function") return;
-      var orig = lv.queuePrompt;
-      function restore() { if (lv.queuePrompt === wrapped) lv.queuePrompt = orig; }
-      function wrapped(prompt, ctx) {
-        restore();
-        if (ctx && ctx.data && ctx.data.schema === "fm-bearings-answer.v1") {
-          var c = counts[key] || { more_details: 0, brief_me: 0 };
-          ctx.data.brief_opens = { more_details: c.more_details, brief_me: c.brief_me };
-        }
-        return orig.call(this, prompt, ctx);
-      }
-      lv.queuePrompt = wrapped;
-      setTimeout(restore, 0);
-    }, true);
-
-    /* B) http/https addresses become links; anchors are built here, payload text stays text */
-    var URL_RE = /https?:\/\/[^\s<>"'`]+/g;
-    var SKIP = /^(A|BUTTON|INPUT|TEXTAREA|SELECT|SCRIPT|STYLE)$/;
-    function trimUrl(u) {
-      while (/[.,;:!?)\]}]$/.test(u)) {
-        if (/\)$/.test(u) && (u.match(/\(/g) || []).length >= (u.match(/\)/g) || []).length) break;
-        u = u.slice(0, -1);
-      }
-      return u;
-    }
-    function linkify(root) {
-      var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      var hits = [], n;
-      while ((n = w.nextNode())) {
-        var skip = false;
-        for (var p = n.parentNode; p && p !== root; p = p.parentNode) if (SKIP.test(p.tagName)) { skip = true; break; }
-        if (!skip && /https?:\/\//.test(n.nodeValue)) hits.push(n);
-      }
-      hits.forEach(function (node) {
-        var text = node.nodeValue, frag = document.createDocumentFragment(), last = 0, m, any = false;
-        URL_RE.lastIndex = 0;
-        while ((m = URL_RE.exec(text))) {
-          var raw = trimUrl(m[0]), parsed;
-          try { parsed = new URL(raw); } catch (e) { continue; }
-          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
-          if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-          var a = el("a", "lb-link", raw);
-          a.href = parsed.href; a.target = "_blank"; a.rel = "noopener noreferrer";
-          frag.appendChild(a);
-          last = m.index + raw.length;
-          URL_RE.lastIndex = last;
-          any = true;
-        }
-        if (!any) return;
-        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-        node.parentNode.replaceChild(frag, node);
-      });
-    }
-    linkify(document.querySelector(".bb-main"));
-  } catch (e) {
-    if (window.console) console.error("bearings local block failed", e);
   }
 })();
 </script>

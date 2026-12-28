@@ -12,17 +12,12 @@
         {
           "value": "backoff",
           "label": "Exponential backoff",
-          "hint": "h1"
+          "hint": "h1 https://example.com/hint"
         },
         {
           "value": "fixed",
           "label": "Fixed delay",
           "hint": "h2"
-        },
-        {
-          "value": "reconcile",
-          "label": "Reconcile",
-          "hint": "Re-check the latest state"
         }
       ],
       "brief": {
@@ -46,7 +41,13 @@
         "recommend_reason": "REASON-1 Backoff avoids thundering herds.",
         "asked": "2026-12-18",
         "report": "/tmp/r1.md"
-      }
+      },
+      "allow_freeform": true,
+      "today": "TODAY-1 the job fails, see https://example.com/today.",
+      "after": "AFTER-1 retries wait, then succeed.",
+      "about": "ABOUT-1 see https://example.com/about.",
+      "decide": "DECIDE-1 which one?",
+      "close": "release"
     },
     {
       "key": "d2",
@@ -69,11 +70,6 @@
           "value": "later",
           "label": "Revisit later",
           "hint": "h3"
-        },
-        {
-          "value": "reconcile",
-          "label": "Reconcile",
-          "hint": "Re-check the latest state"
         }
       ],
       "brief": {
@@ -101,14 +97,17 @@
         "recommend_value": "drop",
         "recommend_reason": "REASON-2 Usage is under one percent.",
         "asked": "2026-12-17"
-      }
+      },
+      "allow_freeform": true,
+      "today": "TODAY-2 retries stop after the first error.",
+      "after": "AFTER-2 retries wait, then succeed."
     },
     {
       "key": "d3",
       "type": "decision",
       "title": "S103 Rename the config key",
       "repo": "acme/cli",
-      "recommend_value": "rename",
+      "recommend_value": "alias",
       "options": [
         {
           "value": "rename",
@@ -119,11 +118,6 @@
           "value": "alias",
           "label": "Alias both",
           "hint": "h2"
-        },
-        {
-          "value": "reconcile",
-          "label": "Reconcile",
-          "hint": "Re-check the latest state"
         }
       ],
       "brief": {
@@ -145,7 +139,10 @@
         ],
         "recommend_value": "alias",
         "recommend_reason": "REASON-3 Aliasing avoids breakage."
-      }
+      },
+      "allow_freeform": true,
+      "today": "TODAY-3 retries stop after the first error.",
+      "after": "AFTER-3 retries wait, then succeed."
     },
     {
       "key": "d4",
@@ -164,13 +161,10 @@
           "value": "no",
           "label": "No",
           "hint": "h2"
-        },
-        {
-          "value": "reconcile",
-          "label": "Reconcile",
-          "hint": "Re-check the latest state"
         }
-      ]
+      ],
+      "today": "TODAY-4 retries stop after the first error.",
+      "after": "AFTER-4 retries wait, then succeed."
     },
     {
       "key": "m1",
@@ -280,5 +274,7 @@
       "dispatchable": true,
       "repo": "acme/cli"
     }
-  ]
+  ],
+  "home": "layout-test",
+  "prs_live": false
 }

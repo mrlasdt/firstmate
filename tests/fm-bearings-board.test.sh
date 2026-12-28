@@ -149,6 +149,8 @@ write_valid_payload() {  # <path>
       "title": "Perishable-first admission",
       "about": "A payload string that tries to break out: </script><b>x</b>",
       "decide": "Adopt it?",
+      "today": "First come, first served.",
+      "after": "Perishables go first.",
       "options": [
         { "value": "yes", "label": "Adopt", "hint": "recommended" },
         { "value": "no", "label": "Keep current" }
@@ -216,7 +218,7 @@ test_build_validates_and_injects_decision_write_ups() {
   write_brief_json "$brief"
 
   # A composer-supplied valid write-up passes through to the page.
-  jq --slurpfile brief "$brief" '.captains_call[0].brief = $brief[0]' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  jq --slurpfile brief "$brief" '.captains_call[0] |= . + {brief:$brief[0], recommend_value:"yes"}' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
   run_board "$home" build "$data" >/dev/null || fail "a valid write-up was refused"
   extract_payload "$board" | jq -e '.captains_call[0].brief.recommend_reason == "Spoilage is the costliest failure."' >/dev/null \
     || fail "the composer's write-up did not reach the page"
@@ -233,7 +235,7 @@ test_build_validates_and_injects_decision_write_ups() {
 }
 
 test_stored_write_up_owns_the_recommendation() {
-  local home data board brief key err
+  local home data board brief key err filter authored
   key=sample-instruction-layer-refinement-review-decision-perishable-first-admission-choice
   home=$(make_home write-up-rec)
   data="$home/payload.json"
@@ -242,12 +244,23 @@ test_stored_write_up_owns_the_recommendation() {
   write_valid_payload "$data"
   write_brief_json "$brief"
   mkdir -p "$home/data/captain-briefs"
-  # The composer's card recommends "no" while the stored write-up recommends "yes".
-  jq '.captains_call[0].recommend_value = "no"' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  # The card's after text describes the composer's pick, so a pick that is
+  # missing or differs from the write-up's is refused by card key and both values.
   jq '.recommend_value = "yes"' "$brief" > "$home/data/captain-briefs/$key.json"
-  run_board "$home" build "$data" >/dev/null || fail "build failed with a stored recommendation"
+  for filter in '.captains_call[0].recommend_value = "no"' 'del(.captains_call[0].recommend_value)'; do
+    jq "$filter" "$data" > "$data.bad"
+    if run_board "$home" build "$data.bad" >/dev/null 2>"$home/refusal.err"; then
+      fail "build accepted an after box written for another pick: $filter"
+    fi
+    authored=$(jq -r '.captains_call[0].recommend_value // "missing"' "$data.bad")
+    assert_grep "card $key has recommend_value $authored but its write-up recommends yes" "$home/refusal.err" \
+      "the refusal did not name the card and both values"
+    assert_absent "$board" "a refused build still wrote a board ($filter)"
+  done
+  jq '.captains_call[0].recommend_value = "yes"' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  run_board "$home" build "$data" >/dev/null || fail "build refused a card agreeing with its write-up"
   extract_payload "$board" | jq -e '.captains_call[0].recommend_value == "yes"' >/dev/null \
-    || fail "the card's rec marker disagrees with the stored write-up"
+    || fail "the card lost the recommendation it shares with its write-up"
   # A stored write-up with no recommendation clears the card's marker.
   jq '.recommend_value = null' "$brief" > "$home/data/captain-briefs/$key.json"
   run_board "$home" build "$data" >/dev/null || fail "build failed with a recommendation-free write-up"
@@ -256,19 +269,19 @@ test_stored_write_up_owns_the_recommendation() {
   # A stored recommendation the card does not offer drops that card's rec badge
   # and is reported for that card only; the rest of the board still builds.
   jq '.options = [.options[0]] | .recommend_value = "yes"' "$brief" > "$home/data/captain-briefs/$key.json"
-  jq '.captains_call[0].options = [.captains_call[0].options[1]]' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  jq '.captains_call[0] |= (.options = [.options[1]] | .recommend_value = "no")' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
   err="$home/build.err"
   run_board "$home" build "$data" >/dev/null 2>"$err" || fail "a stored recommendation the card does not offer refused the whole board"
   grep -q "rec-mismatch: $key" "$err" || fail "the mismatched card was not reported"
   extract_payload "$board" | jq -e '(.captains_call[0] | has("recommend_value") | not) and (.captains_call[0] | has("_rec_mismatch") | not)' >/dev/null \
     || fail "the mismatched card still carries a rec badge or a leftover marker"
-  # A composer-supplied write-up with no stored record owns the marker too.
+  # A composer-supplied write-up with no stored record owns the pick too.
   rm -f "$home/data/captain-briefs/$key.json"
   write_valid_payload "$data"
   jq --slurpfile b "$brief" '.captains_call[0].recommend_value = "no" | .captains_call[0].brief = ($b[0] | .recommend_value = "yes")' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
-  run_board "$home" build "$data" >/dev/null || fail "build failed with a composer-supplied write-up"
-  extract_payload "$board" | jq -e '.captains_call[0].recommend_value == "yes"' >/dev/null \
-    || fail "the rec marker disagrees with the composer-supplied write-up"
+  if run_board "$home" build "$data" >/dev/null 2>&1; then
+    fail "build accepted a pick disagreeing with the composer-supplied write-up"
+  fi
   pass "the write-up owns the card's recommendation"
 }
 
@@ -462,10 +475,12 @@ test_build_injects_binds_then_arms() {
   extract_payload "$board" | jq -S . > "$home/extracted.json" \
     || fail "the built board does not carry parseable payload JSON"
   jq -S '.captains_call = [.captains_call[]
-      | .options = [.options[] | select(.value != "reconcile")]]' \
+      | .options = [.options[] | select(.value != "reconcile")]
+      | if .type == "decision" then del(.allow_freeform) else . end]' \
     "$home/extracted.json" > "$home/stripped.json"
   jq -S '.captains_call = [.captains_call[]
-      | .options = [.options[] | select(.value != "reconcile")]]' \
+      | .options = [.options[] | select(.value != "reconcile")]
+      | if .type == "decision" then del(.allow_freeform) else . end]' \
     "$data" > "$home/expected.json"
   diff -u "$home/expected.json" "$home/stripped.json" >/dev/null \
     || fail "the injected payload does not round-trip to the input document"
@@ -758,15 +773,15 @@ test_build_drops_decision_cards_whose_subject_already_landed() {
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
   jq '.captains_call = [
-        {"key":"landed-by-task","type":"decision","repo":"sample","title":"Already shipped",
+        {"key":"landed-by-task","type":"decision","repo":"sample","title":"Already shipped","today":"a","after":"b",
          "options":[{"value":"yes","label":"Yes"}]},
-        {"key":"timeout-reattach","type":"decision","repo":"sample","title":"Already merged",
+        {"key":"timeout-reattach","type":"decision","repo":"sample","title":"Already merged","today":"a","after":"b",
          "pr_url":"https://github.com/sample/sample/pull/7",
          "options":[{"value":"yes","label":"Yes"}]},
-        {"key":"quota-version","type":"decision","repo":"sample","title":"Old quota release",
+        {"key":"quota-version","type":"decision","repo":"sample","title":"Old quota release","today":"a","after":"b",
          "subject":{"artifact":"quota-axi","version":"0.1.37"},
          "options":[{"value":"yes","label":"Yes"}]},
-        {"key":"still-open","type":"decision","repo":"sample","title":"Genuinely open",
+        {"key":"still-open","type":"decision","repo":"sample","title":"Genuinely open","today":"a","after":"b",
          "subject":{"artifact":"quota-axi","version":"0.2.0"},
          "options":[{"value":"yes","label":"Yes"}]}
       ]
@@ -807,7 +822,7 @@ EOF
   write_valid_payload "$data"
   jq '.captains_call = [{
         "key":"remote-mate-call","type":"decision","repo":"sample",
-        "title":"Remote secondmate decision",
+        "title":"Remote secondmate decision","today":"a","after":"b",
         "options":[{"value":"yes","label":"Yes"}]
       }]
       | .landed = []' "$data" > "$data.tmp" && mv "$data.tmp" "$data"

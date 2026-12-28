@@ -282,100 +282,43 @@ BRIEF_JSON='{
   "recommend_reason":"Staging is clean and the rollback is rehearsed.",
   "asked":"2026-07-14","report":"data/sample/report.md"}'
 
-BRIEFED_CARD='{"key":"sample-release","type":"decision","repo":"sample","title":"Release timing",
-  "about":"old one-line about","decide":"old one-line decide",
-  "options":[{"value":"ship","label":"Ship today","hint":"old hint"},
-             {"value":"wait","label":"Wait a week","hint":"old hint two"}],
+BRIEFED_CARD='{"key":"sample-release","type":"decision","repo":"sample","title":"S116 Release timing",
+  "about":"one-line about","decide":"one-line decide",
+  "today":"Customers are blocked.","after":"Customers are unblocked.",
+  "options":[{"value":"wait","label":"Wait a week","hint":"wait hint"},
+             {"value":"ship","label":"Ship today","hint":"ship hint"}],
   "recommend_value":"ship"}'
 
 assert_briefed_card() {  # <render-json> <why>
   printf '%s' "$1" | jq -e '
     .error == "" and (.cards | length) == 1
-    and (.cards[0] | .title == "Release timing"
+    and (.cards[0] | .title == "S116 Release timing"
+      and .context == [{"k":"about","v":"one-line about"},{"k":"decide","v":"one-line decide"}]
+      and .boxes == [{"label":"today","text":"Customers are blocked."},
+                     {"label":"after: Ship today","text":"Customers are unblocked."}]
       and ([.options[] | .label] == ["Ship today","Wait a week","Reconcile"])
       and ([.options[] | .rec] == [true,false,false])
-      and ([.options[] | .hint] == ["","",""])
-      and (.briefMe.before == {"hidden":true,"expanded":"false","label":"Brief me"})
-      and (.briefMe.after == {"hidden":false,"expanded":"true","label":"Hide brief"})
-      and ([.briefMe.sections[].k] == ["decision","raised","why it matters","background","options","recommendation","evidence"])
-      and (.briefMe.sections[0].v == ["Ship the release today?"])
-      and (.briefMe.sections[2].v == ["The release blocks two customers.","A wrong call costs a week."])
-      and (.briefMe.sections[3].v == ["The fix landed Tuesday.","QA signed off on staging."])
-      and (.briefMe.sections[5].v == ["Ship today: Staging is clean and the rollback is rehearsed."])
-      and (.briefMe.sections[6].v == ["data/sample/report.md"])
-      and (.briefMe.options[0:2] == [
-        {"label":"Ship today","consequence":["Customers unblocked now","rollback is manual."]},
-        {"label":"Wait a week","consequence":["Safer, but both customers stay blocked."]}])
-      and (.briefMe.options[2] | .label == "Reconcile" and (.consequence[0] | test("Re-check"))))
+      and ([.options[0:2][] | .hint] == ["ship hint","wait hint"])
+      and .note
+      and ([.more[] | .k] == ["why my pick","each option in full","the full question","why it matters","background","raised","evidence"])
+      and (.more[0].v == "Staging is clean and the rollback is rehearsed.")
+      and (.more[1].v == "Ship today: Customers unblocked now; rollback is manual.\nWait a week: Safer, but both customers stay blocked.")
+      and (.more[2].v == "Ship the release today?")
+      and (.more[6].v == "data/sample/report.md"))
   ' >/dev/null || fail "$2: $1"
 }
 
-test_a_decision_card_renders_its_write_up_behind_brief_me() {
+test_a_decision_card_renders_its_write_up_in_more_details() {
   local home out card
   home=$(make_home card-write-up)
-  card=$(jq -c --argjson brief "$BRIEF_JSON" '. + {brief:$brief}' <<< "$BRIEFED_CARD")
+  card=$(jq -c --argjson brief "$BRIEF_JSON" '. + {brief:$brief, close:"release"}' <<< "$BRIEFED_CARD")
   out=$(render_calls "$home" "[$card]")
-  assert_briefed_card "$out" "a card carrying a write-up did not render its brief-me view"
-  pass "a decision card renders its write-up as headings and bullets behind brief me"
-}
-
-test_the_default_card_is_compact_and_only_the_answer_control_acts() {
-  local home out card
-  home=$(make_home card-compact)
-  card=$(jq -c --argjson brief "$BRIEF_JSON" '. + {brief:$brief, title:"S116 Release timing", close:"release"}' <<< "$BRIEFED_CARD")
-  out=$(render_calls "$home" "[$card]")
-  printf '%s' "$out" | jq -e '
-    .error == "" and (.cards[0] | .title == "Release timing" and .badges == ["S116"]
-      and (.shown | join("\n") | test("Ship today") and test("recommended")
-        and (test("unblocked|stay blocked|Re-check|two customers|landed Tuesday|rehearsed|report.md|old ") | not))
-      and all(.options[]; .row != "label" and (.rowClickable | not))
-      and .answer == {
-        "prompt":"Captain\u0027s Call answer - S116 Release timing: ship",
-        "data":{"schema":"fm-bearings-answer.v1","question":"sample-release","selection":"ship","note":"","close":"release"}})
-  ' >/dev/null || fail "the default card was not compact or its answer changed: $out"
-  pass "the default card shows code, title and labels only, and its radio queues the same keyed answer"
-}
-
-test_only_a_standalone_leading_code_becomes_the_card_badge() {
-  local home out titles cards
-  home=$(make_home card-title-code)
-  titles='["S116: Release","S116 - Release timing","S116: - Release","S116-S118: Release","S116.2 rollout","H100-based cluster","SHA256 rotation"]'
-  cards=$(jq -c --argjson card "$BRIEFED_CARD" \
-    '[to_entries[] | $card + {key:"sample-code-\(.key)", title:.value}]' <<< "$titles")
-  out=$(render_calls "$home" "$cards")
-  printf '%s' "$out" | jq -e --argjson titles "$titles" '
-    .error == "" and ([.cards[] | [.badges, .title]]
-      == [[["S116"],"Release"], [["S116"],"Release timing"], [["S116"],"Release"]]
-        + [$titles[3:][] | [["decision"], .]])
-  ' >/dev/null || fail "a leading decision code was missed, or an attached token was read as one: $out"
-  pass "only a standalone leading decision code moves from the title into the badge"
-}
-
-test_brief_bullets_keep_list_items_and_abbreviations_whole() {
-  local home out card background
-  home=$(make_home card-bullets)
-  background='Two steps remain:
-1. Build the image. Then tag it.
-2. Deploy it.
-- Roll back. Only if needed.
-Ship approx. Tuesday at 9 a.m. UTC. QA signed off.
-Use a flag, e.g. Canary, i.e. Staged, etc. Then wait until 5 p.m. Friday.
-The build is version 3. Nothing else changed.'
-  card=$(jq -c --argjson brief "$BRIEF_JSON" --arg background "$background" \
-    '. + {brief:($brief + {background:$background})}' <<< "$BRIEFED_CARD")
-  out=$(render_calls "$home" "[$card]")
-  printf '%s' "$out" | jq -e '
-    .error == "" and ([.cards[0].briefMe.sections[] | select(.k == "background") | .v[]] == [
-      "Two steps remain:",
-      "1. Build the image. Then tag it.",
-      "2. Deploy it.",
-      "Roll back. Only if needed.",
-      "Ship approx. Tuesday at 9 a.m. UTC.",
-      "QA signed off.",
-      "Use a flag, e.g. Canary, i.e. Staged, etc. Then wait until 5 p.m. Friday.",
-      "The build is version 3. Nothing else changed."])
-  ' >/dev/null || fail "a list item, number or abbreviation was split apart: $out"
-  pass "brief bullets keep list items and abbreviations whole"
+  assert_briefed_card "$out" "a card carrying a write-up did not render it"
+  printf '%s' "$out" | jq -e '.cards[0].answer == {
+      "prompt":"Captain\u0027s Call answer - S116 Release timing: ship",
+      "data":{"schema":"fm-bearings-answer.v1","question":"sample-release","selection":"ship","note":"","close":"release","brief_opens":{"more_details":0}}}' \
+    >/dev/null || fail "the card queued a different answer: $out"
+  pass "a decision card shows before and after and keeps its write-up in More details"
 }
 
 test_the_stored_write_up_fills_a_card_that_carries_none() {
@@ -388,35 +331,36 @@ test_the_stored_write_up_fills_a_card_that_carries_none() {
   pass "build fills a decision card from the write-up stored with its hold"
 }
 
-test_option_values_naming_object_members_keep_their_own_hint() {
-  local home out card
-  home=$(make_home card-proto-values)
-  card='{"key":"sample-release","type":"decision","repo":"sample","title":"Release timing",
-    "options":[{"value":"__proto__","label":"Proto","hint":"proto hint"},
-               {"value":"constructor","label":"Ctor","hint":"ctor hint"},
-               {"value":"ship","label":"Ship today","hint":"ship hint"}]}'
-  card=$(jq -c --argjson brief "$(jq -c '.options = [{"value":"ship","label":"Ship","consequence":"c1"}] | .recommend_value = "ship"' <<< "$BRIEF_JSON")" '. + {brief:$brief}' <<< "$card")
-  out=$(render_calls "$home" "[$card]")
-  printf '%s' "$out" | jq -e '
-    .error == "" and ([.cards[0].briefMe.options[0:2][] | .consequence] == [["proto hint"],["ctor hint"]])
-  ' >/dev/null || fail "an option value naming an Object member lost its own hint: $out"
-  pass "option values that name Object.prototype members keep their own hint"
-}
-
-test_a_card_without_a_write_up_keeps_its_context_behind_brief_me() {
+test_a_card_without_a_write_up_shows_its_context_and_no_more_details() {
   local home out
   home=$(make_home card-no-write-up)
   out=$(render_calls "$home" "[$BRIEFED_CARD]")
   printf '%s' "$out" | jq -e '
     .error == "" and (.cards | length) == 1
-    and (.cards[0] | (.shown | join("\n") | test("old ") | not)
-      and ([.options[] | .rec] == [true,false,false])
-      and ([.briefMe.sections[].k] == ["decision","about","options"])
-      and (.briefMe.sections[0].v == ["old one-line decide"])
-      and (.briefMe.sections[1].v == ["old one-line about"])
-      and (.briefMe.options[0] == {"label":"Ship today","consequence":["old hint"]}))
-  ' >/dev/null || fail "a card with no write-up did not move its context behind brief me: $out"
-  pass "a decision card with no write-up keeps about, decide and hints behind brief me"
+    and (.cards[0] | (.context | length) == 2 and (.boxes | length) == 2
+      and ([.options[] | .label] == ["Ship today","Wait a week","Reconcile"])
+      and .more == null)
+  ' >/dev/null || fail "a card with no write-up did not show its context on the card: $out"
+  pass "a decision card with no write-up shows about, decide and hints on the card"
+}
+
+# Addresses end where a reader would end them: sentence punctuation, brackets and
+# backticks around one are not part of it, a parenthesis it opened is.
+test_addresses_link_without_their_surrounding_punctuation() {
+  local home out about
+  home=$(make_home link-trim)
+  # The backticks are literal text under test, not an expansion.
+  # shellcheck disable=SC2016
+  about='see https://en.wikipedia.org/wiki/Race_(condition), `https://x.example/tick` [https://x.example/square] (https://x.example/round). https://x.example/bang!'
+  out=$(render_calls "$home" "$(jq -cn --arg about "$about" '[{key:"sample-links",type:"decision",repo:"sample",
+    title:"Links",about:$about,today:"a",after:"b",options:[{value:"yes",label:"Yes"}]}]')")
+  printf '%s' "$out" | jq -e --arg about "$about" '.error == "" and .cards[0].context[0].v == $about' \
+    >/dev/null || fail "linking changed the visible text: $out"
+  printf '%s' "$out" | jq -e '.links == [
+      "https://en.wikipedia.org/wiki/Race_(condition)", "https://x.example/tick",
+      "https://x.example/square", "https://x.example/round", "https://x.example/bang"]' \
+    >/dev/null || fail "an address was linked with the wrong end: $out"
+  pass "addresses link without their surrounding punctuation"
 }
 
 test_full_snapshot_question_reaches_the_rendered_decision() {
@@ -439,11 +383,12 @@ EOF
   # authored explicitly here, never inferred by parsing the stored prose.
   calls=$(printf '%s' "$snapshot" | jq '[.decisions_open[] | {
     key:.key,type:"decision",repo:"sample",title:"Rollout scope",decide:.question,
+    today:"One route.",after:"The other.",
     options:[{value:"a",label:"Retain the workflow"},{value:"b",label:"Defer the migration"}]}]')
   out=$(render_board "$home" '[]' '[]' 0 0 "$calls")
   printf '%s' "$out" | jq -e --arg question "Choose rollout scope: $reason" --arg a "$a" --arg b "$b" '
     .error == "" and (.cards | length) == 1
-      and (.cards[0].briefMe.sections[0].v | join(" ") | . == $question and contains($a) and contains($b))
+      and (.cards[0].context[0].v | . == $question and contains($a) and contains($b))
   ' >/dev/null || fail "the rendered call lost its full question or final option: $out"
   pass "the complete snapshot question and options reach rendered decision text"
 }
@@ -484,7 +429,8 @@ find_chrome() {
 
 # Lay the built board out in a real browser at phone and desktop widths and
 # measure every Charted Next title and reason line: none may clip its text, and
-# the long ones must wrap rather than stay on one line.
+# at phone width the long ones must wrap rather than stay on one line (the
+# full-width desktop section holds them unwrapped).
 test_a_long_charted_row_wraps_instead_of_clipping_in_a_browser() {
   local home chrome probe width dom measured
   if ! chrome=$(find_chrome); then
@@ -510,7 +456,7 @@ test_a_long_charted_row_wraps_instead_of_clipping_in_a_browser() {
     printf '%s' "$measured" | jq -e '
       (.rows | length) == 2
         and all(.rows[]; (.title.clipped | not) and (.sub.clipped | not))
-        and all(.rows[]; .title.height > (.title.lineHeight * 1.5))
+        and ($vw > 500 or all(.rows[]; .title.height > (.title.lineHeight * 1.5)))
         and all(.rows[]; .right <= $vw) and .pageWidth <= .viewport
     ' --argjson vw "$width" >/dev/null \
       || fail "a long charted row clipped or failed to wrap at width $width: $measured"
@@ -529,10 +475,7 @@ test_warnings_are_excluded_from_the_charted_next_count
 test_a_board_of_only_warnings_still_reports_nothing_queued
 test_omitted_warnings_never_count_as_more_queued
 test_an_omitted_kind_keeps_the_existing_queued_rendering
-test_a_decision_card_renders_its_write_up_behind_brief_me
-test_the_default_card_is_compact_and_only_the_answer_control_acts
-test_only_a_standalone_leading_code_becomes_the_card_badge
-test_brief_bullets_keep_list_items_and_abbreviations_whole
+test_a_decision_card_renders_its_write_up_in_more_details
 test_the_stored_write_up_fills_a_card_that_carries_none
-test_a_card_without_a_write_up_keeps_its_context_behind_brief_me
-test_option_values_naming_object_members_keep_their_own_hint
+test_a_card_without_a_write_up_shows_its_context_and_no_more_details
+test_addresses_link_without_their_surrounding_punctuation
