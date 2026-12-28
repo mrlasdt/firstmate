@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Shared fixtures of the bearings board suites: a home with a stubbed lavish-axi
-# and tailscale, the runners that drive the real scripts in it, and one valid
+# Shared fixtures of the bearings board suites: a home with a stubbed lavish-axi,
+# tailscale and gh, the runners that drive the real scripts in it, and one valid
 # board payload. The sourcing suite sets ROOT, BOARD and TMP_ROOT first.
 
 # A lavish-axi stub that reproduces the shapes verified against the real
@@ -96,6 +96,22 @@ SH
 cat "${LAVISH_FAKE_STATE:?}/tailscale.json" 2>/dev/null || printf '{}\n'
 SH
   chmod +x "$fakebin/tailscale"
+  # A merge card's pull request state is answered here, never by the network:
+  # lavish-state/pr-<number> holds OPEN (the default), MERGED, CLOSED, fail or hang.
+  cat > "$fakebin/gh" <<'SH'
+#!/usr/bin/env bash
+number=
+for arg in "$@"; do case "$arg" in number=*) number=${arg#number=} ;; esac; done
+answer=$(cat "${LAVISH_FAKE_STATE:?}/pr-$number" 2>/dev/null) || answer=OPEN
+case "$answer" in
+  MERGED) printf 'state=MERGED\nmerged=true\n' ;;
+  OPEN|CLOSED) printf 'state=%s\nmerged=false\n' "$answer" ;;
+  hang) exec sleep 30 ;;
+  *) exit 1 ;;
+esac
+SH
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$fakebin/gh-axi"
+  chmod +x "$fakebin/gh" "$fakebin/gh-axi"
   printf '%s\n' "$home"
 }
 

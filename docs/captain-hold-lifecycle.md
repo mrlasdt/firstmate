@@ -374,7 +374,8 @@ A successful settlement prints nothing, so it causes no wake.
 
 ## Card hygiene: the cards match the open calls of every home
 
-`bin/fm-bearings-board.sh build` checks the composed cards against one snapshot of every home before it publishes, rather than trusting the composed inventory and one home's task list.
+`bin/fm-bearings-board.sh build` checks the composed cards against every home before it publishes, rather than trusting the composed inventory and one home's task list.
+It reads one fleet snapshot, and each local second mate's own full task list because that mate's published summary is bounded.
 
 Every check uses exact identity and none reads prose:
 
@@ -386,26 +387,29 @@ Every check uses exact identity and none reads prose:
 
   Exit 2 and a task found nowhere keep the card because a card wrongly shown is recoverable and a call wrongly hidden is not.
 - The payload's own `landed` rows are the recently-landed artifacts.
-  A decision card whose task id or `pr_url` appears among them has already shipped its subject, so it drops.
+  A decision card whose task cannot be found open, and whose task id or `pr_url` appears among them, has already shipped its subject, so it drops.
 - A version decision can carry a structured `subject` with an artifact and numeric three-part version.
   A landed row carrying the same artifact at that version or a newer one supersedes the card without parsing prose.
-- A merge card drops when its pull request or task is among the landed rows of any home.
+- An open call is never dropped for a landed subject.
+- A merge card drops when its pull request or task is among the landed rows of any home, or when its pull request reads as merged or closed.
+  The states are read together through `bin/fm-pr-lib.sh` under one 5 second limit, and a card whose state is not read is kept and named `coverage-unknown: <key> (pull request state unread)`.
 
-The check also runs the other way: a call open for him now in any home, in bucket `live` or `aged`, with no card stops the build before the page changes and is named `missing-card: <home>/<task>`.
-One task id found in two homes refuses and names both.
+The check also runs the other way: a call open for him now in any home, in bucket `live` or `aged`, with no card left on the page stops the build before the page changes and is named `missing-card: <home>/<task>`.
+One task id open in two homes refuses and names both; when only one copy is open, that home owns the card.
 
 ### Dropped and kept cards
 
 Dropped cards are named on stderr as `dropped-landed-card:` lines, so a rebuild states what it removed rather than quietly shrinking Captain's Call.
 The landing procedure requires one immediate board rebuild to remove already-stale merged-PR and superseded-version cards without a committed migration or change-worktree state mutation.
 A subject whose state cannot be established is kept, because a wrongly shown card is safer than a wrongly hidden call.
-A second mate home that cannot be read, or whose summary list was cut, keeps its cards and is named `coverage-unknown: <home>`.
+A second mate home that cannot be read, or a remote one whose summary list was cut, keeps its cards and is named `coverage-unknown: <home>`.
 The validator's reservation scope must equal the adapter's reconcile-classification scope.
 That scope is all card types, because the captured payload carries no card type.
 
 ### Remote-secondmate cards
 
 A remote second mate's calls are checked only from the summary it published.
+That summary does not list answered calls, so a card for a call closed there is kept, and only the calls inside its bounded list are checked for a missing card.
 Owner-aware routing of answers and reconciliation to a remote home is tracked separately and must honor the remote and local consistency principle.
 Until then, its Reconcile selection remains announced but cannot create a main-home request, because the main intake refuses an absent task.
 For a main-home call, the reconcile option is the recovery path for whatever still slips through.
@@ -687,7 +691,7 @@ The board's half is pinned in `tests/fm-bearings-board.test.sh`:
 - Every published decision card carries exactly one reconcile option.
 - Authored options reserve that value across every card type.
 - Recommendations name authored options.
-- A decision card whose structured subject appears in the payload's landed rows is dropped.
+- A decision card that is not an open call and whose structured subject appears in the payload's landed rows is dropped.
   A genuinely open one is kept even when an unrelated landed id contains its key after a newline.
 - A build requires a fresh authoritative listed-open result before binding or arming.
 - A reopen retires the pre-reopen source generation and waits for a fresh live listener.

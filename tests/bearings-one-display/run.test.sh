@@ -3,7 +3,7 @@
 # a rebuild never brings an ended page back and keeps one pinned row, the cards
 # are checked against every home, an answer reaches the second mate that owns
 # the call, and an answer from firstmate shows on its card.
-# Homes, lavish-axi and tailscale are all fixtures, and the date is frozen.
+# Homes, lavish-axi, tailscale and gh are all fixtures, and the date is frozen.
 set -u
 
 SUITE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -210,6 +210,44 @@ EOF
   pass "rebuilds keep one pinned row that closes when no card is open"
 }
 
+test_a_failing_or_hung_tailscale_leaves_the_local_link() {
+  local home data started show id mode
+  for mode in 'exit 1' 'exec sleep 30'; do
+    home=$(new_home "tailscale-${mode%% *}")
+    data="$home/payload.json"
+    printf '#!/usr/bin/env bash\n%s\n' "$mode" > "$home/fakebin/tailscale"
+    hold "$home" call-one
+    write_cards "$data" "$(card call-one)"
+    started=$SECONDS
+    must_build "$home" "$data" --asked
+    [ $((SECONDS - started)) -lt 25 ] || fail "the build waited on tailscale ($mode)"
+    id=$(page_rows "$home" Queued | sed -n "s/^- \\[.\\] \\(${PAGE_ROW}[0-9-]*\\).*/\\1/p")
+    show=$(in_home "$home" fm-tasks-axi.sh show "$id" --full)
+    assert_contains "$show" "http://127.0.0.1:4387/session/" "the row lost the local link ($mode)"
+    assert_not_contains "$show" "https://" "the row invented a tailnet link ($mode)"
+  done
+  pass "a failing or hung tailscale still pins the local link"
+}
+
+test_an_archived_row_does_not_stick() {
+  local home data id
+  home=$(new_home archived-row)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  id=$(page_rows "$home" Queued | sed -n "s/^- \[.\] \(${PAGE_ROW}[0-9-]*\).*/\1/p")
+  in_home "$home" fm-tasks-axi.sh "done" "$id" >/dev/null
+  awk -v id="$id" 'index($0, id) && /^- / { skip = 1; next } skip && /^  / { next } { skip = 0; print }' \
+    "$home/data/backlog.md" > "$home/backlog.new"
+  mv "$home/backlog.new" "$home/data/backlog.md"
+
+  must_build "$home" "$data" --asked
+  assert_not_contains "$ERR" "pinned-row:" "the archived row was not treated as closed: $ERR"
+  [ "$(page_rows "$home" Queued | wc -l | tr -d ' ')" = 1 ] || fail "the page was not pinned again: $ERR"
+  pass "a row archived after it was closed does not stop the page being pinned"
+}
+
 test_a_row_he_closed_stays_closed_until_he_asks() {
   local home data id
   home=$(new_home closed-row)
@@ -276,6 +314,89 @@ test_a_rebuild_keeps_an_unqueued_pick() {
 }
 
 # --- Slice 2: the cards are checked against every home ---
+
+test_a_long_mate_queue_hides_no_open_call() {
+  local home data mate i
+  home=$(new_home long-queue)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  hold "$mate" mate-call
+  for i in 1 2 3; do
+    in_home "$mate" fm-tasks-axi.sh add "queued-$i" "Ordinary work $i" --repo sample >/dev/null
+  done
+  FM_SNAPSHOT_SECONDMATE_QUEUED=2 FM_SNAPSHOT_SECONDMATE_DECISIONS=1 ledger "$mate"
+  write_cards "$data"
+
+  build "$home" "$data" --asked
+  [ "$RC" -eq 1 ] || fail "an open call past the summary's bound did not stop the build ($RC): $OUT"
+  assert_contains "$ERR" "missing-card: harbor/mate-call" "the cut call was not named: $ERR"
+  pass "an open mate call past the summary's bound is still checked"
+}
+
+test_an_open_call_is_not_dropped_for_a_landed_pull_request() {
+  local home data url=https://github.com/example/sample/pull/7
+  home=$(new_home open-landed)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  jq --arg url "$url" '.captains_call[0].pr_url = $url
+    | .landed = [{id:"earlier-work", repo:"sample", what:"shipped", owner:"crew", pr_url:$url}]' \
+    "$data" > "$data.new" && mv "$data.new" "$data"
+
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = call-one ] || fail "an open call was dropped for a landed PR: $ERR"
+  pass "an open call stays on the board although its pull request landed"
+}
+
+test_a_merge_card_follows_its_pull_request_state() {
+  local home data started
+  home=$(new_home pr-state)
+  data="$home/payload.json"
+  printf 'MERGED\n' > "$home/lavish-state/pr-27"
+  printf 'CLOSED\n' > "$home/lavish-state/pr-28"
+  printf 'fail\n' > "$home/lavish-state/pr-29"
+  printf 'hang\n' > "$home/lavish-state/pr-30"
+  write_cards "$data" "$(merge_card merged 27)" "$(merge_card closed 28)" \
+    "$(merge_card unread 29)" "$(merge_card stuck 30)" "$(merge_card open 31)"
+
+  started=$SECONDS
+  must_build "$home" "$data" --asked
+  [ $((SECONDS - started)) -lt 25 ] || fail "the build waited past its limit on a pull request"
+  [ "$(board_keys "$home")" = "merge.unread merge.stuck merge.open" ] \
+    || fail "the cards do not follow their pull requests: $(board_keys "$home") $ERR"
+  assert_contains "$ERR" "coverage-unknown: merge.unread" "a failed read was not named: $ERR"
+  assert_contains "$ERR" "coverage-unknown: merge.stuck" "a hung read was not named: $ERR"
+  assert_not_contains "$ERR" "coverage-unknown: merge.open" "a read card was named unknown: $ERR"
+
+  # A dropped merge card no longer covers its task's open call.
+  hold "$home" merged
+  build "$home" "$data"
+  [ "$RC" -eq 1 ] || fail "a call whose only card was dropped did not stop the build ($RC): $OUT"
+  assert_contains "$ERR" "missing-card: main/merged" "the uncovered call was not named: $ERR"
+  pass "a merge card follows its pull request state and keeps it when unread"
+}
+
+test_an_id_closed_in_one_home_belongs_to_the_open_one() {
+  local home data mate
+  home=$(new_home closed-twin)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  in_home "$home" fm-tasks-axi.sh add review-scope "Old work" --repo sample >/dev/null
+  in_home "$home" fm-tasks-axi.sh "done" review-scope >/dev/null
+  hold "$mate" review-scope
+  ledger "$mate"
+  write_cards "$data" "$(card review-scope)"
+
+  must_build "$home" "$data" --asked
+  [ "$(card_field "$home" review-scope .owner)" = '"harbor"' ] \
+    || fail "the open home does not own the card: $(board_keys "$home") $ERR"
+
+  printf 'on\n' > "$home/config/board-mate-answers"
+  capture_answer "$home" lavish-000000000000eeee review-scope
+  [ "$(records "$mate" review-scope)" = 1 ] \
+    || fail "the answer did not reach the open call: $(cat "$home/lavish-000000000000eeee.out")"
+  pass "an id closed in one home and open in another belongs to the open one"
+}
 
 test_a_call_closed_in_a_mate_home_is_dropped() {
   local home data mate
@@ -373,10 +494,11 @@ test_an_open_call_without_a_card_stops_the_build() {
 }
 
 test_a_home_that_cannot_be_read_keeps_its_cards() {
-  local home data
+  local home data mate
   home=$(new_home unreadable)
   data="$home/payload.json"
-  new_mate "$home" harbor >/dev/null
+  mate=$(new_mate "$home" harbor)
+  rm "$mate/data/backlog.md"
   write_cards "$data" "$(card mate-unknown)"
 
   must_build "$home" "$data" --asked
@@ -470,6 +592,19 @@ test_an_id_open_in_two_mates_is_applied_to_neither() {
   pass "an id open in two mate homes is applied to neither"
 }
 
+test_an_intake_that_dies_is_not_reported_as_fed() {
+  local home
+  home=$(new_home intake-dies)
+  printf 'on\n' > "$home/config/board-mate-answers"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$home/fakebin/tasks-axi"
+  chmod +x "$home/fakebin/tasks-axi"
+
+  capture_answer "$home" lavish-000000000000ffff call-one
+  assert_not_contains "$(cat "$home/lavish-000000000000ffff.out")" "answers-fed:" \
+    "an intake that never finished was reported as fed"
+  pass "an intake that dies early is not reported as fed"
+}
+
 # --- Slice 4: an answer from firstmate shows on its card ---
 
 reply() {  # <home> <text> <args...>
@@ -555,9 +690,15 @@ test_a_reply_leaves_with_its_card() {
 test_a_plain_rebuild_never_reopens_an_ended_page
 test_asking_for_the_page_reopens_it
 test_rebuilds_keep_one_pinned_row
+test_a_failing_or_hung_tailscale_leaves_the_local_link
+test_an_archived_row_does_not_stick
 test_a_row_he_closed_stays_closed_until_he_asks
 test_a_plain_rebuild_of_an_open_page_only_writes_the_file
 test_a_rebuild_keeps_an_unqueued_pick
+test_a_long_mate_queue_hides_no_open_call
+test_an_open_call_is_not_dropped_for_a_landed_pull_request
+test_a_merge_card_follows_its_pull_request_state
+test_an_id_closed_in_one_home_belongs_to_the_open_one
 test_a_call_closed_in_a_mate_home_is_dropped
 test_a_merge_card_for_a_merged_pull_request_is_dropped
 test_a_call_set_aside_to_a_date_waits_for_it
@@ -566,6 +707,7 @@ test_a_home_that_cannot_be_read_keeps_its_cards
 test_one_id_open_in_two_homes_is_refused
 test_an_answer_reaches_the_owning_mate
 test_an_id_open_in_two_mates_is_applied_to_neither
+test_an_intake_that_dies_is_not_reported_as_fed
 test_a_reply_shows_on_its_card
 test_a_failed_post_stores_nothing
 test_a_reply_leaves_with_its_card

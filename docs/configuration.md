@@ -1019,7 +1019,7 @@ Removing it restores the default intake without rewriting existing records.
 
 The local, gitignored `config/board-mate-answers` file in the main home lets an answer tapped on a captured review page, such as the bearings board, reach the second mate that owns the call.
 Write the word `on` to enable it; with the file absent or holding anything else, such an answer closes nothing and is only announced, as before.
-When this home's keyed-answer intake has no task by that id, the same answer line goes to the own `bin/fm-captain-hold.sh answers` of the one local second mate home, listed in `data/secondmates.md`, where that id is an open captain call.
+When this home's keyed-answer intake has no open captain call by that id, the same answer line goes to the own `bin/fm-captain-hold.sh answers` of the one local second mate home, listed in `data/secondmates.md`, where that id is an open captain call.
 No home, two homes, or a remote second mate leaves the answer announced and nothing changed.
 A reconcile choice for a second mate's call is still refused and announced.
 The switch takes effect on the next captured answer and is not inherited by secondmate homes.

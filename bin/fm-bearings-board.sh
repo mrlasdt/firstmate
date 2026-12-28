@@ -16,8 +16,8 @@
 #            page back: an ended page only gets its file rewritten, and an open
 #            one is refreshed by Lavish from that file (THE PAGE IS NEVER BROUGHT
 #            BACK below).
-#            Validate the payload, drop the Captain's Call cards whose subject
-#            already landed, give every surviving decision card the standard
+#            Validate the payload, drop the Captain's Call cards that are stale
+#            (CAPTAIN'S CALL HYGIENE below), give every surviving decision card the standard
 #            reconcile choice, and inject the result into a fresh copy of the
 #            shipped template at the stable board path. Establish the Lavish
 #            session on that board and PROVE it is live BEFORE binding and
@@ -68,26 +68,35 @@
 # live owner also gets a replacement before build returns, because
 # `already-armed` is not the same fact as `listening`.
 #
-# CAPTAIN'S CALL HYGIENE. build checks the cards against one snapshot of every
-# home (bin/fm-fleet-snapshot.sh) and asks the home that records each task with
-# `bin/fm-captain-hold.sh open`; a task found only in a Done archive counts too.
+# CAPTAIN'S CALL HYGIENE. build checks the cards against every home: one
+# snapshot (bin/fm-fleet-snapshot.sh), each local second mate's own full task
+# list, and the home that records each card's task
+# (`bin/fm-captain-hold.sh open`); a task found only in a Done archive counts too.
 # A decision card is dropped when its task is no longer an open captain call in
 # that home, and any card when its hold is set aside to a future UTC date. A
-# decision card whose work item, PR, or structured artifact/version subject
-# appears among the payload's own landed rows is dropped; a newer published
-# version also supersedes a version card. A merge card is dropped when its PR or
-# task is among the landed rows of any home. Each surviving decision card gets
-# `owner` (`main` or the second mate's id), never taken from the payload.
+# decision card whose task cannot be found open is also dropped when its work
+# item, PR, or structured artifact/version subject appears among the payload's
+# own landed rows; a newer published version also supersedes a version card. An
+# open call is never dropped for a landed subject. A merge card is dropped when
+# its PR or task is among the landed rows of any home, or when its PR reads as
+# merged or closed. The PR states are read together through bin/fm-pr-lib.sh
+# under one 5 second limit; a card whose state is not read is kept and prints
+# `coverage-unknown: <key> (pull request state unread)`. Each surviving decision
+# card gets `owner` (`main` or the second mate's id), never taken from the
+# payload.
 # A task whose state cannot be established is kept, because a call wrongly
 # hidden is worse than a card wrongly shown. A second mate home that cannot be
-# read, or whose list was cut, keeps its cards and prints
+# read, or a remote one whose summary list was cut, keeps its cards and prints
 # `coverage-unknown: <home>`. Cleanup is therefore a normal rebuild effect
 # rather than a committed migration or direct state mutation.
+# KNOWN LIMIT: a remote second mate is read only through its published summary,
+# which does not list answered calls, so a card for a call closed there is kept,
+# and only the calls inside its bounded list are checked for a missing card.
 #
 # NOTHING OPEN IS LEFT OFF. A call open for him now in any home (bucket `live`
-# or `aged`) with no card stops the build before the page is touched, naming
-# each one `missing-card: <home>/<task>`; a call blocked on other work needs no
-# card. One task id found in two homes refuses and names both.
+# or `aged`) with no card left on the page stops the build before the page is
+# touched, naming each one `missing-card: <home>/<task>`; a call blocked on other
+# work needs no card. One task id open in two homes refuses and names both.
 #
 # ANSWERS ON A CARD. build gives a card the replies stored for its task by
 # `fm-procevent-lavish.sh reply --card`, as `replies: [{at, text}]`, never taken
@@ -377,7 +386,7 @@ tailnet_url() {  # <local-session-url>
   [[ "$1" =~ ^http://[^/]+:([0-9]+)(/.*)$ ]] || return 0
   port=${BASH_REMATCH[1]}
   path=${BASH_REMATCH[2]}
-  serve=$(fm_run_timed 5 tailscale serve status --json 2>/dev/null) || return 0
+  serve=$(fm_run_timed 2 tailscale serve status --json 2>/dev/null) || return 0
   host=$(printf '%s' "$serve" | jq -r --arg port "$port" '
     [.Web // {} | to_entries[]
       | select((.value.Handlers["/"].Proxy // "") | test(":" + $port + "/?$"))
@@ -386,8 +395,11 @@ tailnet_url() {  # <local-session-url>
 }
 
 pinned_row_close() {  # <task-id-or-empty>
+  local rc=0
   [ -n "$1" ] || return 0
-  if ! "$SCRIPT_DIR/fm-tasks-axi.sh" "done" "$1" >/dev/null 2>&1; then
+  # A row no longer in the backlog is already closed.
+  "$SCRIPT_DIR/fm-captain-hold.sh" open "$1" --distinguish-absent >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 3 ] && ! "$SCRIPT_DIR/fm-tasks-axi.sh" "done" "$1" >/dev/null 2>&1; then
     printf 'pinned-row: not closed (%s)\n' "$1" >&2
     return 1
   fi
@@ -431,15 +443,21 @@ pinned_row() {  # <card-count> <asked-0-or-1> <local-session-url>
 # live call must have one. All checks use exact structured identities; unknown
 # state keeps the card.
 
+# Run a bin/ script as the home at <home>, with none of this one's directories.
+as_home() {  # <home> <script> [args...]
+  local home=$1 script=$2
+  shift 2
+  env -u FM_ROOT_OVERRIDE -u FM_STATE_OVERRIDE -u FM_DATA_OVERRIDE -u FM_CONFIG_OVERRIDE \
+    -u FM_PROJECTS_OVERRIDE FM_HOME="$home" "$SCRIPT_DIR/$script" "$@"
+}
+
 # One `open` probe of the home at <home>, or of this one when <home> is empty:
 # prints "open <until|->", "closed", "absent" or "unknown".
 probe_call() {  # <home> <task-id> [--archived]
   local home=$1 task=$2 out rc=0
   shift 2
   if [ -n "$home" ]; then
-    out=$(env -u FM_ROOT_OVERRIDE -u FM_STATE_OVERRIDE -u FM_DATA_OVERRIDE -u FM_CONFIG_OVERRIDE \
-      -u FM_PROJECTS_OVERRIDE FM_HOME="$home" \
-      "$SCRIPT_DIR/fm-captain-hold.sh" open "$task" --distinguish-absent --until "$@" 2>/dev/null) || rc=$?
+    out=$(as_home "$home" fm-captain-hold.sh open "$task" --distinguish-absent --until "$@" 2>/dev/null) || rc=$?
   else
     out=$("$SCRIPT_DIR/fm-captain-hold.sh" open "$task" --distinguish-absent --until "$@" 2>/dev/null) || rc=$?
   fi
@@ -451,11 +469,19 @@ probe_call() {  # <home> <task-id> [--archived]
   esac
 }
 
-# The parts of one snapshot of every home that the cards are checked against.
+# The captain calls and the landed rows among one home's backlog records.
+HOME_ROWS_JQ='def captain_calls: [.[]
+    | select(.structured and .state != "done" and .hold_kind == "captain")
+    | {id, until:(.hold_until // "-"), bucket:.hold_bucket}];
+  def landed_rows: [.[] | select(landed_record) | {id, pr_url}];'
+
+# The parts of every home that the cards are checked against. A local second
+# mate is read from its own task list, because its published summary is bounded;
+# only a remote one is read from that summary.
 homes_view() {
-  local snapshot
-  snapshot=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-fleet-snapshot.sh" --json 2>/dev/null) \
-    && printf '%s' "$snapshot" | jq -c "$FM_LANDED_JQ_DEFS"'
+  local snapshot view id home
+  if ! { snapshot=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-fleet-snapshot.sh" --json 2>/dev/null) \
+    && view=$(printf '%s' "$snapshot" | jq -c "$FM_LANDED_JQ_DEFS$HOME_ROWS_JQ"'
       {mates:[.secondmate_current.records[]
          | (.provenance.selected == "structured-home") as $readable
          | {id, home:(.home // ""), remote:(.remote // false), readable:$readable,
@@ -464,15 +490,29 @@ homes_view() {
             open:[.queued[] | select(.hold_kind == "captain")
               | {id, until:(.hold_until // "-"), bucket:.hold_bucket}],
             landed:[.landed[] | {id, pr_url}]}],
-       main_open:[.backlog.records[]
-         | select(.structured and .state != "done" and .hold_kind == "captain"
-             and (.hold_bucket == "live" or .hold_bucket == "aged"))
-         | .id],
-       landed:[.backlog.records[] | select(landed_record) | {id, pr_url}],
+       main_open:[.backlog.records | captain_calls[]
+         | select(.bucket == "live" or .bucket == "aged") | .id],
+       landed:(.backlog.records | landed_rows),
        registry:(.secondmate_current.registry.available == true and .secondmate_current.registry.complete == true),
-       truncated:(.secondmate_current.truncated // 0)}' && return 0
-  printf 'coverage-unknown: fleet snapshot unavailable\n' >&2
-  printf '%s\n' '{"mates":[],"main_open":[],"landed":[],"registry":true,"truncated":0}'
+       truncated:(.secondmate_current.truncated // 0)}'); }; then
+    printf 'coverage-unknown: fleet snapshot unavailable\n' >&2
+    printf '%s\n' '{"mates":[],"main_open":[],"landed":[],"registry":true,"truncated":0}'
+    return 0
+  fi
+  {
+    printf '%s\n' "$view"
+    while IFS=$'\t' read -r id home; do
+      [ -n "$home" ] \
+        && as_home "$home" fm-fleet-snapshot.sh --contribution-input 2>/dev/null \
+          | jq -ce --arg id "$id" "$FM_LANDED_JQ_DEFS$HOME_ROWS_JQ"'
+              select(.backlog.present)
+              | {id:$id, readable:true, cut:false,
+                 open:(.backlog.records | captain_calls),
+                 landed:(.backlog.records | landed_rows)}' \
+        || jq -cn --arg id "$id" '{id:$id, cut:true}'
+    done < <(jq -r '.mates[] | select(.remote | not) | [.id, .home] | @tsv' <<< "$view")
+  } | jq -s -c '.[1:] as $own | .[0]
+    | .mates |= map(.id as $id | . + (first($own[] | select(.id == $id)) // {}))'
 }
 
 # Where <task-id> is recorded, one "<owner> <state>" line per home that has it.
@@ -528,28 +568,61 @@ scan_mates() {  # <view-json-file> <task-id> [--archived]
 
 # Every call that is open for him now, in any home, one "<owner> <task-id>" line.
 open_calls() {  # <view-json-file>
-  local view=$1 id remote home task state today=$2
-  jq -r '.main_open[] | "main \(.)"' "$view"
-  while IFS=$'\t' read -r id remote home task; do
-    [ -n "$id" ] || continue
-    if [ "$remote" != true ]; then
-      state=$(probe_call "$home" "$task")
-      case "$state" in
-        closed|absent) continue ;;
-        'open '[0-9]*) [[ ! "${state#open }" > "$today" ]] || continue ;;
-      esac
-    fi
-    printf '%s %s\n' "$id" "$task"
-  done < <(jq -r '.mates[] | select(.readable) | . as $mate | .open[]
-    | select(.bucket == "live" or .bucket == "aged")
-    | [$mate.id, $mate.remote, $mate.home, .id] | @tsv' "$view")
+  jq -r '(.main_open[] | "main \(.)"),
+    (.mates[] | select(.readable) | .id as $id | .open[]
+      | select(.bucket == "live" or .bucket == "aged") | "\($id) \(.id)")' "$1"
+}
+
+# "<url><TAB>merged|closed|open" for each merge card's pull request, all read at
+# once under one time limit. A read that fails or does not finish prints nothing.
+merge_pr_states() {  # <data.json>
+  local dir url
+  local -a urls=()
+  while IFS= read -r url; do
+    [ -z "$url" ] || urls+=("$url")
+  done < <(jq -r '[.captains_call[] | select(.type == "merge") | .pr_url // empty] | unique[]' "$1")
+  [ "${#urls[@]}" -gt 0 ] || return 0
+  dir=$(umask 077; mktemp -d "${TMPDIR:-/tmp}/fm-bearings-prs.XXXXXX") || return 1
+  # shellcheck disable=SC2016  # The inner script expands after bash -c receives positional args.
+  fm_run_timed 5 env FM_HOME="$FM_HOME" bash -c '
+    . "$1/fm-pr-lib.sh"
+    dir=$2
+    shift 2
+    n=0
+    for url in "$@"; do
+      n=$((n + 1))
+      (
+        fm_pr_url_parse "$url" || exit 0
+        case "$FM_PR_PROVIDER" in
+          github) fm_pr_github_read_record "$FM_PR_HOST" "$FM_PR_OWNER" "$FM_PR_REPO" "$FM_PR_NUMBER" ;;
+          gitlab) fm_pr_gitlab_read_record "$FM_PR_HOST" "$FM_PR_PATH" "$FM_PR_NUMBER" ;;
+          forgejo) fm_pr_forgejo_read_record "$FM_PR_HOST" "$FM_PR_PATH" "$FM_PR_NUMBER" ;;
+          gerrit) fm_pr_gerrit_read_record "$FM_PR_HOST" "$FM_PR_NUMBER" ;;
+          *) exit 0 ;;
+        esac || exit 0
+        state=$FM_PR_RECORD_STATE
+        [ "$FM_PR_RECORD_MERGED" != true ] || state=merged
+        case "$state" in
+          merged) ;;
+          CLOSED|closed|ABANDONED) state=closed ;;
+          OPEN|open|opened|NEW) state=open ;;
+          *) exit 0 ;;
+        esac
+        printf "%s\t%s\n" "$url" "$state" > "$dir/$n.state"
+      ) &
+    done
+    wait
+  ' _ "$SCRIPT_DIR" "$dir" "${urls[@]}" </dev/null >/dev/null 2>&1 || true
+  cat "$dir"/*.state 2>/dev/null || true
+  rm -rf -- "$dir"
 }
 
 # Check the cards against every home. Writes the verdicts to <dest> as
-# `drop<TAB>key<TAB>reason` and `owner<TAB>key<TAB>home` lines, and refuses when
-# one task id is in two homes or an open call has no card.
+# `drop<TAB>key<TAB>reason`, `owner<TAB>key<TAB>home`, `held<TAB>key` (a decision
+# card whose call is open) and `call<TAB>home<TAB>task` (a call open for him now)
+# lines, and refuses when one task id is open in two homes.
 check_homes() {  # <data.json> <dest>
-  local data=$1 dest=$2 view today key type task pr owners owner state reason open covered twice missing=''
+  local data=$1 dest=$2 view today key type task pr prs owners live owner state reason open twice
   today=${FM_SNAPSHOT_NOW:-$(date -u +%Y-%m-%d)}
   today=${today%%T*}
   view=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-bearings-homes.XXXXXX") || return 1
@@ -558,6 +631,7 @@ check_homes() {  # <data.json> <dest>
     (if .registry then empty else "second mate registry" end),
     (if .truncated > 0 then "\(.truncated) second mate home(s) not read" else empty end)
     | "coverage-unknown: \(.)"' "$view" >&2
+  prs=$(merge_pr_states "$data") || return 1
   : > "$dest"
   while IFS=$'\t' read -r key type task pr; do
     case "$key" in
@@ -566,39 +640,64 @@ check_homes() {  # <data.json> <dest>
     owners=$(call_owners "$view" "$task")
     reason=
     if [ -n "$owners" ]; then
-      [ "$(printf '%s\n' "$owners" | wc -l)" -eq 1 ] \
-        || { rm -f -- "$view"; fail "task $task is in two homes: $(printf '%s\n' "$owners" | cut -d' ' -f1 | paste -sd' ' -)"; }
+      live=$(printf '%s\n' "$owners" | awk '$2 == "open"')
+      if [ -n "$live" ]; then
+        [ "$(printf '%s\n' "$live" | wc -l)" -eq 1 ] \
+          || { rm -f -- "$view"; fail "task $task is in two homes: $(printf '%s\n' "$live" | cut -d' ' -f1 | paste -sd' ' -)"; }
+        owners=$live
+      fi
+      owners=${owners%%$'\n'*}
       owner=${owners%% *}
       state=${owners#* }
-      [ "$type" != decision ] || printf 'owner\t%s\t%s\n' "$key" "$owner" >> "$dest"
+      if [ "$type" = decision ]; then
+        printf 'owner\t%s\t%s\n' "$key" "$owner" >> "$dest"
+        [ -z "$live" ] || printf 'held\t%s\n' "$key" >> "$dest"
+      fi
       case "$state" in
         closed) [ "$type" != decision ] || reason='no longer an open captain call' ;;
         'open '[0-9]*) [[ ! "${state#open }" > "$today" ]] || reason="set aside until ${state#open }" ;;
       esac
     fi
-    if [ -z "$reason" ] && [ "$type" = merge ] \
-      && jq -e --arg task "$task" --arg pr "$pr" --slurpfile data "$data" '
+    if [ -z "$reason" ] && [ "$type" = merge ]; then
+      if jq -e --arg task "$task" --arg pr "$pr" --slurpfile data "$data" '
         [.landed[], .mates[].landed[], $data[0].landed[]]
         | any(.id == $task or (.pr_url != null and .pr_url == $pr))' "$view" >/dev/null; then
-      reason='pull request or task already landed'
+        reason='pull request or task already landed'
+      elif [ "$pr" != - ]; then
+        case "$(awk -F'\t' -v url="$pr" '$1 == url { print $2 }' <<< "$prs")" in
+          merged) reason='pull request merged' ;;
+          closed) reason='pull request closed' ;;
+          open) ;;
+          *) printf 'coverage-unknown: %s (pull request state unread)\n' "$key" >&2 ;;
+        esac
+      fi
     fi
     [ -z "$reason" ] || printf 'drop\t%s\t%s\n' "$key" "$reason" >> "$dest"
   done < <(jq -r '.captains_call[] | [.key, .type,
     (if .type == "merge" then (.task_id // (.key | ltrimstr("merge."))) | tostring else .key end),
     (.pr_url // "-")] | @tsv' "$data")
 
-  open=$(open_calls "$view" "$today" | awk -v prefix="$PIN_PREFIX" 'index($2, prefix) != 1')
+  open=$(open_calls "$view" | awk -v prefix="$PIN_PREFIX" 'index($2, prefix) != 1')
   rm -f -- "$view"
   twice=$(printf '%s\n' "$open" | awk 'NF { owners[$2] = owners[$2] " " $1; n[$2]++ }
     END { for (task in n) if (n[task] > 1) printf "task %s is in two homes:%s\n", task, owners[task] }')
   [ -z "$twice" ] || fail "${twice//$'\n'/; }"
-  covered=$(jq -r '.captains_call[] | .key,
-    (select(.type == "merge") | (.task_id // empty), (.key | ltrimstr("merge.")))' "$data")
-  while read -r owner task; do
-    [ -n "$task" ] || continue
-    printf '%s\n' "$covered" | grep -Fxq -- "$task" || missing=$missing"missing-card: $owner/$task"$'\n'
-  done <<< "$open"
-  [ -z "$missing" ] || { printf '%s' "$missing" >&2; fail "open calls have no card; the board is unchanged"; }
+  printf '%s\n' "$open" | awk 'NF { printf "call\t%s\t%s\n", $1, $2 }' >> "$dest"
+}
+
+# Every call open for him now must have a card among those the page will show.
+check_coverage() {  # <effective.json> <verdicts>
+  local shown kind owner task missing=''
+  shown=$(jq -r "$CARD_IDS_JQ"' .captains_call[] | card_ids[]' "$1") || return 1
+  while IFS=$'\t' read -r kind owner task; do
+    [ "$kind" = call ] || continue
+    grep -Fxq -- "$task" <<< "$shown" || missing=$missing"missing-card: $owner/$task"$'\n'
+  done < "$2"
+  [ -z "$missing" ] || {
+    printf '%s' "$missing" >&2
+    rm -f -- "$1" "$2"
+    fail "open calls have no card; the board is unchanged"
+  }
 }
 
 # The stored write-up of every decision card in the payload, keyed by task id.
@@ -668,7 +767,7 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
   ' "$data") || return 1
   while IFS= read -r key; do
     [ -n "$key" ] || continue
-    if grep -Fxq -- "$key" <<< "$landed_keys"; then
+    if grep -Fxq -- "$key" <<< "$landed_keys" && ! grep -Fxq -- "held"$'\t'"$key" "$verdicts"; then
       reason='structured subject already landed'
     else
       reason=$(awk -F'\t' -v key="$key" '$1 == "drop" && $2 == key { print $3; exit }' "$verdicts")
@@ -780,6 +879,8 @@ command_build() {
     rm -f -- "$effective" "$verdicts"
     fail "cannot reconcile the board payload against landed work"
   fi
+  check_coverage "$effective" "$verdicts" \
+    || { rm -f -- "$effective" "$verdicts"; fail "cannot check that every open call has a card"; }
   rm -f -- "$verdicts"
   json=$(jq -c . "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
   cards=$(jq '.captains_call | length' "$effective") || { rm -f -- "$effective"; fail "cannot count the cards"; }

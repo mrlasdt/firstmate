@@ -554,14 +554,17 @@ mate_home_for_call() {  # <task-id>
   [ -n "$found" ] && printf '%s\n' "$found"
 }
 
-# Pass each line this home skipped as unknown to the mate that owns its task.
-# Succeeds only when nothing the intake skipped is left undelivered.
+# Pass each line this home skipped, because it has no open call by that id, to
+# the mate that does. Succeeds only when the intake ran to its final count and
+# nothing it skipped is left undelivered.
 feed_mate_answers() {  # <rows> <intake-output> <source>
   local rows=$1 output=$2 source=$3 line key row home left=0
   [ "$(cat "$CONFIG/board-mate-answers" 2>/dev/null)" = on ] || return 1
+  case "${output##*$'\n'}" in 'answers: closed='*) ;; *) return 1 ;; esac
   while IFS= read -r line; do
     case "$line" in
-      'skipped: '*' (no captain-held task with that id)')
+      'skipped: '*' (no captain-held task with that id)' \
+        | 'skipped: '*' (already closed)' | 'skipped: '*' (not held for the captain)')
         key=${line#skipped: }
         key=${key%% *}
         row=$(awk -F'\t' -v key="$key" '$1 == key' <<< "$rows")
