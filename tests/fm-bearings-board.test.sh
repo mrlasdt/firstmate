@@ -235,7 +235,7 @@ test_build_validates_and_injects_decision_write_ups() {
 }
 
 test_stored_write_up_owns_the_recommendation() {
-  local home data board brief key err filter authored
+  local home data board brief key filter authored
   key=sample-instruction-layer-refinement-review-decision-perishable-first-admission-choice
   home=$(make_home write-up-rec)
   data="$home/payload.json"
@@ -244,10 +244,36 @@ test_stored_write_up_owns_the_recommendation() {
   write_valid_payload "$data"
   write_brief_json "$brief"
   mkdir -p "$home/data/captain-briefs"
-  # The card's after text describes the composer's pick, so a pick that is
-  # missing or differs from the write-up's is refused by card key and both values.
+  # A stored write-up with no after line refuses composer text written for
+  # another pick.
   jq '.recommend_value = "yes"' "$brief" > "$home/data/captain-briefs/$key.json"
-  for filter in '.captains_call[0].recommend_value = "no"' 'del(.captains_call[0].recommend_value)'; do
+  jq '.captains_call[0] |= (.options = [{value:"ship", label:"Ship"}] | .recommend_value = "ship")' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  if run_board "$home" build "$data" >/dev/null 2>"$home/refusal.err"; then
+    fail "build put an after box written for another pick under the stored one"
+  fi
+  assert_grep "card $key has recommend_value ship but its write-up recommends yes" "$home/refusal.err" \
+    "the refusal did not name the card and both values"
+  assert_absent "$board" "a refused build still wrote a board"
+  # With its own after line it replaces the composer's options, pick and text.
+  jq '.recommend_value = "yes" | .after = "Perishables are admitted first."' "$brief" \
+    > "$home/data/captain-briefs/$key.json"
+  run_board "$home" build "$data" >/dev/null || fail "build refused a card its stored write-up replaces"
+  extract_payload "$board" | jq -e '.captains_call[0] | .recommend_value == "yes"
+      and .after == "Perishables are admitted first."
+      and [.options[].value] == ["yes","no","reconcile"]' >/dev/null \
+    || fail "the card did not take its options, pick and after box from the stored write-up"
+  # A stored write-up with no recommendation clears the card's marker.
+  jq '.recommend_value = null' "$brief" > "$home/data/captain-briefs/$key.json"
+  run_board "$home" build "$data" >/dev/null || fail "build failed with a recommendation-free write-up"
+  extract_payload "$board" | jq -e '.captains_call[0] | has("recommend_value") | not' >/dev/null \
+    || fail "a stale composer recommendation survived a write-up without one"
+  # A composer-supplied write-up with no stored record refuses a pick that is
+  # missing or differs from its own, by card key and both values.
+  rm -f "$home/data/captain-briefs/$key.json" "$board"
+  write_valid_payload "$data"
+  jq --slurpfile b "$brief" '.captains_call[0].brief = ($b[0] | .recommend_value = "yes")' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
+  for filter in '.captains_call[0].recommend_value = "no"' 'del(.captains_call[0].recommend_value)' \
+    '.captains_call[0] |= (.options = [.options[1]] | .recommend_value = "no")'; do
     jq "$filter" "$data" > "$data.bad"
     if run_board "$home" build "$data.bad" >/dev/null 2>"$home/refusal.err"; then
       fail "build accepted an after box written for another pick: $filter"
@@ -257,31 +283,6 @@ test_stored_write_up_owns_the_recommendation() {
       "the refusal did not name the card and both values"
     assert_absent "$board" "a refused build still wrote a board ($filter)"
   done
-  jq '.captains_call[0].recommend_value = "yes"' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
-  run_board "$home" build "$data" >/dev/null || fail "build refused a card agreeing with its write-up"
-  extract_payload "$board" | jq -e '.captains_call[0].recommend_value == "yes"' >/dev/null \
-    || fail "the card lost the recommendation it shares with its write-up"
-  # A stored write-up with no recommendation clears the card's marker.
-  jq '.recommend_value = null' "$brief" > "$home/data/captain-briefs/$key.json"
-  run_board "$home" build "$data" >/dev/null || fail "build failed with a recommendation-free write-up"
-  extract_payload "$board" | jq -e '.captains_call[0] | has("recommend_value") | not' >/dev/null \
-    || fail "a stale composer recommendation survived a write-up without one"
-  # A stored recommendation the card does not offer drops that card's rec badge
-  # and is reported for that card only; the rest of the board still builds.
-  jq '.options = [.options[0]] | .recommend_value = "yes"' "$brief" > "$home/data/captain-briefs/$key.json"
-  jq '.captains_call[0] |= (.options = [.options[1]] | .recommend_value = "no")' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
-  err="$home/build.err"
-  run_board "$home" build "$data" >/dev/null 2>"$err" || fail "a stored recommendation the card does not offer refused the whole board"
-  grep -q "rec-mismatch: $key" "$err" || fail "the mismatched card was not reported"
-  extract_payload "$board" | jq -e '(.captains_call[0] | has("recommend_value") | not) and (.captains_call[0] | has("_rec_mismatch") | not)' >/dev/null \
-    || fail "the mismatched card still carries a rec badge or a leftover marker"
-  # A composer-supplied write-up with no stored record owns the pick too.
-  rm -f "$home/data/captain-briefs/$key.json"
-  write_valid_payload "$data"
-  jq --slurpfile b "$brief" '.captains_call[0].recommend_value = "no" | .captains_call[0].brief = ($b[0] | .recommend_value = "yes")' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
-  if run_board "$home" build "$data" >/dev/null 2>&1; then
-    fail "build accepted a pick disagreeing with the composer-supplied write-up"
-  fi
   pass "the write-up owns the card's recommendation"
 }
 

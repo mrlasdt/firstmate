@@ -83,7 +83,7 @@ Repeat and edge cases:
 
 ### Decision write-ups
 
-`hold --brief-file <path>` attaches the full case for a decision: the question, why it matters, the background, each option with its consequence, and the recommendation with its reason.
+`hold --brief-file <path>` attaches the full case for a decision: the question, why it matters, the background, each option with its consequence, and the recommendation with its reason, plus the short lines the board card shows (today, after, what was seen, what was not checked, each option's catch, and a page address).
 [`bin/fm-decision-brief-lib.sh`](../bin/fm-decision-brief-lib.sh) owns the field contract, validation, and storage, and `brief <task-id> [--json]` reads the stored record back.
 The record is stored as `captain-briefs/<task-id>.json` beside the backlog in the home's data directory, and a refused write-up changes nothing.
 Holding again with an identical write-up rewrites nothing, and a different one replaces it only after the re-hold of the open call succeeds.
@@ -95,8 +95,8 @@ Every surface reads that one record rather than re-summarizing:
 
 - `bin/fm-bearings-snapshot.sh` lists `decision_briefs{id,path,question}` for shown main-home decisions, and `--fields briefs` adds the full write-up.
 - `bin/fm-bearings-board.sh build` validates an optional `brief` on a `decision` card and fills it from the stored record by task id, replacing any composer copy.
-  The write-up owns the recommendation: `build` refuses a card whose `recommend_value` is missing or differs from an offered option the write-up recommends, and draws a card without a rec badge, reporting the mismatch for that card only, when its write-up recommends an option the card does not offer.
-- The board card keeps the write-up under More details: the reason for the pick, each option in full, the question, the background and the evidence.
+  A write-up's `today` and `after` replace the card's own, and the card shows the write-up on its front; `bin/fm-bearings-board.sh`'s header owns what sits where.
+  A stored write-up also owns the card's options and recommendation; where the card's `after` is the composer's, `build` refuses a `recommend_value` that is missing or differs from the write-up's recommendation.
 - Chat reads the same record through `brief`; `/ahoy` derives its decisions from visible session history and does not read it.
 
 A secondmate-owned decision's write-up stays in that secondmate home and is not projected into the main snapshot.
@@ -705,7 +705,8 @@ Projection and decision-text rendering regressions live in three suites:
 | `tests/fm-fleet-snapshot-view.test.sh` | The total structured-only bucket classifier, hold-until parsing, kind-independent captain actionability, undated-hold aging, and title stripping. |
 | `tests/fm-captain-hold-lifecycle.test.sh`, `tests/fm-bearings-board.test.sh` | Decision write-ups: the hold round trip and idempotent re-hold, refusal of an invalid write-up before any change, snapshot exposure, board payload validation and stored-record injection, and unchanged behavior without a write-up. |
 | `tests/fm-bearings-snapshot.test.sh` | Default and expanded decision-bucket membership, deferral explanations, blocker-overflow disclosure, working-hold dual surfaces, a secondmate's parent `captain-hold-<task>-<n>` line corroborated only by that home's captain hold on the same task id, remote-summary schema invalidation, exact leading-kind inference, artifact-kind mismatch and answered-question exclusion, kind-bearing and kindless local-only landings publishing their recorded note, scout-report precedence over competing pull-request links, and full local and secondmate question transport with Unicode, report pointers, and legacy optional-field fallbacks. |
-| `tests/fm-bearings-board-render.test.sh` | Complete snapshot question and option text reaching the rendered decision card, including Unicode, plus the rendered before and after boxes and the write-up under More details. |
+| `tests/fm-bearings-board-render.test.sh` | Complete snapshot question and option text reaching the rendered decision card, including Unicode, plus the rendered before and after boxes and write-up. |
+| `tests/fm-board-card-front.test.sh` | The card's one-line write-up fields from the hold through the text read to the built card: limits, an unchanged record and text for a write-up without them, the front of the card, the links row and page button, and refusal to link anything but http and https. |
 
 ### Refreshing this record
 

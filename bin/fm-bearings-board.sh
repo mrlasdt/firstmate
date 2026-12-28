@@ -54,32 +54,41 @@
 # hidden is worse than a card wrongly shown. Cleanup is therefore a normal
 # rebuild effect rather than a committed migration or direct state mutation.
 #
-# BEFORE AND AFTER. Every decision card carries non-empty `today` (what happens
-# now) and `after` (what happens once the recommended option is picked) strings,
-# which the page shows side by side. A card missing either is refused by its key
-# and the missing field.
+# BEFORE AND AFTER. Every decision card ends up with non-empty `today` (what
+# happens now) and `after` (what happens once the recommended option is picked)
+# strings, which the page shows side by side. A write-up that has them supplies
+# them and replaces the card's copy; otherwise the card carries them. A card
+# left without either is refused by its key and the missing field.
 #
-# OPTION ORDER AND FULL OPTIONS. build puts a decision card's recommended option
-# first and keeps the other options in payload order. The page's More details
-# lists each write-up option's label and consequence, in card order, as "each
-# option in full".
+# OPTION ORDER. build puts a decision card's recommended option first and keeps
+# the other options in payload order.
 #
-# DECISION WRITE-UPS. A decision card MAY carry `brief`, the full write-up of the
-# call (question, why it matters, background, each option's consequence, the
-# recommendation and its reason), in the shape bin/fm-decision-brief-lib.sh owns;
-# the template shows about/decide, the before and after boxes and the option
-# hints on the card, and keeps the write-up behind More details.
-# The write-up is stored with the
-# hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
-# decision card from that stored record by task id, replacing any copy the
-# composer attached. A card with no stored write-up keeps whatever valid `brief`
-# the payload gave it. Only `decision` cards carry one.
-# Whichever write-up a card ends up with owns its recommendation, so every
-# surface shows the one record. When it recommends an option the card offers,
-# the composer's `recommend_value` must name that same option, because `after`
-# describes that pick: build refuses a missing or different value, naming the
-# card key and both values. No recommendation clears `recommend_value`, and one
-# the card does not offer draws that card without a rec badge.
+# DECISION WRITE-UPS. A decision card MAY carry `brief`, the write-up of the
+# call, in the shape bin/fm-decision-brief-lib.sh owns. The card's front shows
+# the question, the before and after boxes, what was seen and not checked, each
+# option's consequence and catch, the reason for the pick, and the page button.
+# The not-checked line is left out when it says `nothing`, and reads `not stated`
+# when a write-up with before and after lines has none. More details keeps the
+# background, the date raised and the evidence; why it matters sits there too
+# when the write-up has both before and after lines, and on the front otherwise.
+# The write-up is stored with the hold (`fm-captain-hold.sh hold --brief-file`),
+# so build fills each surviving decision card from that stored record by task id,
+# replacing any copy the composer attached. The stored write-up also owns that
+# card's options (value, label, consequence, catch) and recommendation in place
+# of the composer's, and the answer sent is still the option's value. A card with
+# no stored write-up keeps its own options and whatever valid `brief` the payload
+# gave it. When the card's `after` is the composer's (a stored write-up without an
+# `after` line, or a write-up the composer attached) and the write-up recommends
+# an option, `recommend_value` must name that one, because `after` describes that
+# pick: build refuses a missing or different value, naming the card key and both
+# values. A stored write-up with an `after` line replaces the composer's pick
+# without that check. A write-up with no recommendation clears
+# `recommend_value`. Only `decision` cards carry one.
+#
+# ADDRESSES. A card MAY carry `page`, an http or https address, drawn as its main
+# button when no write-up gives one. Every http or https address in the card or
+# its write-up is clickable on the front: where it stands in the text, or else
+# once in the card's links row.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
 # option and a text box (`allow_freeform`), both set here so the guarantee does not depend on the composer's
@@ -192,6 +201,7 @@ validate_payload() {  # <data.json>
       and (optional_string("about"))
       and (optional_string("decide"))
       and (optional_string("detail"))
+      and ((has("page") | not) or (.page | brief_address))
       and (optional_https_url("pr_url"))
       and optional_subject
       and (if has("subject") then .type == "decision" else true end)
@@ -240,7 +250,8 @@ validate_payload() {  # <data.json>
   ' "$1" >/dev/null
 }
 
-# One line per before/after box a decision card would lose.
+# One line per before/after box a decision card would lose. It reads the
+# effective payload, where a stored write-up has already supplied its own.
 missing_before_after() {  # <data.json>
   jq -r '
     .captains_call[]
@@ -389,15 +400,19 @@ effective_payload() {  # <data.json> <dest.json>
       | . as $card
       | select($card.type != "decision" or (($dropped | index($card.key)) == null))
       | if .type == "decision" and ($briefs[.key] != null)
-        then .brief = $briefs[.key] else . end
+        then .brief = $briefs[.key]
+          | .options = .brief.options
+          | if .brief.after != null then .recommend_value = .brief.recommend_value else . end
+        else . end
+      # The write-up supplies the before and after boxes it carries.
+      | if .type == "decision" and .brief.today != null then .today = .brief.today else . end
+      | if .type == "decision" and .brief.after != null then .after = .brief.after else . end
       | if .type == "decision" and (.brief != null)
         then
           # The write-up owns the recommendation, so its text, the rec marker
           # on an option and the after box can never name different answers.
           (.brief.recommend_value) as $rec
           | if $rec == null then del(.recommend_value)
-            elif ([.options[].value] | index($rec)) == null
-            then del(.recommend_value) | ._rec_mismatch = $rec
             elif .recommend_value != $rec
             then ._rec_conflict = "card \(.key) has recommend_value \(.recommend_value // "missing") but its write-up recommends \($rec)"
             else . end
@@ -420,11 +435,6 @@ effective_payload() {  # <data.json> <dest.json>
     rm -f -- "$dest"
     fail "$conflicts"
   fi
-  # A write-up recommending an option its card does not offer leaves that card
-  # without a rec badge; the mismatch is reported for that card only.
-  jq -r '.captains_call[]? | select(._rec_mismatch != null)
-    | "rec-mismatch: \(.key) (write-up recommends \(._rec_mismatch), which the card does not offer; drawn without a rec badge)"' "$dest" >&2 || return 1
-  jq 'del(.captains_call[]?._rec_mismatch)' "$dest" > "$dest.clean" && mv -f -- "$dest.clean" "$dest" || return 1
 }
 
 # The OWNER column bin/fm-procevent.sh already publishes: live, none,
@@ -453,9 +463,6 @@ command_build() {
   [ -f "$data" ] || fail "board data does not exist: $data"
   jq empty "$data" 2>/dev/null || fail "board data is not valid JSON: $data"
   validate_payload "$data" || fail "board data does not satisfy $BOARD_SCHEMA: $data"
-  local missing
-  missing=$(missing_before_after "$data") || fail "cannot check the decision cards: $data"
-  [ -z "$missing" ] || fail "${missing//$'\n'/; }"
   [ -f "$TEMPLATE" ] && [ ! -L "$TEMPLATE" ] || fail "board template is missing: $TEMPLATE"
   [ "$(grep -cxF "$PLACEHOLDER" "$TEMPLATE")" -eq 1 ] \
     || fail "board template does not carry exactly one data slot: $TEMPLATE"
@@ -465,6 +472,15 @@ command_build() {
   if ! effective_payload "$data" "$effective"; then
     rm -f -- "$effective"
     fail "cannot reconcile the board payload against landed work"
+  fi
+  local missing
+  if ! missing=$(missing_before_after "$effective"); then
+    rm -f -- "$effective"
+    fail "cannot check the decision cards: $data"
+  fi
+  if [ -n "$missing" ]; then
+    rm -f -- "$effective"
+    fail "${missing//$'\n'/; }"
   fi
   json=$(jq -c . "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
   rm -f -- "$effective"

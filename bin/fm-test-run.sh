@@ -450,7 +450,7 @@ family_for_basename() {
       printf '%s\n' afk
       ;;
     fm-bearings-board-layout.test.sh|fm-bearings-board-render.test.sh|\
-    fm-bearings-snapshot.test.sh|fm-contributions.test.sh|\
+    fm-bearings-snapshot.test.sh|fm-board-card-front.test.sh|fm-contributions.test.sh|\
     fm-fleet-snapshot-view.test.sh|fm-home-summary-refresh.test.sh)
       printf '%s\n' snapshot-bearings
       ;;
@@ -1308,6 +1308,12 @@ families_for_changed_path() {
       ;;
   esac
   case "$path" in
+    bin/fm-bearings-board.sh|bin/fm-decision-brief-lib.sh|.agents/skills/bearings/assets/board-template.html|\
+    tests/assets/board-render-harness.mjs|tests/board-card-front/*)
+      printf '%s\n' "__script__:fm-board-card-front.test.sh"
+      ;;
+  esac
+  case "$path" in
     tests/fm-backend-herdr-eventwait.test.py)
       printf '%s\n' real-herdr-gated
       printf '%s\n' backend-dispatch
@@ -1316,7 +1322,7 @@ families_for_changed_path() {
       # The runner, lint and isolation proof all source it.
       printf '%s\n' pure-contract-unit
       ;;
-    tests/host-test-slot/*|tests/privacy-check/*|tests/bearings-board-layout/*) ;;
+    tests/host-test-slot/*|tests/privacy-check/*|tests/bearings-board-layout/*|tests/board-card-front/*) ;;
     tests/*.test.sh)
       # A single test file change selects only that script via basename family
       # resolution in the caller; emit a marker family of __script__

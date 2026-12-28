@@ -29,7 +29,7 @@
           {
             "value": "backoff",
             "label": "Exponential backoff",
-            "consequence": "CONSEQ-1A Gentler on the API."
+            "consequence": "CONSEQ-1A Gentler on the API, see https://example.com/conseq."
           },
           {
             "value": "fixed",
