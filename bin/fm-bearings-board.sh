@@ -89,6 +89,10 @@
 # each one `missing-card: <home>/<task>`; a call blocked on other work needs no
 # card. One task id found in two homes refuses and names both.
 #
+# ANSWERS ON A CARD. build gives a card the replies stored for its task by
+# `fm-procevent-lavish.sh reply --card`, as `replies: [{at, text}]`, never taken
+# from the payload, and removes the stored replies of every card no longer shown.
+#
 # BEFORE AND AFTER. Every decision card carries non-empty `today` (what happens
 # now) and `after` (what happens once the recommended option is picked) strings,
 # which the page shows side by side. A card missing either is refused by its key
@@ -158,6 +162,7 @@ FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FM_HOME="${FM_HOME:-$FM_ROOT}"
 DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
+REPLY_DIR="$STATE/board-replies"
 PIN_FILE="$STATE/bearings-board.pin"
 PIN_PREFIX=bearings-board-page-
 
@@ -611,8 +616,40 @@ stored_briefs() {  # <data.json>
 # option order, text box and the standard reconcile choice.
 # Doing it here makes each one a property of the board rather than of the composer's
 # memory; the validator prevents duplicate decision options.
+# The task ids a card answers for: its key, and a merge card's task.
+CARD_IDS_JQ='def card_ids: [.key] + (if .type == "merge"
+  then [(.task_id // empty | tostring), (.key | ltrimstr("merge."))] else [] end) | unique;'
+
+# The replies kept for each task, as one {task-id: [{at, text}]} document.
+stored_replies() {
+  local file id entries all='{}'
+  for file in "$REPLY_DIR"/*.jsonl; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    id=${file##*/}
+    id=${id%.jsonl}
+    entries=$(jq -R -c 'fromjson?
+      | select(type == "object" and (.text | type) == "string" and (.at | type) == "string"
+          and (.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")))
+      | {at, text:(.text | gsub("[\\x00-\\x08\\x0b-\\x1f\\x7f]"; "") | .[0:4000] | sub("\\s+$"; ""))}
+      | select(.text != "")' "$file" | jq -s -c .) || continue
+    all=$(jq -c --arg id "$id" --argjson entries "$entries" '.[$id] = $entries' <<< "$all") || return 1
+  done
+  printf '%s\n' "$all"
+}
+
+# A reply leaves with its card.
+prune_replies() {  # <effective-payload-json>
+  local file id shown
+  shown=$(printf '%s' "$1" | jq -r "$CARD_IDS_JQ"' .captains_call[] | card_ids[]') || return 0
+  for file in "$REPLY_DIR"/*.jsonl; do
+    [ -f "$file" ] || continue
+    id=${file##*/}
+    grep -Fxq -- "${id%.jsonl}" <<< "$shown" || rm -f -- "$file"
+  done
+}
+
 effective_payload() {  # <data.json> <dest.json> <verdicts>
-  local data=$1 dest=$2 verdicts=$3 landed_keys key reason drop='' tmp owners briefs conflicts
+  local data=$1 dest=$2 verdicts=$3 landed_keys key reason drop='' tmp owners briefs conflicts replies
   landed_keys=$(jq -r '
     def version_parts: split(".") | map(tonumber);
     . as $payload
@@ -644,13 +681,17 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
   owners=$(jq -R -s 'split("\n") | map(split("\t") | select(.[0] == "owner") | {key:.[1], value:.[2]})
     | from_entries' "$verdicts") || return 1
   briefs=$(stored_briefs "$data") || return 1
-  jq --argjson dropped "$tmp" --argjson briefs "$briefs" --argjson owners "$owners" '
+  replies=$(stored_replies) || return 1
+  jq --argjson dropped "$tmp" --argjson briefs "$briefs" --argjson owners "$owners" \
+    --argjson replies "$replies" "$CARD_IDS_JQ"'
     .captains_call = [
       .captains_call[]
       | . as $card
       | select(($dropped | index($card.key)) == null)
-      | del(.owner)
+      | del(.owner, .replies)
       | if $owners[.key] != null then .owner = $owners[.key] else . end
+      | ([card_ids[] | $replies[.] // empty] | add // [] | sort_by(.at)) as $said
+      | if ($said | length) > 0 then .replies = $said else . end
       | if .type == "decision" and ($briefs[.key] != null)
         then .brief = $briefs[.key] else . end
       | if .type == "decision" and (.brief != null)
@@ -771,6 +812,7 @@ command_build() {
     fail "cannot publish the board"
   fi
   printf 'board: %s\n' "$board"
+  prune_replies "$extracted"
 
   command -v lavish-axi >/dev/null 2>&1 || fail "lavish-axi is not installed"
   sid=$("$SCRIPT_DIR/fm-procevent-lavish.sh" source-id "$board") \

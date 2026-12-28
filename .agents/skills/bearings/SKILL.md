@@ -143,6 +143,7 @@ Route the non-decision keys yourself:
 - `merge.<task-id>` is the captain's explicit merge order; follow the merge ruling below.
 - `dispatch.charted` carries comma-separated task ids the captain picked to start now; verify each id against the current backlog - still queued, blocker and time gate actually clear - then dispatch through the normal lifecycle, and report any id that no longer qualifies instead of forcing it.
 
+When you answer him about a card on the page, name it in the reply, `bin/fm-procevent-lavish.sh reply <board> --agent-reply-file <file> --for-result <source-id> <seq> --card <task-id>` (repeatable), then run the plain build so the answer shows on that card, not only in the side box.
 After handling, rebuild the board from a fresh snapshot with a plain `build <data.json>`, never `--asked`, so acted-on items leave Captain's Call, and echo every action taken in chat so the board and chat never diverge silently.
 A plain build refreshes an open page in place and leaves an ended page closed, so run it too when the wake says he ended the page, which closes the pinned row.
 

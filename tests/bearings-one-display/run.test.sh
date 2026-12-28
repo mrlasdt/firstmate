@@ -424,6 +424,7 @@ SH
   run_procevent "$home" register lavish "$sid" -- "$stub" >/dev/null || fail "could not register $sid"
   in_home "$home" fm-captain-hold.sh bind "$sid" >/dev/null || fail "could not bind $sid"
   run_procevent "$home" start "$sid" >"$home/$sid.out" 2>&1 || fail "$sid did not run: $(cat "$home/$sid.out")"
+  run_procevent "$home" retire "$sid" >/dev/null 2>&1 || true
 }
 
 records() {  # <home> <task-id>
@@ -469,6 +470,88 @@ test_an_id_open_in_two_mates_is_applied_to_neither() {
   pass "an id open in two mate homes is applied to neither"
 }
 
+# --- Slice 4: an answer from firstmate shows on its card ---
+
+reply() {  # <home> <text> <args...>
+  local home=$1 sid
+  printf '%s' "$2" > "$home/reply.md"
+  shift 2
+  sid=$(run_lavish_source_id "$home" "$(board_page "$home")")
+  mkdir -p "$home/state/procevent-inbox"
+  printf 'fixture\n' > "$home/state/procevent-inbox/$sid.1.result"
+  printf 'lavish\n' > "$home/state/procevent-inbox/$sid.1.adapter"
+  chmod 0600 "$home/state/procevent-inbox/$sid.1.result" "$home/state/procevent-inbox/$sid.1.adapter"
+  PATH="$home/fakebin:$PATH" FM_HOME="$home" FM_STATE_OVERRIDE="$home/state" \
+    FM_PROCEVENT_CLAIM_ROOT="$home/procevent-claims" LAVISH_AXI_STATE_DIR="$home/lavish-state" \
+    LAVISH_FAKE_STATE="$home/lavish-state" LAVISH_FAKE_VERSION=0.1.90 \
+    "$ROOT/bin/fm-procevent-lavish.sh" reply "$(board_page "$home")" \
+    --agent-reply-file "$home/reply.md" --for-result "$sid" 1 "$@"
+}
+
+test_a_reply_shows_on_its_card() {
+  local home data out text
+  home=$(new_home reply)
+  data="$home/payload.json"
+  hold "$home" call-one
+  hold "$home" call-two
+  write_cards "$data" "$(card call-one)" "$(card call-two)"
+  jq '.captains_call[1].replies = [{at:"2026-12-01T00:00:00Z",text:"composer invention"}]' \
+    "$data" > "$data.new" && mv "$data.new" "$data"
+  must_build "$home" "$data" --asked
+  [ "$(card_field "$home" call-two .replies)" = null ] || fail "a composed reply reached the page"
+
+  text='It is <img src=x onerror=alert(1)> **safe**: see https://example.com/why'
+  FM_SNAPSHOT_NOW=2026-12-18T02:00:00Z
+  out=$(reply "$home" "$text" --card call-one 2>&1) || fail "the reply was refused: $out"
+  FM_SNAPSHOT_NOW=2026-12-22T03:00:00Z
+  grep -q '^reply ' "$home/lavish-state/calls" || fail "the side box post was dropped"
+
+  must_build "$home" "$data"
+  [ "$(card_field "$home" call-one '.replies | length')" = 1 ] || fail "the card carries no reply"
+  [ "$(card_field "$home" call-two .replies)" = null ] || fail "the reply reached another card"
+  out=$(render "$home")
+  printf '%s' "$out" | jq -e --arg text "$text" '.cards[0].replies
+      == [{label:"answer from firstmate · 18 Dec 09:00 VN", text:$text}]
+    and .cards[1].replies == [] and (.links | index("https://example.com/why")) != null' >/dev/null \
+    || fail "the card does not draw the answer as text: $out"
+  pass "an answer from firstmate shows on its card with the VN time"
+}
+
+test_a_failed_post_stores_nothing() {
+  local home data out
+  home=$(new_home reply-failed)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+
+  if out=$(LAVISH_FAKE_REPLY_RC=1 reply "$home" 'never sent' --card call-one 2>&1); then
+    fail "a refused post was reported as sent: $out"
+  fi
+  must_build "$home" "$data"
+  [ "$(card_field "$home" call-one .replies)" = null ] || fail "a refused post still shows on the card"
+  pass "a failed post stores nothing"
+}
+
+test_a_reply_leaves_with_its_card() {
+  local home data out
+  home=$(new_home reply-gone)
+  data="$home/payload.json"
+  hold "$home" call-one
+  hold "$home" call-two
+  write_cards "$data" "$(card call-one)" "$(card call-two)"
+  must_build "$home" "$data" --asked
+  out=$(reply "$home" 'for the first card' --card call-one 2>&1) || fail "the reply was refused: $out"
+
+  hold "$home" call-one --until 2026-12-25
+  must_build "$home" "$data"
+  [ "$(board_keys "$home")" = call-two ] || fail "the set-aside card stayed: $(board_keys "$home")"
+  hold "$home" call-one
+  must_build "$home" "$data"
+  [ "$(card_field "$home" call-one .replies)" = null ] || fail "a removed card's reply came back"
+  pass "a reply is removed with its card"
+}
+
 test_a_plain_rebuild_never_reopens_an_ended_page
 test_asking_for_the_page_reopens_it
 test_rebuilds_keep_one_pinned_row
@@ -483,3 +566,6 @@ test_a_home_that_cannot_be_read_keeps_its_cards
 test_one_id_open_in_two_homes_is_refused
 test_an_answer_reaches_the_owning_mate
 test_an_id_open_in_two_mates_is_applied_to_neither
+test_a_reply_shows_on_its_card
+test_a_failed_post_stores_nothing
+test_a_reply_leaves_with_its_card
