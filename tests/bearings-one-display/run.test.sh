@@ -275,9 +275,144 @@ test_a_rebuild_keeps_an_unqueued_pick() {
   pass "a rebuild keeps a selected, unqueued pick"
 }
 
+# --- Slice 2: the cards are checked against every home ---
+
+test_a_call_closed_in_a_mate_home_is_dropped() {
+  local home data mate
+  home=$(new_home closed-in-mate)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  hold "$home" main-call
+  hold "$mate" mate-done
+  hold "$mate" mate-open
+  in_home "$mate" fm-tasks-axi.sh "done" mate-done >/dev/null
+  ledger "$mate"
+  write_cards "$data" "$(card main-call)" "$(card mate-done)" "$(card mate-open)"
+  jq '.captains_call[].owner = "composer-guess"' "$data" > "$data.new" && mv "$data.new" "$data"
+
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = "main-call mate-open" ] \
+    || fail "a call closed in its own home kept its card: $(board_keys "$home") $ERR"
+  assert_contains "$ERR" "dropped-landed-card: mate-done (no longer an open captain call)" "the drop was not named: $ERR"
+  [ "$(card_field "$home" main-call .owner)" = '"main"' ] || fail "the main card has the wrong owner"
+  [ "$(card_field "$home" mate-open .owner)" = '"harbor"' ] || fail "the mate card has the wrong owner"
+  pass "a call closed in a mate home is dropped and each card names its owner"
+}
+
+test_a_merge_card_for_a_merged_pull_request_is_dropped() {
+  local home data mate
+  home=$(new_home merged)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  in_home "$home" fm-tasks-axi.sh add main-ship "Ship it" --repo sample >/dev/null
+  in_home "$home" fm-tasks-axi.sh "done" main-ship --pr https://github.com/example/sample/pull/27 >/dev/null
+  in_home "$mate" fm-tasks-axi.sh add mate-ship "Ship it too" --repo sample >/dev/null
+  in_home "$mate" fm-tasks-axi.sh "done" mate-ship --pr https://github.com/example/sample/pull/28 >/dev/null
+  ledger "$mate"
+  write_cards "$data" "$(merge_card other-task 27)" "$(merge_card mate-ship 99)" \
+    "$(merge_card third-task 28)" "$(merge_card still-open 30)"
+
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = "merge.still-open" ] \
+    || fail "a merge card stayed for merged work: $(board_keys "$home") $ERR"
+  assert_contains "$ERR" "dropped-landed-card: merge.other-task" "the merged drop was not named: $ERR"
+  pass "a merge card for a merged pull request is dropped in every home"
+}
+
+test_a_call_set_aside_to_a_date_waits_for_it() {
+  local home data mate
+  home=$(new_home parked)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  hold "$home" main-parked --until 2026-12-25
+  hold "$mate" mate-parked --until 2026-12-25
+  ledger "$mate"
+  write_cards "$data" "$(card main-parked)" "$(card mate-parked)"
+
+  must_build "$home" "$data" --asked
+  [ -z "$(board_keys "$home")" ] || fail "a call set aside to Friday is still on the board: $(board_keys "$home")"
+  assert_contains "$ERR" "dropped-landed-card: main-parked (set aside until 2026-12-25)" "the date was not named: $ERR"
+
+  FM_SNAPSHOT_NOW=2026-12-26T03:00:00Z
+  ledger "$mate"
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = "main-parked mate-parked" ] \
+    || fail "a call did not come back after its date: $(board_keys "$home") $ERR"
+  FM_SNAPSHOT_NOW=2026-12-22T03:00:00Z
+  pass "a call set aside to a date stays off the board until then"
+}
+
+test_an_open_call_without_a_card_stops_the_build() {
+  local home data mate page
+  home=$(new_home missing)
+  data="$home/payload.json"
+  page=$(board_page "$home")
+  mate=$(new_mate "$home" harbor)
+  hold "$home" main-call
+  in_home "$home" fm-tasks-axi.sh add blocker "Do first" --repo sample >/dev/null
+  hold "$home" main-blocked
+  in_home "$home" fm-tasks-axi.sh block main-blocked --by blocker >/dev/null
+  ledger "$mate"
+  write_cards "$data" "$(card main-call)"
+  must_build "$home" "$data" --asked
+  cp "$page" "$home/before.html"
+
+  hold "$mate" mate-call
+  ledger "$mate"
+  build "$home" "$data"
+  [ "$RC" -eq 1 ] || fail "an open mate call without a card did not stop the build ($RC): $OUT"
+  assert_contains "$ERR" "missing-card: harbor/mate-call" "the missing card was not named: $ERR"
+  assert_not_contains "$ERR" "missing-card: main/main-blocked" "a blocked call was reported missing: $ERR"
+  assert_not_contains "$ERR" "$PAGE_ROW" "the page's own row was reported missing: $ERR"
+  cmp -s "$home/before.html" "$page" || fail "a refused build still changed the page"
+
+  write_cards "$data"
+  build "$home" "$data"
+  assert_contains "$ERR" "missing-card: main/main-call" "a missing main card was not named: $ERR"
+  pass "an open call without a card stops the build before the page"
+}
+
+test_a_home_that_cannot_be_read_keeps_its_cards() {
+  local home data
+  home=$(new_home unreadable)
+  data="$home/payload.json"
+  new_mate "$home" harbor >/dev/null
+  write_cards "$data" "$(card mate-unknown)"
+
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = "mate-unknown" ] || fail "a card was hidden on doubt: $ERR"
+  assert_contains "$ERR" "coverage-unknown: harbor" "the unreadable home was not named: $ERR"
+  pass "an unreadable mate home keeps its cards and is named"
+}
+
+test_one_id_open_in_two_homes_is_refused() {
+  local home data mate
+  home=$(new_home twice)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  hold "$home" same-call
+  hold "$mate" same-call
+  ledger "$mate"
+  write_cards "$data" "$(card same-call)"
+
+  build "$home" "$data" --asked
+  [ "$RC" -ne 0 ] || fail "one id open in two homes was accepted"
+  assert_contains "$ERR" "same-call" "the refusal did not name the task: $ERR"
+  assert_contains "$ERR" "main" "the refusal did not name the first home: $ERR"
+  assert_contains "$ERR" "harbor" "the refusal did not name the second home: $ERR"
+  assert_absent "$(board_page "$home")" "a refused build still wrote the page"
+  pass "one id open in two homes is refused and names both"
+}
+
 test_a_plain_rebuild_never_reopens_an_ended_page
 test_asking_for_the_page_reopens_it
 test_rebuilds_keep_one_pinned_row
 test_a_row_he_closed_stays_closed_until_he_asks
 test_a_plain_rebuild_of_an_open_page_only_writes_the_file
 test_a_rebuild_keeps_an_unqueued_pick
+test_a_call_closed_in_a_mate_home_is_dropped
+test_a_merge_card_for_a_merged_pull_request_is_dropped
+test_a_call_set_aside_to_a_date_waits_for_it
+test_an_open_call_without_a_card_stops_the_build
+test_a_home_that_cannot_be_read_keeps_its_cards
+test_one_id_open_in_two_homes_is_refused

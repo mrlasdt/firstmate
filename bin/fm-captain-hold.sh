@@ -34,7 +34,7 @@
 #   fm-captain-hold.sh binding <source-id>
 #   fm-captain-hold.sh complete <origin-id> (--none | <task-id>...)
 #   fm-captain-hold.sh verify <origin-id>
-#   fm-captain-hold.sh open <task-id> [--identity] [--until] [--distinguish-absent]
+#   fm-captain-hold.sh open <task-id> [--identity] [--until] [--distinguish-absent] [--archived]
 #   fm-captain-hold.sh diverged
 #   fm-captain-hold.sh reconcile list
 #   fm-captain-hold.sh reconcile close <task-id> --evidence-file <path>
@@ -207,7 +207,7 @@
 # and no keyed status decision may be open.
 # `complete` and `verify` also read an entry that markdown Done retention moved
 # into the configured Done archive, where it counts only through a recorded
-# resolution; no other subcommand reads the archive.
+# resolution; the only other archive reader is `open --archived`.
 # Metadata compatibility: the attestation keeps the historical
 # `decisions_reviewed=1` and `decision_keys=` keys, and an inventory entry that
 # names no existing task resolves through the legacy `<origin>-decision-<entry>`
@@ -230,6 +230,9 @@
 # treat "cannot tell" as its own case instead of as a no. With
 # `--distinguish-absent`, an absent local task returns 3 instead of 1; a home
 # with no backlog file counts as absent, because it records no captain calls.
+# With `--archived`, a task found only in the markdown Done archive returns 1, so
+# the bearings board can tell a call closed long ago from one this home never
+# had.
 # It prints nothing on these predicate results and mutates nothing, unless
 # `--identity` asks it to print this call's
 # LIFECYCLE identity, which it does on an exit 0 only. That identity - the
@@ -1051,9 +1054,10 @@ refuse_self_inventory() {
 #
 # Done retention moves closed markdown rows into the configured archive, which
 # tasks-axi show never reads, so an answered call a scout attested would read as
-# absent once retention ran. Only the completion gate consults the archive: an
-# archived row is closed, so it can satisfy the gate solely through a recorded
-# resolution, and every mutating path keeps seeing it as absent.
+# absent once retention ran. Only the completion gate and `open --archived`
+# consult the archive: an archived row is closed, so it can satisfy the gate
+# solely through a recorded resolution, and every mutating path keeps seeing it
+# as absent.
 
 # The [markdown] archive key tasks-axi would honour, resolved with tasks-axi's
 # own source precedence: the backlog root's .tasks.toml first, then the
@@ -2592,12 +2596,14 @@ EOF
 # printed to stderr, because a mechanical closer must never read "cannot tell"
 # as permission to close.
 command_open() {  # <task-id> [--identity] [--until] [--distinguish-absent]
-  local id='' identity=0 print_until=0 hold_until distinguish_absent=0 data state root file backend show shown_body
+  local id='' identity=0 print_until=0 hold_until distinguish_absent=0 archived=0 data state root file backend show shown_body
+  local status=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --identity) identity=1 ;;
       --until) print_until=1 ;;
       --distinguish-absent) distinguish_absent=1 ;;
+      --archived) archived=1 ;;
       -*) usage >&2; exit 2 ;;
       *)
         [ -z "$id" ] || { usage >&2; exit 2; }
@@ -2653,6 +2659,11 @@ command_open() {  # <task-id> [--identity] [--until] [--distinguish-absent]
     return 1
   fi
   if [ "$FM_BACKLOG_ROW_RESULT" = not_found ]; then
+    if [ "$archived" = 1 ] && [ "$backend" = markdown ]; then
+      task_show_archived "$id" || status=$?
+      [ "$status" -ne 0 ] || return 1
+      [ "$status" -ne 124 ] || exit 2
+    fi
     [ "$distinguish_absent" = 0 ] || return 3
     return 1
   fi

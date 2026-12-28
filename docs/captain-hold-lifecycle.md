@@ -372,37 +372,42 @@ A declaration that can no longer settle is removed, and the observer prints one 
 A successful settlement prints nothing, so it causes no wake.
 `tests/fm-contributions.test.sh` exercises merged and unmerged closure, default-off behavior, unrelated work, superseded declarations, away deferral, busy-task deferral, follow-up links, closure reports for a task with two closed PRs, and interrupted settlement.
 
-## Card hygiene: a landed subject is not a live call
+## Card hygiene: the cards match the open calls of every home
 
-`bin/fm-bearings-board.sh build` cross-checks every `decision` card before it publishes and drops stale subjects rather than trusting the composed inventory alone.
+`bin/fm-bearings-board.sh build` checks the composed cards against one snapshot of every home before it publishes, rather than trusting the composed inventory and one home's task list.
 
-Three checks run, all on exact identity and none on prose:
+Every check uses exact identity and none reads prose:
 
-- The card's key is the captain-held task id, so `bin/fm-captain-hold.sh open --distinguish-absent` is asked whether that task is still an open captain call.
-  - Exit 1 means the task is present but closed, or no longer held for the captain, and drops the card.
+- The card's key is the task id (a merge card names it in `task_id`), so `bin/fm-captain-hold.sh open --distinguish-absent --until` is asked in the home that records the task: the main home or a second mate's.
+  - Exit 0 with a future hold date means he set the call aside, and drops the card until that date.
+  - Exit 1 means the task is present but closed, or no longer held for the captain, and drops a decision card.
   - Exit 2 means the answer could not be established, and keeps the card.
-  - Exit 3 means the task is absent from the main backlog, which includes a home carrying no backlog file at all, and keeps the card.
+  - Exit 3 means the task is not in that home; a task in no home is looked for in each Done archive (`open --archived`), and keeps its card when it is nowhere.
 
-  Exits 2 and 3 keep the card because a card wrongly shown is recoverable and a call wrongly hidden is not.
+  Exit 2 and a task found nowhere keep the card because a card wrongly shown is recoverable and a call wrongly hidden is not.
 - The payload's own `landed` rows are the recently-landed artifacts.
   A decision card whose task id or `pr_url` appears among them has already shipped its subject, so it drops.
 - A version decision can carry a structured `subject` with an artifact and numeric three-part version.
   A landed row carrying the same artifact at that version or a newer one supersedes the card without parsing prose.
+- A merge card drops when its pull request or task is among the landed rows of any home.
+
+The check also runs the other way: a call open for him now in any home, in bucket `live` or `aged`, with no card stops the build before the page changes and is named `missing-card: <home>/<task>`.
+One task id found in two homes refuses and names both.
 
 ### Dropped and kept cards
 
 Dropped cards are named on stderr as `dropped-landed-card:` lines, so a rebuild states what it removed rather than quietly shrinking Captain's Call.
 The landing procedure requires one immediate board rebuild to remove already-stale merged-PR and superseded-version cards without a committed migration or change-worktree state mutation.
 A subject whose state cannot be established is kept, because a wrongly shown card is safer than a wrongly hidden call.
+A second mate home that cannot be read, or whose summary list was cut, keeps its cards and is named `coverage-unknown: <home>`.
 The validator's reservation scope must equal the adapter's reconcile-classification scope.
 That scope is all card types, because the captured payload carries no card type.
 
 ### Remote-secondmate cards
 
-Owner-aware routing for remote-secondmate decision cards is tracked separately.
-That follow-up must query landedness and route reconciliation in the authoritative secondmate home while honoring the remote and local consistency principle.
-Until then, an absent main-home task passes through this hygiene check unchanged.
-Its Reconcile selection remains announced but cannot create a main-home request, because the main intake refuses an absent task.
+A remote second mate's calls are checked only from the summary it published.
+Owner-aware routing of answers and reconciliation to a remote home is tracked separately and must honor the remote and local consistency principle.
+Until then, its Reconcile selection remains announced but cannot create a main-home request, because the main intake refuses an absent task.
 For a main-home call, the reconcile option is the recovery path for whatever still slips through.
 
 ## Structured read surfaces
