@@ -404,6 +404,71 @@ test_one_id_open_in_two_homes_is_refused() {
   pass "one id open in two homes is refused and names both"
 }
 
+# --- Slice 3: an answer for a mate's call reaches that mate ---
+
+# Capture one board answer for <key> through a source bound to the main intake.
+capture_answer() {  # <home> <source-id> <key>
+  local home=$1 sid=$2 stub="$1/$2.sh"
+  cat > "$stub" <<SH
+#!/usr/bin/env bash
+cat <<'OUT'
+session:
+  status: feedback
+  session_ended: false
+prompts[1]{tag,text,prompt}:
+  "choice","yes","Context data: {\"schema\":\"fm-bearings-answer.v1\",\"question\":\"$3\",\"selection\":\"yes\",\"note\":\"\"}"
+OUT
+SH
+  chmod +x "$stub"
+  fm_test_track_procevent_home "$home" "$home/procevent-claims"
+  run_procevent "$home" register lavish "$sid" -- "$stub" >/dev/null || fail "could not register $sid"
+  in_home "$home" fm-captain-hold.sh bind "$sid" >/dev/null || fail "could not bind $sid"
+  run_procevent "$home" start "$sid" >"$home/$sid.out" 2>&1 || fail "$sid did not run: $(cat "$home/$sid.out")"
+}
+
+records() {  # <home> <task-id>
+  in_home "$1" fm-tasks-axi.sh show "$2" --full | grep -o 'Resolution recorded by' | wc -l | tr -d ' '
+}
+
+test_an_answer_reaches_the_owning_mate() {
+  local home mate
+  home=$(new_home mate-answer)
+  mate=$(new_mate "$home" harbor)
+  hold "$mate" mate-call
+  cp "$mate/data/backlog.md" "$home/mate.before"
+  cp "$home/data/backlog.md" "$home/main.before"
+
+  capture_answer "$home" lavish-000000000000aaaa mate-call
+  cmp -s "$home/mate.before" "$mate/data/backlog.md" || fail "with the switch off the mate task changed"
+  cmp -s "$home/main.before" "$home/data/backlog.md" || fail "with the switch off the main list changed"
+
+  printf 'on\n' > "$home/config/board-mate-answers"
+  capture_answer "$home" lavish-000000000000bbbb mate-call
+  [ "$(records "$mate" mate-call)" = 1 ] \
+    || fail "the answer did not reach the mate: $(cat "$home/lavish-000000000000bbbb.out")"
+  assert_contains "$(in_home "$mate" fm-tasks-axi.sh show mate-call --full)" "state: done" "the mate call stayed open"
+  cmp -s "$home/main.before" "$home/data/backlog.md" || fail "the main list changed"
+
+  capture_answer "$home" lavish-000000000000cccc mate-call
+  [ "$(records "$mate" mate-call)" = 1 ] || fail "the same answer was recorded twice"
+  pass "a board answer for a mate's call reaches that mate once, only when switched on"
+}
+
+test_an_id_open_in_two_mates_is_applied_to_neither() {
+  local home first second
+  home=$(new_home two-mates)
+  first=$(new_mate "$home" harbor)
+  second=$(new_mate "$home" lantern)
+  hold "$first" shared-call
+  hold "$second" shared-call
+  printf 'on\n' > "$home/config/board-mate-answers"
+
+  capture_answer "$home" lavish-000000000000dddd shared-call
+  [ "$(records "$first" shared-call)" = 0 ] || fail "an ambiguous answer was applied to the first mate"
+  [ "$(records "$second" shared-call)" = 0 ] || fail "an ambiguous answer was applied to the second mate"
+  pass "an id open in two mate homes is applied to neither"
+}
+
 test_a_plain_rebuild_never_reopens_an_ended_page
 test_asking_for_the_page_reopens_it
 test_rebuilds_keep_one_pinned_row
@@ -416,3 +481,5 @@ test_a_call_set_aside_to_a_date_waits_for_it
 test_an_open_call_without_a_card_stops_the_build
 test_a_home_that_cannot_be_read_keeps_its_cards
 test_one_id_open_in_two_homes_is_refused
+test_an_answer_reaches_the_owning_mate
+test_an_id_open_in_two_mates_is_applied_to_neither

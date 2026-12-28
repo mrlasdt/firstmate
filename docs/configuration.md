@@ -12,7 +12,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), [freshness gate](#freshness-gate-configfm-ask-freshness), and [Calm preference](#calm-preference-configcalm) |
-| Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) and [quiet secondmates](#quiet-secondmates-configquiet-secondmates) |
+| Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd), [board answers for a second mate](#board-answers-for-a-second-mate-configboard-mate-answers) and [quiet secondmates](#quiet-secondmates-configquiet-secondmates) |
 | Keeping personal and work details out of pushes and commit identities | [Private words](#private-words-configprivate-words) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
 | Replies on GitHub issues the home opened | Enable [`config/contribution-issue-replies`](#issue-replies-configcontribution-issue-replies) only if you accept the prompt injection risk of letting anyone, including untrusted non-maintainers, wake the agent with a reply. |
@@ -1014,6 +1014,15 @@ With the file absent, bare option selections remain accepted, blank labels remai
 No existing setting enables this behavior.
 The flag is used only for answer words, takes effect on the next command, and is not inherited by secondmate homes.
 Removing it restores the default intake without rewriting existing records.
+
+## Board answers for a second mate (config/board-mate-answers)
+
+The local, gitignored `config/board-mate-answers` file in the main home lets an answer tapped on a captured review page, such as the bearings board, reach the second mate that owns the call.
+Write the word `on` to enable it; with the file absent or holding anything else, such an answer closes nothing and is only announced, as before.
+When this home's keyed-answer intake has no task by that id, the same answer line goes to the own `bin/fm-captain-hold.sh answers` of the one local second mate home, listed in `data/secondmates.md`, where that id is an open captain call.
+No home, two homes, or a remote second mate leaves the answer announced and nothing changed.
+A reconcile choice for a second mate's call is still refused and announced.
+The switch takes effect on the next captured answer and is not inherited by secondmate homes.
 
 ## PR hold settlement (config/hold-pr-settle)
 
