@@ -84,13 +84,6 @@ check_payload() { # <name> <jq expr>
 }
 check_payload "payload.recommended_option_first_and_reconcile_last" \
   '[.captains_call[2].options[].value] == ["alias","rename","reconcile"]'
-check_payload "payload.full_options_filled_from_the_write_up_in_card_order" \
-  '.captains_call[2].full_options == [{label:"Alias both",text:"CONSEQ-3B Safe, clutter."},{label:"Rename",text:"CONSEQ-3A Clean but breaking."}]'
-jq '.captains_call[0].full_options = [{label:"Mine",text:"kept"}]' "$HERE/fixture.json" > "$TMP_ROOT/own.json"
-plain_build "$TMP_ROOT/own.json" >/dev/null 2>&1
-check_payload "payload.full_options_from_the_payload_are_kept" \
-  '.captains_call[0].full_options == [{label:"Mine",text:"kept"}]'
-plain_build "$HERE/fixture.json" >/dev/null 2>&1
 
 if ! command -v chrome-devtools-axi >/dev/null 2>&1; then
   echo "skip: chrome-devtools-axi not found (browser layout checks not run)"
@@ -136,13 +129,15 @@ check "layout.options_then_reconcile_then_text_box_then_queue_then_more_details_
 check "layout.text_box_on_every_decision_card" '[.cards[0:4][] | .noteVisible] | all'
 check "layout.more_details_closed_then_lists_each_option_in_full" \
   '[.cards[0:3][] | .moreClosedOnLoad and .moreOpensWithOptions] | all'
-check "links.clickable_on_the_card" \
-  '["https://example.com/about","https://example.com/today","https://example.com/doc"] - [.anchors[] | select(.target == "_blank") | .href] == []'
+check "links.clickable_wherever_an_address_appears" \
+  '["about","hint","today","doc","pull/7"] - [.anchors[] | select(.target == "_blank") | .href | ltrimstr("https://example.com/")] == []'
+check "links.a_click_inside_an_option_does_not_pick_it" \
+  '.linkPicks == false and .labelPicks == true'
 check "links.only_http_and_payload_html_never_injected" \
   '([.anchors[] | select(.href | test("^https?://") | not)] | length) == 0 and (.injected | not)'
 check "answers.same_bytes_as_the_intake_reads" \
-  '.answers == ["{\"schema\":\"fm-bearings-answer.v1\",\"question\":\"d1\",\"selection\":\"reconcile\",\"note\":\"typed note\",\"close\":\"release\"}",
-                "{\"schema\":\"fm-bearings-answer.v1\",\"question\":\"d4\",\"selection\":\"yes\",\"note\":\"\"}"]'
+  '.answers == ["{\"schema\":\"fm-bearings-answer.v1\",\"question\":\"d1\",\"selection\":\"reconcile\",\"note\":\"typed note\",\"close\":\"release\",\"brief_opens\":{\"more_details\":1}}",
+                "{\"schema\":\"fm-bearings-answer.v1\",\"question\":\"d4\",\"selection\":\"yes\",\"note\":\"\",\"brief_opens\":{\"more_details\":0}}"]'
 
 $AXI emulate --color-scheme dark --viewport "1280x900" >/dev/null 2>&1
 $AXI open "file://$BOARD_FILE" >/dev/null 2>&1

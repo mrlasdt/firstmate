@@ -12,7 +12,7 @@
         {
           "value": "backoff",
           "label": "Exponential backoff",
-          "hint": "h1"
+          "hint": "h1 https://example.com/hint"
         },
         {
           "value": "fixed",
@@ -107,7 +107,7 @@
       "type": "decision",
       "title": "S103 Rename the config key",
       "repo": "acme/cli",
-      "recommend_value": "rename",
+      "recommend_value": "alias",
       "options": [
         {
           "value": "rename",

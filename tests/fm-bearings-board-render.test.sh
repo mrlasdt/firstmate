@@ -316,7 +316,7 @@ test_a_decision_card_renders_its_write_up_in_more_details() {
   assert_briefed_card "$out" "a card carrying a write-up did not render it"
   printf '%s' "$out" | jq -e '.cards[0].answer == {
       "prompt":"Captain\u0027s Call answer - S116 Release timing: ship",
-      "data":{"schema":"fm-bearings-answer.v1","question":"sample-release","selection":"ship","note":"","close":"release"}}' \
+      "data":{"schema":"fm-bearings-answer.v1","question":"sample-release","selection":"ship","note":"","close":"release","brief_opens":{"more_details":0}}}' \
     >/dev/null || fail "the card queued a different answer: $out"
   pass "a decision card shows before and after and keeps its write-up in More details"
 }
@@ -342,6 +342,23 @@ test_a_card_without_a_write_up_shows_its_context_and_no_more_details() {
       and .more == null)
   ' >/dev/null || fail "a card with no write-up did not show its context on the card: $out"
   pass "a decision card with no write-up shows about, decide and hints on the card"
+}
+
+# Addresses end where a reader would end them: sentence punctuation, brackets and
+# backticks around one are not part of it, a parenthesis it opened is.
+test_addresses_link_without_their_surrounding_punctuation() {
+  local home out about
+  home=$(make_home link-trim)
+  about='see https://en.wikipedia.org/wiki/Race_(condition), `https://x.example/tick` [https://x.example/square] (https://x.example/round). https://x.example/bang!'
+  out=$(render_calls "$home" "$(jq -cn --arg about "$about" '[{key:"sample-links",type:"decision",repo:"sample",
+    title:"Links",about:$about,today:"a",after:"b",options:[{value:"yes",label:"Yes"}]}]')")
+  printf '%s' "$out" | jq -e --arg about "$about" '.error == "" and .cards[0].context[0].v == $about' \
+    >/dev/null || fail "linking changed the visible text: $out"
+  printf '%s' "$out" | jq -e '.links == [
+      "https://en.wikipedia.org/wiki/Race_(condition)", "https://x.example/tick",
+      "https://x.example/square", "https://x.example/round", "https://x.example/bang"]' \
+    >/dev/null || fail "an address was linked with the wrong end: $out"
+  pass "addresses link without their surrounding punctuation"
 }
 
 test_full_snapshot_question_reaches_the_rendered_decision() {
@@ -459,3 +476,4 @@ test_an_omitted_kind_keeps_the_existing_queued_rendering
 test_a_decision_card_renders_its_write_up_in_more_details
 test_the_stored_write_up_fills_a_card_that_carries_none
 test_a_card_without_a_write_up_shows_its_context_and_no_more_details
+test_addresses_link_without_their_surrounding_punctuation

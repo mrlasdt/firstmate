@@ -5,6 +5,7 @@
 // Usage: node board-render-harness.mjs <built-board.html>
 // Prints one JSON document:
 //   { stats:[{n,label}], captains_call:[text], underway:[{title,sub,badges}],
+//     links:[href of every address linked on a Captain's Call card],
 //     charted:[{title,sub,badges,pickable}], empty, more, error,
 //     cards:[{title, badges, context:[{k,v}], boxes:[{label,text}],
 //             options:[{label,hint,rec}], note, more:null|[{k,v}],
@@ -193,5 +194,6 @@ const cards = callNode.children
     };
   });
 
+const links = all(callNode, (c) => c.tagName === "a").map((a) => a.href);
 process.stdout.write(
-  JSON.stringify({ stats, captains_call, underway, charted, empty, more, error: errorText, cards }) + "\n");
+  JSON.stringify({ stats, captains_call, underway, charted, empty, more, error: errorText, cards, links }) + "\n");

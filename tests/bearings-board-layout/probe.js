@@ -38,11 +38,22 @@
     }
     out.cards.push(r);
   });
-  out.anchors = [...document.querySelectorAll(".bb-decision a")].map((a) => ({ href: a.getAttribute("href"), target: a.target }));
+  out.anchors = [...document.querySelectorAll(".bb-main a")].map((a) => ({ href: a.getAttribute("href"), target: a.target }));
   out.injected = !!document.querySelector(".bb-main img, .bb-more b, .bb-ctx b");
   window.__q = [];
   window.lavish = { queuePrompt: (p, c) => window.__q.push(c) };
   const f0 = cards[0].querySelector("form");
+  const option = f0.querySelector(".bb-opt"), pick = option.querySelector("input");
+  const link = option.querySelector(".bb-opt__hint a");
+  out.linkPicks = null;
+  if (link) {
+    link.target = "";
+    link.href = "#in-page";
+    link.click();
+    out.linkPicks = pick.checked;
+  }
+  option.querySelector(".bb-opt__label").click();
+  out.labelPicks = pick.checked;
   const rec = f0.querySelector("input[value=reconcile]");
   if (rec) rec.click();
   const n0 = f0.querySelector("input[name=note]");

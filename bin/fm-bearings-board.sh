@@ -61,9 +61,8 @@
 #
 # OPTION ORDER AND FULL OPTIONS. build puts a decision card's recommended option
 # first and keeps the other options in payload order. The page's More details
-# lists `full_options` ([{label, text}]) as "each option in full"; when a card
-# does not carry it, build fills it from the card's write-up (each option's label
-# and consequence, in card order).
+# lists each write-up option's label and consequence, in card order, as "each
+# option in full".
 #
 # DECISION WRITE-UPS. A decision card MAY carry `brief`, the full write-up of the
 # call (question, why it matters, background, each option's consequence, the
@@ -73,11 +72,14 @@
 # The write-up is stored with the
 # hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
 # decision card from that stored record by task id, replacing any copy the
-# composer attached. Whichever write-up a card ends up with, its recommendation
-# replaces the card's `recommend_value` (no recommendation clears it, and one the
-# card does not offer draws that card without a rec badge): every surface shows the one record, and
-# the composer need not carry it. A card with no stored write-up keeps whatever valid `brief` the
-# payload gave it. Only `decision` cards carry one.
+# composer attached. A card with no stored write-up keeps whatever valid `brief`
+# the payload gave it. Only `decision` cards carry one.
+# Whichever write-up a card ends up with owns its recommendation, so every
+# surface shows the one record. When it recommends an option the card offers,
+# the composer's `recommend_value` must name that same option, because `after`
+# describes that pick: build refuses a missing or different value, naming the
+# card key and both values. No recommendation clears `recommend_value`, and one
+# the card does not offer draws that card without a rec badge.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
 # option and a text box (`allow_freeform`), both set here so the guarantee does not depend on the composer's
@@ -190,9 +192,6 @@ validate_payload() {  # <data.json>
       and (optional_string("about"))
       and (optional_string("decide"))
       and (optional_string("detail"))
-      and ((has("full_options") | not)
-        or (.full_options | type == "array"
-          and ([.[] | type == "object" and (.label | nonempty_string) and (.text | type == "string")] | all)))
       and (optional_https_url("pr_url"))
       and optional_subject
       and (if has("subject") then .type == "decision" else true end)
@@ -351,11 +350,11 @@ stored_briefs() {  # <data.json>
 }
 
 # Drop every stale decision card, then give every surviving decision card its
-# option order, full options, text box and the standard reconcile choice.
+# option order, text box and the standard reconcile choice.
 # Doing it here makes each one a property of the board rather than of the composer's
 # memory; the validator prevents duplicate decision options.
 effective_payload() {  # <data.json> <dest.json>
-  local data=$1 dest=$2 landed_keys key reason drop='' tmp landed=0 briefs
+  local data=$1 dest=$2 landed_keys key reason drop='' tmp landed=0 briefs conflicts
   landed_keys=$(jq -c '
     def version_parts: split(".") | map(tonumber);
     . as $payload
@@ -393,28 +392,20 @@ effective_payload() {  # <data.json> <dest.json>
         then .brief = $briefs[.key] else . end
       | if .type == "decision" and (.brief != null)
         then
-          # The write-up owns the recommendation, so its text and the rec
-          # marker on an option can never name different answers.
+          # The write-up owns the recommendation, so its text, the rec marker
+          # on an option and the after box can never name different answers.
           (.brief.recommend_value) as $rec
           | if $rec == null then del(.recommend_value)
-            elif ([.options[].value] | index($rec)) != null then .recommend_value = $rec
-            else del(.recommend_value) | ._rec_mismatch = $rec
-            end
+            elif ([.options[].value] | index($rec)) == null
+            then del(.recommend_value) | ._rec_mismatch = $rec
+            elif .recommend_value != $rec
+            then ._rec_conflict = "card \(.key) has recommend_value \(.recommend_value // "missing") but its write-up recommends \($rec)"
+            else . end
         else . end
       | if .type == "decision"
         then
           .recommend_value as $rec
           | .options |= sort_by(.value != $rec)
-          | if has("full_options") or .brief == null then .
-            else
-              .brief.options as $written
-              | [.options[].value] as $offered
-              | .full_options = [
-                  ($offered[] as $value | $written[] | select(.value == $value)),
-                  ($written[] | select(.value as $value | $offered | index($value) == null))
-                  | {label, text: .consequence}
-                ]
-            end
         else . end
       | if .type == "decision"
         then .allow_freeform = true | .options += [{
@@ -424,6 +415,11 @@ effective_payload() {  # <data.json> <dest.json>
         }]
         else . end
     ]' "$data" > "$dest" || return 1
+  conflicts=$(jq -r '[.captains_call[]._rec_conflict // empty] | join("; ")' "$dest") || return 1
+  if [ -n "$conflicts" ]; then
+    rm -f -- "$dest"
+    fail "$conflicts"
+  fi
   # A write-up recommending an option its card does not offer leaves that card
   # without a rec badge; the mismatch is reported for that card only.
   jq -r '.captains_call[]? | select(._rec_mismatch != null)
