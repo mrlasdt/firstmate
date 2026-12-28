@@ -14,7 +14,7 @@ This document records the deterministic mechanism, structured surfaces, compatib
 | Why does cleanup of finished work leave a captain call open? | [Cleanup never closes a captain call](#cleanup-never-closes-a-captain-call) |
 | How does a keyed answer from chat or a board reach the call? | [Answer-time resolution](#answer-time-resolution) |
 | How is a call closed when it stopped being a question? | [Reconcile](#reconcile-re-check-reality-never-a-blind-close) |
-| Why did a decision card disappear from the board? | [Card hygiene](#card-hygiene-a-landed-subject-is-not-a-live-call) |
+| Why did a decision card disappear from the board? | [Card hygiene](#card-hygiene-the-cards-match-the-open-calls-of-every-home) |
 | Where does a hold appear in snapshots and Bearings? | [Structured read surfaces](#structured-read-surfaces) |
 | Where is a decision's full write-up stored and shown? | [Decision write-ups](#decision-write-ups) |
 | What does a `RECORD DIVERGENCE` section mean? | [Record divergence](#record-divergence) |
@@ -282,6 +282,7 @@ Two channels feed that one intake today, and both are ordinary callers rather th
 - The runner pipes whatever that prints into the intake.
 - Any built-in adapter with an `answers` command therefore works.
 - The runner names no adapter, parses no result, and carries no decision rule.
+- A line this home skips can be passed to a second mate's own intake when [board answers for a second mate](configuration.md#board-answers-for-a-second-mate-configboard-mate-answers) is switched on.
 
 `bin/fm-procevent-lavish.sh answers` is one such built-in adapter command.
 It reads only rows tagged `choice` and relays a card's declared close mode.
@@ -372,37 +373,51 @@ A declaration that can no longer settle is removed, and the observer prints one 
 A successful settlement prints nothing, so it causes no wake.
 `tests/fm-contributions.test.sh` exercises merged and unmerged closure, default-off behavior, unrelated work, superseded declarations, away deferral, busy-task deferral, follow-up links, closure reports for a task with two closed PRs, and interrupted settlement.
 
-## Card hygiene: a landed subject is not a live call
+## Card hygiene: the cards match the open calls of every home
 
-`bin/fm-bearings-board.sh build` cross-checks every `decision` card before it publishes and drops stale subjects rather than trusting the composed inventory alone.
+`bin/fm-bearings-board.sh build` checks the composed cards against every home before it publishes, rather than trusting the composed inventory and one home's task list.
+It reads one fleet snapshot, and each local second mate's own full task list because that mate's published summary is bounded.
+When that snapshot fails, `build` reads only the main home's own task list, still requires a card for every call open there, and prints `coverage-unknown: fleet snapshot unavailable`; it refuses if that list cannot be read either.
 
-Three checks run, all on exact identity and none on prose:
+Every check uses exact identity and none reads prose:
 
-- The card's key is the captain-held task id, so `bin/fm-captain-hold.sh open --distinguish-absent` is asked whether that task is still an open captain call.
-  - Exit 1 means the task is present but closed, or no longer held for the captain, and drops the card.
+- The card's key is the task id (a merge card names it in `task_id`), so `bin/fm-captain-hold.sh open --distinguish-absent --distinguish-done --until` is asked in the home that records the task: the main home or a second mate's.
+  - Exit 0 with a future hold date means he set the call aside, and drops the card until that date.
+  - Exit 1 means the task is present and not done but no longer held for the captain, and drops a decision card.
+  - Exit 4 means the task is done, and drops a decision or credential card.
   - Exit 2 means the answer could not be established, and keeps the card.
-  - Exit 3 means the task is absent from the main backlog, which includes a home carrying no backlog file at all, and keeps the card.
+  - Exit 3 means the task is not in that home; a task in no home is looked for in each Done archive (`open --archived`), and keeps its card when it is nowhere.
 
-  Exits 2 and 3 keep the card because a card wrongly shown is recoverable and a call wrongly hidden is not.
+  Exit 2 and a task found nowhere keep the card because a card wrongly shown is recoverable and a call wrongly hidden is not.
 - The payload's own `landed` rows are the recently-landed artifacts.
-  A decision card whose task id or `pr_url` appears among them has already shipped its subject, so it drops.
+  A decision card whose task cannot be found open, and whose task id or `pr_url` appears among them, has already shipped its subject, so it drops.
 - A version decision can carry a structured `subject` with an artifact and numeric three-part version.
-  A landed row carrying the same artifact at that version or a newer one supersedes the card without parsing prose.
+  A landed row carrying the same artifact at that version or a newer one supersedes a card whose task cannot be found open, without parsing prose.
+- An open call is never dropped for a landed subject.
+- A merge card drops when its pull request reads as merged or closed.
+  Unless its pull request reads open, it also drops when that pull request is among the landed rows of any home or the payload, or its task is among the landed rows of the home that owns it; a task with the same id landed in another home is a different task.
+  The states are read together through `bin/fm-pr-lib.sh` under one 5 second limit, and a card whose state is not read is kept and named `coverage-unknown: <key> (pull request state unread)`.
+
+The check also runs the other way: a call open for him now in any home, in bucket `live` or `aged`, with no card left on the page stops the build before the page changes and is named `missing-card: <home>/<task>`.
+One task id open in two homes refuses and names both; when only one copy is open, that home owns the card.
+When none is open, a home where the task is not done owns it, so a finished task with the same id elsewhere takes no card from unfinished work.
+When a second mate gives no answer and no home has the task unfinished, no home owns the card and it is kept.
 
 ### Dropped and kept cards
 
 Dropped cards are named on stderr as `dropped-landed-card:` lines, so a rebuild states what it removed rather than quietly shrinking Captain's Call.
-The landing procedure requires one immediate board rebuild to remove already-stale merged-PR and superseded-version cards without a committed migration or change-worktree state mutation.
+The landing procedure requires one immediate board rebuild to remove already-stale merged-PR cards and closed-call cards without a committed migration or change-worktree state mutation.
 A subject whose state cannot be established is kept, because a wrongly shown card is safer than a wrongly hidden call.
+A second mate home that cannot be read, or a remote one whose summary list was cut, keeps its cards and is named `coverage-unknown: <home>`.
 The validator's reservation scope must equal the adapter's reconcile-classification scope.
 That scope is all card types, because the captured payload carries no card type.
 
 ### Remote-secondmate cards
 
-Owner-aware routing for remote-secondmate decision cards is tracked separately.
-That follow-up must query landedness and route reconciliation in the authoritative secondmate home while honoring the remote and local consistency principle.
-Until then, an absent main-home task passes through this hygiene check unchanged.
-Its Reconcile selection remains announced but cannot create a main-home request, because the main intake refuses an absent task.
+A remote second mate's calls are checked only from the summary it published.
+That summary does not list answered calls, so a card for a call closed there is kept, and only the calls inside its bounded list are checked for a missing card.
+Owner-aware routing of answers and reconciliation to a remote home is tracked separately and must honor the remote and local consistency principle.
+Until then, its Reconcile selection remains announced but cannot create a main-home request, because the main intake refuses an absent task.
 For a main-home call, the reconcile option is the recovery path for whatever still slips through.
 
 ## Structured read surfaces
@@ -682,11 +697,13 @@ The board's half is pinned in `tests/fm-bearings-board.test.sh`:
 - Every published decision card carries exactly one reconcile option.
 - Authored options reserve that value across every card type.
 - Recommendations name authored options.
-- A decision card whose structured subject appears in the payload's landed rows is dropped.
+- A decision card that is not an open call and whose structured subject appears in the payload's landed rows is dropped.
   A genuinely open one is kept even when an unrelated landed id contains its key after a newline.
 - A build requires a fresh authoritative listed-open result before binding or arming.
 - A reopen retires the pre-reopen source generation and waits for a fresh live listener.
 - A rebuild of an already-armed board with no live listener starts one.
+
+[`tests/bearings-one-display/run.test.sh`](../tests/bearings-one-display/run.test.sh), run through `tests/fm-bearings-one-display.test.sh`, pins the every-home card checks, the plain rebuild and pinned row, second-mate answer delivery, and replies on cards.
 
 That suite drives its Lavish session through a protocol-shaped stub.
 `tests/fm-bearings-board-lavish-live-e2e.test.sh` is the default-on capability guard for the installed provider, and [`verification/process-event-sources.md`](verification/process-event-sources.md) owns the version-scoped evidence.
@@ -714,7 +731,7 @@ The exact commands and their summarized outputs are recorded in the shipping PR'
 To refresh this record, run:
 
 - The four suites above: `tests/fm-captain-hold-lifecycle.test.sh`, `tests/fm-classify-decision-key.test.sh`, `tests/fm-fleet-snapshot-view.test.sh`, and `tests/fm-bearings-snapshot.test.sh`.
-- `tests/fm-send-resolve-key.test.sh`, `tests/fm-bearings-board.test.sh`, `tests/fm-bearings-board-render.test.sh`, and `tests/fm-procevent.test.sh`.
+- `tests/fm-send-resolve-key.test.sh`, `tests/fm-bearings-board.test.sh`, `tests/fm-bearings-one-display.test.sh`, `tests/fm-bearings-board-render.test.sh`, and `tests/fm-procevent.test.sh`.
 - `bin/fm-lint.sh`.
 
 After a lavish-axi upgrade, run `FM_BEARINGS_LAVISH_LIVE=1 tests/fm-bearings-board-lavish-live-e2e.test.sh`.

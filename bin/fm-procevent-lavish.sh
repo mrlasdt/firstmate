@@ -3,7 +3,7 @@
 #
 # Usage:
 #   fm-procevent-lavish.sh arm <artifact.html> [--for <task-id>] [--agent-reply-file <path>]
-#   fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result <source-id> <seq> [--for-result <source-id> <seq>]...
+#   fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result <source-id> <seq> [--for-result <source-id> <seq>]... [--card <task-id>]...
 #   fm-procevent-lavish.sh classify <result-file>
 #   fm-procevent-lavish.sh terminal <result-file>
 #   fm-procevent-lavish.sh silent <result-file>
@@ -17,6 +17,11 @@
 #   fm-procevent-lavish.sh poll <artifact.html> [--agent-reply-file <path>]
 #   fm-procevent-lavish.sh deliver-reply poll <artifact.html> --agent-reply-file <path>
 #
+# reply      Post one reply on the page and record the named results replied.
+#            --card names a bearings board card the reply is about (repeatable):
+#            after the post succeeds its text and time are kept in
+#            state/board-replies/<task-id>.jsonl, and the next board build draws
+#            it on that card.
 # classify   Print the lifecycle state a handler should act on: feedback, ended,
 #            waiting, disconnected, missing, or unknown.
 # read       Print a structured presentation of one already-captured result so a
@@ -322,10 +327,22 @@ cmd_arm() {
   [ -z "$task" ] || printf 'owner-task: %s\n' "$task"
 }
 
+# Keep a posted reply for each board card it is about.
+store_card_replies() {  # <reply-file> <task-id>...
+  local reply=$1 card dir="$STATE/board-replies" at
+  shift
+  at=${FM_SNAPSHOT_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+  (umask 077; mkdir -p "$dir") || return 1
+  [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
+  for card in "$@"; do
+    (umask 077; jq -cn --arg at "$at" --rawfile text "$reply" '{at:$at, text:$text}' >> "$dir/$card.jsonl") || return 1
+  done
+}
+
 cmd_reply() {
   local artifact='' reply_file='' id real state_resolved inbox seq src_id
-  local -a for_results=() recorded=()
-  local reply_usage="usage: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result <source-id> <seq> [--for-result <source-id> <seq>]..."
+  local -a for_results=() recorded=() reply_cards=()
+  local reply_usage="usage: bin/fm-procevent-lavish.sh reply <artifact.html> --agent-reply-file <path> --for-result <source-id> <seq> [--for-result <source-id> <seq>]... [--card <task-id>]..."
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --agent-reply-file)
@@ -337,6 +354,14 @@ cmd_reply() {
         [ "$#" -ge 3 ] || arg_error "reply --for-result requires <source-id> <seq>; $reply_usage"
         for_results+=("$2:$3")
         shift 3
+        ;;
+      --card)
+        [ "$#" -ge 2 ] || arg_error "reply --card requires <task-id>; $reply_usage"
+        case "$2" in
+          ''|*[!A-Za-z0-9._-]*) arg_error "invalid task id in --card: $2; $reply_usage" ;;
+        esac
+        reply_cards+=("$2")
+        shift 2
         ;;
       --*)
         arg_error "unknown option for reply: $1; $reply_usage"
@@ -379,6 +404,11 @@ cmd_reply() {
   done
   apply_session_host "$artifact"
   post_lavish_reply "$artifact" "$reply_file"
+  # The post already happened, so a failure here is reported, never fatal: a
+  # retry would post the same reply twice.
+  if [ "${#reply_cards[@]}" -gt 0 ] && ! store_card_replies "$reply_file" "${reply_cards[@]}"; then
+    printf 'card-reply: not stored (posted to the page only)\n' >&2
+  fi
   fm_procevent_source_lock_acquire "$id" || die "cannot lock source: $id"
   for pair in "${for_results[@]}"; do
     seq=${pair#*:}

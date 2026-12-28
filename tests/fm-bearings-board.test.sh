@@ -13,182 +13,9 @@ TMP_ROOT=$(fm_test_tmproot fm-bearings-board)
 
 command -v jq >/dev/null 2>&1 || { echo "skip: jq not found"; exit 0; }
 
-# A lavish-axi stub that reproduces the shapes verified against the real
-# lavish-axi 0.1.61, because the build's liveness verdict is read from what the
-# vendor emits. The load-bearing shape is the refusal: opening a session the
-# captain ended from the browser EXITS 0 while reporting `status: user-ended`,
-# and that session is absent from the server's listing. `--reopen` restores it.
-# Markers under lavish-state drive the fixture: `user-ended` makes the next
-# plain open refuse, and `refuse-reopen` makes even --reopen leave it dead.
-make_home() {  # <name>
-  local home="$TMP_ROOT/$1" fakebin
-  # Registered with tests/lib.sh, not with a shell array: make_home is called
-  # inside a command substitution, so an array append here never reaches the
-  # caller and every listener this suite started used to survive the run.
-  fm_test_track_procevent_home "$home" "$home/procevent-claims"
-  mkdir -p "$home/state" "$home/data" "$home/lavish-state"
-  fakebin=$(fm_fakebin "$home")
-  cat > "$fakebin/lavish-axi" <<'SH'
-#!/usr/bin/env bash
-set -u
-state=${LAVISH_FAKE_STATE:?}
-emit() {  # <canonical-file> <status>
-  printf 'session:\n'
-  printf '  file: %s\n' "$1"
-  printf '  url: "http://127.0.0.1:4387/session/0123456789abcdef"\n'
-  printf '  status: %s\n' "$2"
-}
-case "${1-}" in
-  --version) printf '0.1.61\n'; exit 0 ;;
-  poll)
-    # A real blocking listener: it returns only when the trigger appears, so a
-    # live owner in these tests is a live process rather than a timing artifact.
-    # Both waits are bounded, so a listener that escapes its test cannot keep
-    # spawning processes for as long as the host stays up.
-    limit=${FM_TEST_STUB_MAX_BLOCK_SECONDS:-120}
-    while [ ! -e "$state/poll-trigger" ]; do
-      [ "$SECONDS" -lt "$limit" ] || exit 75
-      sleep 0.05
-    done
-    printf 'session:\n  status: ended\n'
-    if [ -e "$state/hold-after-terminal" ]; then
-      : > "$state/terminal-emitted"
-      while [ -e "$state/hold-after-terminal" ]; do
-        [ "$SECONDS" -lt "$limit" ] || exit 75
-        sleep 0.05
-      done
-    fi
-    exit 0
-    ;;
-  '')
-    if [ -e "$state/end-before-next-list" ]; then
-      : > "$state/open"
-      rm -f "$state/end-before-next-list"
-    fi
-    printf 'sessions[1]{file,status,url,pending_prompts}:\n'
-    if [ -s "$state/open" ]; then
-      while IFS= read -r listed; do
-        [ -n "$listed" ] || continue
-        printf '  %s,open,"http://127.0.0.1:4387/session/0123456789abcdef",0\n' "$listed"
-      done < "$state/open"
-    fi
-    exit 0
-    ;;
-  end) : > "$state/open"; printf 'session:\n  status: ended\n'; exit 0 ;;
-esac
-file=$1
-shift
-reopen=0
-for arg in "$@"; do [ "$arg" != --reopen ] || reopen=1; done
-real=$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")
-if [ -e "$state/user-ended" ] && [ "$reopen" = 0 ]; then
-  emit "$real" user-ended
-  exit 0
-fi
-if [ -e "$state/refuse-reopen" ]; then
-  emit "$real" user-ended
-  exit 0
-fi
-rm -f -- "$state/user-ended"
-printf '%s\n' "$real" > "$state/open"
-jq -n --arg file "$real" \
-  '{sessions:{"0123456789abcdef":{file:$file,url:"http://127.0.0.1:4387/session/0123456789abcdef"}}}' \
-  > "$state/state.json"
-emit "$real" opened
-exit 0
-SH
-  chmod +x "$fakebin/lavish-axi"
-  printf '%s\n' "$home"
-}
-
-end_session_as_captain() { : > "$1/lavish-state/user-ended"; : > "$1/lavish-state/open"; }
-
-run_board() {  # <home> <args...>
-  local home=$1
-  shift
-  PATH="$home/fakebin:$PATH" FM_HOME="$home" \
-    FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
-    FM_PROCEVENT_CLAIM_ROOT="$home/procevent-claims" \
-    LAVISH_FAKE_STATE="$home/lavish-state" LAVISH_AXI_STATE_DIR="$home/lavish-state" \
-    "$BOARD" "$@"
-}
-
-run_procevent() {  # <home> <command args...>
-  local home=$1
-  shift
-  PATH="$home/fakebin:$PATH" FM_HOME="$home" \
-    FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
-    FM_PROCEVENT_CLAIM_ROOT="$home/procevent-claims" \
-    LAVISH_AXI_STATE_DIR="$home/lavish-state" \
-    "$ROOT/bin/fm-procevent.sh" "$@"
-}
-
-run_decisions() {  # <home> <command args...>
-  local home=$1
-  shift
-  PATH="$home/fakebin:$PATH" FM_HOME="$home" \
-    FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
-    "$ROOT/bin/fm-decision-hold.sh" "$@"
-}
-
-# A realistic payload: a cross-origin full-identity decision key past the old
-# 64-char cap, a merge card, a dispatchable charted row, and a string that
-# tries to terminate the data block early.
-write_valid_payload() {  # <path>
-  cat > "$1" <<'EOF'
-{
-  "schema": "fm-bearings-board.v1",
-  "home": "test-home",
-  "generated": "2026-08-19T00:00Z",
-  "prs_live": false,
-  "captains_call": [
-    {
-      "key": "sample-instruction-layer-refinement-review-decision-perishable-first-admission-choice",
-      "type": "decision",
-      "repo": "sample",
-      "title": "Perishable-first admission",
-      "about": "A payload string that tries to break out: </script><b>x</b>",
-      "decide": "Adopt it?",
-      "today": "First come, first served.",
-      "after": "Perishables go first.",
-      "options": [
-        { "value": "yes", "label": "Adopt", "hint": "recommended" },
-        { "value": "no", "label": "Keep current" }
-      ],
-      "allow_freeform": true
-    },
-    {
-      "key": "merge.sample-task",
-      "type": "merge",
-      "repo": "sample",
-      "title": "Merge: sample change",
-      "detail": "validation green",
-      "task_id": "sample-task",
-      "pr_url": "https://github.com/example/sample/pull/1",
-      "checks": "green",
-      "risk": "low",
-      "options": [
-        { "value": "merge", "label": "Merge now" },
-        { "value": "hold", "label": "Not yet" }
-      ],
-      "allow_freeform": true
-    }
-  ],
-  "underway": [],
-  "landed": [],
-  "charted": [
-    { "id": "sample-queued", "repo": "sample", "title": "Queued work", "reason": "", "dispatchable": true }
-  ],
-  "charted_more": 0
-}
-EOF
-}
-
-# Extract the injected payload back out of a built board page.
-extract_payload() {  # <board-path>
-  sed -n '/<script id="bearings-data" type="application\/json">/,/<\/script>/p' "$1" \
-    | sed '1d;$d'
-}
+# shellcheck source=tests/bearings-board-helpers.sh
+# shellcheck disable=SC1091
+. "$ROOT/tests/bearings-board-helpers.sh"
 
 write_brief_json() {  # <path>
   cat > "$1" <<'EOF'
@@ -462,7 +289,7 @@ test_build_injects_binds_then_arms() {
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
 
-  out=$(run_board "$home" build "$data") || fail "a valid payload did not build"
+  out=$(run_board "$home" build "$data" --asked) || fail "a valid payload did not build"
   assert_contains "$out" "board: $board" "build did not report the board path: $out"
   assert_contains "$out" "served: $board" "build did not establish the Lavish session: $out"
   assert_contains "$out" "bound: " "build did not report the answer binding: $out"
@@ -553,7 +380,7 @@ EOF
 SH
   chmod +x "$home/fakebin/lavish-axi"
 
-  ORDER_PROOF_HOLD="$hold" run_board "$home" build "$data" >/dev/null \
+  ORDER_PROOF_HOLD="$hold" run_board "$home" build "$data" --asked >/dev/null \
     || fail "the order-proof board build failed"
 
   # Arm starts the listener, which captures the answer and closes the hold on
@@ -586,7 +413,7 @@ SH
   chmod +x "$home/fakebin/lavish-axi"
 
   set +e
-  run_board "$home" build "$data" >/dev/null 2>&1
+  run_board "$home" build "$data" --asked >/dev/null 2>&1
   rc=$?
   set -e
   [ "$rc" -ne 0 ] || fail "build continued after Lavish session establishment failed"
@@ -598,21 +425,13 @@ SH
   pass "build establishes the Lavish session before binding and arming"
 }
 
-run_lavish_source_id() {  # <home> <artifact>
-  local home=$1
-  PATH="$home/fakebin:$PATH" FM_HOME="$home" \
-    FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
-    FM_PROCEVENT_CLAIM_ROOT="$home/procevent-claims" \
-    "$ROOT/bin/fm-procevent-lavish.sh" source-id "$2"
-}
-
 test_rebuild_is_idempotent_and_does_not_double_arm() {
   local home data board out records
   home=$(make_home rearm)
   data="$home/payload.json"
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
-  run_board "$home" build "$data" >/dev/null || fail "the first build failed"
+  run_board "$home" build "$data" --asked >/dev/null || fail "the first build failed"
 
   jq '.generated = "2026-08-19T01:00Z"' "$data" > "$data.tmp" && mv "$data.tmp" "$data"
   out=$(run_board "$home" build "$data") || fail "the rebuild failed"
@@ -668,7 +487,7 @@ test_build_reopens_a_session_the_captain_ended() {
   data="$home/payload.json"
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
-  run_board "$home" build "$data" >/dev/null || fail "the first build failed"
+  run_board "$home" build "$data" --asked >/dev/null || fail "the first build failed"
   sid=$(run_lavish_source_id "$home" "$board")
   claim="$home/procevent-claims/$sid.claim"
   old_pid=$(sed -n '2p' "$claim")
@@ -687,7 +506,7 @@ test_build_reopens_a_session_the_captain_ended() {
     || fail "the old listener did not receive its terminal result"
   rm -f "$home/lavish-state/poll-trigger"
   end_session_as_captain "$home"
-  out=$(run_board "$home" build "$data") || fail "the rebuild refused a recoverable ended session"
+  out=$(run_board "$home" build "$data" --asked) || fail "the rebuild refused a recoverable ended session"
   rm -f "$home/lavish-state/hold-after-terminal"
   assert_contains "$out" "session: reopened" \
     "the rebuild did not reopen the ended session: $out"
@@ -709,7 +528,7 @@ test_build_reopens_when_an_opened_session_ends_before_listing() {
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
   : > "$home/lavish-state/end-before-next-list"
-  out=$(run_board "$home" build "$data") || fail "the raced session build failed: $out"
+  out=$(run_board "$home" build "$data" --asked) || fail "the raced session build failed: $out"
   assert_contains "$out" "session: reopened" \
     "the build trusted an opened response after the server no longer listed it: $out"
   sid=$(run_lavish_source_id "$home" "$board")
@@ -728,7 +547,7 @@ test_build_refuses_to_arm_when_the_session_stays_ended() {
   # register a poll against it.
   : > "$home/lavish-state/refuse-reopen"
   set +e
-  out=$(run_board "$home" build "$data" 2>&1)
+  out=$(run_board "$home" build "$data" --asked 2>&1)
   rc=$?
   set -e
   [ "$rc" -ne 0 ] || fail "build armed a poll on a session that stayed ended: $out"
@@ -747,7 +566,7 @@ test_build_starts_a_listener_for_an_already_armed_board() {
   data="$home/payload.json"
   board="$home/.lavish/bearings-board.html"
   write_valid_payload "$data"
-  run_board "$home" build "$data" >/dev/null || fail "the first build failed"
+  run_board "$home" build "$data" --asked >/dev/null || fail "the first build failed"
   sid=$(run_lavish_source_id "$home" "$board")
 
   # Registered is not listening: drop the listener the way a crashed generation
@@ -844,7 +663,7 @@ test_build_fails_when_reconcile_cannot_establish_a_listener() {
   home=$(make_home no-listener)
   data="$home/payload.json"
   write_valid_payload "$data"
-  run_board "$home" build "$data" >/dev/null || fail "could not establish the listener fixture"
+  run_board "$home" build "$data" --asked >/dev/null || fail "could not establish the listener fixture"
   sid=$(run_lavish_source_id "$home" "$home/.lavish/bearings-board.html")
   cat > "$home/fakebin/ps" <<'SH'
 #!/usr/bin/env bash

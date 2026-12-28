@@ -243,6 +243,9 @@
 # Reconcile selections use the parallel `reconciles` adapter command and the
 # binding-verified `reconcile-requests` intake, never the keyed-answer value.
 # External binding responses never enter either authority-bearing intake.
+# One line the intake skips because this home has no such task may belong to a
+# second mate: with config/board-mate-answers `on`, it goes to the same intake of
+# the one local second mate home where that task id is an open captain call.
 #
 # Feeding is deliberately independent of handling: it never acknowledges a result
 # and never suppresses a wake. Recording the captain's answer is transcription,
@@ -288,6 +291,8 @@ SCRIPT_DIR="$(d=${BASH_SOURCE[0]%/*}; [ "$d" != "${BASH_SOURCE[0]}" ] || d=.; cd
 FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
+DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
+CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 
 # shellcheck source=bin/fm-pr-lib.sh
 . "$SCRIPT_DIR/fm-pr-lib.sh"
@@ -299,6 +304,8 @@ STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 . "$SCRIPT_DIR/fm-task-inbox-lib.sh"
 # shellcheck source=bin/fm-backend.sh
 . "$SCRIPT_DIR/fm-backend.sh"
+# shellcheck source=bin/fm-secondmate-registry-lib.sh
+. "$SCRIPT_DIR/fm-secondmate-registry-lib.sh"
 
 die() { printf 'error: %s\n' "$1" >&2; exit 1; }
 arg_error() { printf 'error: %s\n' "$1" >&2; exit 2; }
@@ -514,6 +521,61 @@ adapter_autohandle() {  # <adapter> <source-id> <result-file>
   "$script" autohandle "$id" "$seq" "$result" >/dev/null 2>&1
 }
 
+# Run <home>'s own captain-hold command as that home, never with this one's
+# directories.
+mate_captain_hold() {  # <home> <args...>
+  local home=$1
+  shift
+  env -u FM_ROOT_OVERRIDE -u FM_STATE_OVERRIDE -u FM_DATA_OVERRIDE -u FM_CONFIG_OVERRIDE \
+    -u FM_PROJECTS_OVERRIDE FM_HOME="$home" "$home/bin/fm-captain-hold.sh" "$@"
+}
+
+# The one local second mate home where <task-id> is an open captain call. None,
+# more than one, or only a remote home prints nothing and fails.
+mate_home_for_call() {  # <task-id>
+  local key=$1 line home found=''
+  [ -f "$DATA/secondmates.md" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    secondmate_registry_parse_line "$line" || continue
+    [ "$SECONDMATE_REGISTRY_REMOTE" -eq 0 ] || continue
+    home=$SECONDMATE_REGISTRY_HOME
+    [ "$(cat "$home/.fm-secondmate-home" 2>/dev/null)" = "$SECONDMATE_REGISTRY_ID" ] || continue
+    [ -x "$home/bin/fm-captain-hold.sh" ] || continue
+    mate_captain_hold "$home" open "$key" </dev/null >/dev/null 2>&1 || continue
+    [ -z "$found" ] || return 1
+    found=$home
+  done < "$DATA/secondmates.md"
+  [ -n "$found" ] && printf '%s\n' "$found"
+}
+
+# Pass each line this home skipped, because it has no open call by that id, to
+# the mate that does. Succeeds only when the intake ran to its final count and
+# nothing it skipped is left undelivered.
+feed_mate_answers() {  # <rows> <intake-output> <source>
+  local rows=$1 output=$2 source=$3 line key row home left=0
+  [ "$(cat "$CONFIG/board-mate-answers" 2>/dev/null)" = on ] || return 1
+  case "${output##*$'\n'}" in 'answers: closed='*) ;; *) return 1 ;; esac
+  while IFS= read -r line; do
+    case "$line" in
+      'skipped: '*' (no captain-held task with that id)' \
+        | 'skipped: '*' (already closed)' | 'skipped: '*' (not held for the captain)')
+        key=${line#skipped: }
+        key=${key%% *}
+        row=$(awk -F'\t' -v key="$key" '$1 == key' <<< "$rows")
+        if [ -n "$row" ] && home=$(mate_home_for_call "$key") \
+          && printf '%s\n' "$row" \
+            | mate_captain_hold "$home" answers --any-origin --source "$source" >/dev/null 2>&1; then
+          :
+        else
+          left=1
+        fi
+        ;;
+      'skipped: '*|'refused: '*) left=1 ;;
+    esac
+  done <<< "$output"
+  return "$left"
+}
+
 # Pass a bound source's captured result to the one keyed-answer intake. The
 # adapter turns its own format into keyed lines; the intake owns everything those
 # lines mean. Silenced and best-effort exactly like the seams above: an unbound
@@ -521,15 +583,18 @@ adapter_autohandle() {  # <adapter> <source-id> <result-file>
 # leave the capture untouched and still announced, because this never
 # acknowledges anything (see the keyed-answer note in the header).
 feed_keyed_answers() {  # <adapter> <source-id> <result-file>
-  local adapter=$1 id=$2 result=$3 script origin seq
+  local adapter=$1 id=$2 result=$3 script origin seq rows output source
   script=$(adapter_script "$adapter")
   [ -f "$script" ] && [ ! -L "$script" ] || return 1
   origin=$("$SCRIPT_DIR/fm-captain-hold.sh" binding "$id" 2>/dev/null) || return 1
   [ -n "$origin" ] || return 1
   seq=$(fm_procevent_result_sequence "$result") || return 1
-  "$script" answers "$result" 2>/dev/null \
-    | "$SCRIPT_DIR/fm-captain-hold.sh" answers "$origin" \
-        --source "the captured result $id sequence $seq" >/dev/null 2>&1
+  rows=$("$script" answers "$result" 2>/dev/null)
+  source="the captured result $id sequence $seq"
+  output=$(printf '%s\n' "$rows" \
+    | "$SCRIPT_DIR/fm-captain-hold.sh" answers "$origin" --source "$source" 2>/dev/null) \
+    && return 0
+  feed_mate_answers "$rows" "$output" "$source"
 }
 
 feed_reconcile_requests() {  # <adapter> <source-id> <result-file>

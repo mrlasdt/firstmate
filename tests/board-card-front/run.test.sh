@@ -368,7 +368,7 @@ for named in b missing; do
   fi
 done
 
-jq '.captains_call = [.captains_call[1] | .after = "The mail goes out Monday."]' \
+jq '.captains_call = [.captains_call[0], (.captains_call[1] | .after = "The mail goes out Monday.")]' \
   "$TMP_ROOT/cards.json" > "$TMP_ROOT/same-pick.json"
 if build_board "$TMP_ROOT/same-pick.json" > "$TMP_ROOT/build.log" 2>&1; then
   out=$(render "$BOARD_FILE")
@@ -380,7 +380,7 @@ else
 fi
 
 # Nobody types the boxes again: the write-up alone supplies them.
-jq '.captains_call = [.captains_call[0] | del(.today, .after)]' "$TMP_ROOT/cards.json" > "$TMP_ROOT/untyped.json"
+jq '.captains_call = [(.captains_call[0] | del(.today, .after)), .captains_call[1]]' "$TMP_ROOT/cards.json" > "$TMP_ROOT/untyped.json"
 if build_board "$TMP_ROOT/untyped.json" > "$TMP_ROOT/build.log" 2>&1; then
   out=$(render "$BOARD_FILE")
   check "a_card_with_all_lines.builds_with_no_composer_today_or_after" card-full \
@@ -389,7 +389,7 @@ else
   no "a_card_with_all_lines.builds_with_no_composer_today_or_after: $(cat "$TMP_ROOT/build.log")"
 fi
 
-jq '.captains_call = [.captains_call[1] | del(.today, .after)]' "$TMP_ROOT/cards.json" > "$TMP_ROOT/bare.json"
+jq '.captains_call = [.captains_call[0], (.captains_call[1] | del(.today, .after))]' "$TMP_ROOT/cards.json" > "$TMP_ROOT/bare.json"
 if text=$(build_board "$TMP_ROOT/bare.json" 2>&1); then
   no "a_write_up_without_today_and_after.card_must_still_carry_them (build accepted it)"
 elif [[ "$text" == *'card card-old is missing "today"'*'card card-old is missing "after"'* ]]; then
