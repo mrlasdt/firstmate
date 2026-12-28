@@ -536,14 +536,15 @@ homes_view() {
   {
     printf '%s\n' "$view"
     while IFS=$'\t' read -r id home; do
-      [ -n "$home" ] \
-        && as_home "$home" fm-fleet-snapshot.sh --contribution-input 2>/dev/null \
+      if [ -z "$home" ] \
+        || ! as_home "$home" fm-fleet-snapshot.sh --contribution-input 2>/dev/null \
           | jq -ce --arg id "$id" "$FM_LANDED_JQ_DEFS$HOME_ROWS_JQ"'
               select(.backlog.present)
               | {id:$id, readable:true, cut:false,
                  open:(.backlog.records | captain_calls),
-                 landed:(.backlog.records | landed_rows)}' \
-        || jq -cn --arg id "$id" '{id:$id, cut:true}'
+                 landed:(.backlog.records | landed_rows)}'; then
+        jq -cn --arg id "$id" '{id:$id, cut:true}'
+      fi
     done < <(jq -r '.mates[] | select(.remote | not) | [.id, .home] | @tsv' <<< "$view")
   } | jq -s -c '.[1:] as $own | .[0]
     | .mates |= map(.id as $id | . + (first($own[] | select(.id == $id)) // {}))'
@@ -565,7 +566,7 @@ call_owners() {  # <view-json-file> <task-id>
   if [ -n "$listed" ]; then
     while IFS=$'\t' read -r id remote state home; do
       if [ "$remote" = true ]; then
-        [ "$state" = done ] || state="open $state"
+        [ "$state" = "done" ] || state="open $state"
       else
         state=$(probe_call "$home" "$task")
       fi
@@ -577,7 +578,7 @@ call_owners() {  # <view-json-file> <task-id>
     found=$found$(scan_mates "$view" "$task")
     # A call closed long enough ago has left the list for the Done archive.
     if [ -z "$found" ]; then
-      if [ "$(probe_call '' "$task" --archived)" = done ]; then
+      if [ "$(probe_call '' "$task" --archived)" = "done" ]; then
         found='main done'
       else
         found=$(scan_mates "$view" "$task" --archived)
