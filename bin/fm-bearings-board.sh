@@ -80,17 +80,22 @@
 # item, PR, or structured artifact/version subject appears among the payload's
 # own landed rows; a newer published version also supersedes a version card. An
 # open call is never dropped for a landed subject. A merge card is dropped when
-# its PR or task is among the landed rows of any home, or when its PR reads as
-# merged or closed. The PR states are read together through bin/fm-pr-lib.sh
-# under one 5 second limit; a card whose state is not read is kept and prints
+# its PR reads as merged or closed, or, unless its PR reads open, when its PR is
+# among the landed rows of any home or the payload, or its task among the landed
+# rows of the home that owns it. The PR states are read together through
+# bin/fm-pr-lib.sh under one 5 second limit; a card whose state is not read and
+# that did not land is kept and prints
 # `coverage-unknown: <key> (pull request state unread)`. Each surviving decision
 # card gets `owner` (`main` or the second mate's id), never taken from the
 # payload.
 # A task whose state cannot be established is kept, because a call wrongly
 # hidden is worse than a card wrongly shown. A second mate home that cannot be
 # read, or a remote one whose summary list was cut, keeps its cards and prints
-# `coverage-unknown: <home>`. Cleanup is therefore a normal rebuild effect
-# rather than a committed migration or direct state mutation.
+# `coverage-unknown: <home>`. When the fleet snapshot fails, the build reads only
+# this home's own task list, prints
+# `coverage-unknown: fleet snapshot unavailable`, and refuses if that list cannot
+# be read either. Cleanup is therefore a normal rebuild effect rather than a
+# committed migration or direct state mutation.
 # KNOWN LIMIT: a remote second mate is read only through its published summary,
 # which does not list answered calls, so a card for a call closed there is kept,
 # and only the calls inside its bounded list are checked for a missing card.
@@ -104,32 +109,42 @@
 # `fm-procevent-lavish.sh reply --card`, as `replies: [{at, text}]`, never taken
 # from the payload, and removes the stored replies of every card no longer shown.
 #
-# BEFORE AND AFTER. Every decision card carries non-empty `today` (what happens
-# now) and `after` (what happens once the recommended option is picked) strings,
-# which the page shows side by side. A card missing either is refused by its key
-# and the missing field.
+# BEFORE AND AFTER. Every decision card ends up with non-empty `today` (what
+# happens now) and `after` (what happens once the recommended option is picked)
+# strings, which the page shows side by side. A write-up that has them supplies
+# them and replaces the card's copy; otherwise the card carries them. A card
+# left without either is refused by its key and the missing field.
 #
-# OPTION ORDER AND FULL OPTIONS. build puts a decision card's recommended option
-# first and keeps the other options in payload order. The page's More details
-# lists each write-up option's label and consequence, in card order, as "each
-# option in full".
+# OPTION ORDER. build puts a decision card's recommended option first and keeps
+# the other options in payload order.
 #
-# DECISION WRITE-UPS. A decision card MAY carry `brief`, the full write-up of the
-# call (question, why it matters, background, each option's consequence, the
-# recommendation and its reason), in the shape bin/fm-decision-brief-lib.sh owns;
-# the template shows about/decide, the before and after boxes and the option
-# hints on the card, and keeps the write-up behind More details.
-# The write-up is stored with the
-# hold (`fm-captain-hold.sh hold --brief-file`), so build fills each surviving
-# decision card no second mate owns from the main home's stored record by task id,
-# replacing any copy the composer attached. A card with no stored write-up keeps
-# whatever valid `brief` the payload gave it. Only `decision` cards carry one.
-# Whichever write-up a card ends up with owns its recommendation, so every
-# surface shows the one record. When it recommends an option the card offers,
-# the composer's `recommend_value` must name that same option, because `after`
-# describes that pick: build refuses a missing or different value, naming the
-# card key and both values. No recommendation clears `recommend_value`, and one
-# the card does not offer draws that card without a rec badge.
+# DECISION WRITE-UPS. A decision card MAY carry `brief`, the write-up of the
+# call, in the shape bin/fm-decision-brief-lib.sh owns. The card's front shows
+# the question, the before and after boxes, what was seen and not checked, each
+# option's consequence and catch, the reason for the pick, and the page button.
+# The not-checked line is left out when it says `nothing`, and reads `not stated`
+# when a write-up with before and after lines has none. More details keeps the
+# background, the date raised and the evidence; why it matters sits there too
+# when the write-up has both before and after lines, and on the front otherwise.
+# The write-up is stored with the hold (`fm-captain-hold.sh hold --brief-file`),
+# so build fills each surviving decision card the main home owns from its stored
+# record by task id, replacing any copy the composer attached. A card no home has
+# takes it too when every home was read; an unknown owner takes none. The stored write-up also owns that
+# card's options (value, label, consequence, catch) and recommendation in place
+# of the composer's, and the answer sent is still the option's value. A card with
+# no stored write-up keeps its own options and whatever valid `brief` the payload
+# gave it. When the card's `after` is the composer's (a stored write-up without an
+# `after` line, or a write-up the composer attached) and the write-up recommends
+# an option, `recommend_value` must name that one, because `after` describes that
+# pick: build refuses a missing or different value, naming the card key and both
+# values. A stored write-up with an `after` line replaces the composer's pick
+# without that check. A write-up with no recommendation clears
+# `recommend_value`. Only `decision` cards carry one.
+#
+# ADDRESSES. A card MAY carry `page`, an http or https address, drawn as its main
+# button when no write-up gives one. Every http or https address in the card or
+# its write-up is clickable on the front: where it stands in the text, or else
+# once in the card's links row.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
 # option and a text box (`allow_freeform`), both set here so the guarantee does not depend on the composer's
@@ -252,6 +267,7 @@ validate_payload() {  # <data.json>
       and (optional_string("about"))
       and (optional_string("decide"))
       and (optional_string("detail"))
+      and ((has("page") | not) or (.page | brief_address))
       and (optional_https_url("pr_url"))
       and optional_subject
       and (if has("subject") then .type == "decision" else true end)
@@ -300,7 +316,8 @@ validate_payload() {  # <data.json>
   ' "$1" >/dev/null
 }
 
-# One line per before/after box a decision card would lose.
+# One line per before/after box a decision card would lose. It reads the
+# effective payload, where a stored write-up has already supplied its own.
 missing_before_after() {  # <data.json>
   jq -r '
     .captains_call[]
@@ -443,8 +460,8 @@ pinned_row() {  # <card-count> <asked-0-or-1> <local-session-url>
   tail=$(tailnet_url "$url")
   reason="Board page open, cards to answer: $cards. Open it: $url${tail:+ or $tail}. It closes by itself when no card is open or the page is ended."
   if ! { "$SCRIPT_DIR/fm-captain-hold.sh" hold "$id" --title "Bearings board page" --reason "$reason" >/dev/null \
-    && "$SCRIPT_DIR/fm-tasks-axi.sh" update "$id" --priority 0 >/dev/null \
-    && (umask 077; mkdir -p "$STATE" && printf '%s\n' "$id" > "$PIN_FILE"); }; then
+    && (umask 077; mkdir -p "$STATE" && printf '%s\n' "$id" > "$PIN_FILE") \
+    && "$SCRIPT_DIR/fm-tasks-axi.sh" update "$id" --priority 0 >/dev/null; }; then
     printf 'pinned-row: not filed (%s)\n' "$id" >&2
   fi
 }
@@ -486,11 +503,15 @@ probe_call() {  # <home> <task-id> [--archived]
 HOME_ROWS_JQ='def captain_calls: [.[]
     | select(.structured and .state != "done" and .hold_kind == "captain")
     | {id, until:(.hold_until // "-"), bucket:.hold_bucket}];
-  def landed_rows: [.[] | select(landed_record) | {id, pr_url}];'
+  def landed_rows: [.[] | select(landed_record) | {id, pr_url}];
+  def own_home: .backlog.records
+    | {main_open:[captain_calls[] | select(.bucket == "live" or .bucket == "aged") | .id],
+       landed:landed_rows};'
 
 # The parts of every home that the cards are checked against. A local second
 # mate is read from its own task list, because its published summary is bounded;
-# only a remote one is read from that summary.
+# only a remote one is read from that summary. Without a fleet snapshot the parts
+# are this home's own, and 1 means those cannot be read either.
 homes_view() {
   local snapshot view id home
   if ! { snapshot=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-fleet-snapshot.sh" --json 2>/dev/null) \
@@ -503,14 +524,12 @@ homes_view() {
             open:[.queued[] | select(.hold_kind == "captain")
               | {id, until:(.hold_until // "-"), bucket:.hold_bucket}],
             landed:[.landed[] | {id, pr_url}]}],
-       main_open:[.backlog.records | captain_calls[]
-         | select(.bucket == "live" or .bucket == "aged") | .id],
-       landed:(.backlog.records | landed_rows),
        registry:(.secondmate_current.registry.available == true and .secondmate_current.registry.complete == true),
-       truncated:(.secondmate_current.truncated // 0)}'); }; then
-    printf 'coverage-unknown: fleet snapshot unavailable\n' >&2
-    printf '%s\n' '{"mates":[],"main_open":[],"landed":[],"registry":true,"truncated":0}'
-    return 0
+       truncated:(.secondmate_current.truncated // 0)} + own_home'); }; then
+    FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-fleet-snapshot.sh" --contribution-input 2>/dev/null \
+      | jq -ce "$FM_LANDED_JQ_DEFS$HOME_ROWS_JQ"'
+          {mates:[], registry:true, truncated:0, snapshot:false} + own_home'
+    return
   fi
   {
     printf '%s\n' "$view"
@@ -632,16 +651,19 @@ merge_pr_states() {  # <data.json>
 
 # Check the cards against every home. Writes the verdicts to <dest> as
 # `drop<TAB>key<TAB>reason`, `owner<TAB>key<TAB>home`, `held<TAB>key` (a decision
-# card whose call is open) and `call<TAB>home<TAB>task` (a call open for him now)
-# lines, and refuses when one task id is open in two homes.
+# card whose call is open), `writeup<TAB>key` (a decision card that may take the
+# main home's stored write-up) and `call<TAB>home<TAB>task` (a call open for him
+# now) lines, and refuses when one task id is open in two homes.
 check_homes() {  # <data.json> <dest>
-  local data=$1 dest=$2 view key type task pr prs owners live owner state reason open twice
+  local data=$1 dest=$2 view unread key type task pr prs pr_state owners live owner state reason open twice
   view=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-bearings-homes.XXXXXX") || return 1
-  homes_view > "$view"
-  jq -r '(.mates[] | select((.readable | not) or .cut) | .id),
+  homes_view > "$view" || { rm -f -- "$view"; return 1; }
+  unread=$(jq -r '(if .snapshot == false then "fleet snapshot unavailable" else empty end),
+    (.mates[] | select((.readable | not) or .cut) | .id),
     (if .registry then empty else "second mate registry" end),
     (if .truncated > 0 then "\(.truncated) second mate home(s) not read" else empty end)
-    | "coverage-unknown: \(.)"' "$view" >&2
+    | "coverage-unknown: \(.)"' "$view")
+  [ -z "$unread" ] || printf '%s\n' "$unread" >&2
   prs=$(merge_pr_states "$data") || return 1
   : > "$dest"
   while IFS=$'\t' read -r key type task pr; do
@@ -649,6 +671,7 @@ check_homes() {  # <data.json> <dest>
       "$PIN_PREFIX"*) printf 'drop\t%s\tthe board page\047s own row\n' "$key" >> "$dest"; continue ;;
     esac
     owners=$(call_owners "$view" "$task")
+    owner=
     reason=
     if [ -n "$owners" ]; then
       live=$(printf '%s\n' "$owners" | awk '$2 == "open"')
@@ -670,18 +693,25 @@ check_homes() {  # <data.json> <dest>
         'open '*) ! set_aside "${state#open }" || reason="set aside until ${state#open }" ;;
       esac
     fi
+    if [ "$type" = decision ] && { [ "$owner" = main ] || { [ -z "$owner" ] && [ -z "$unread" ]; }; }; then
+      printf 'writeup\t%s\n' "$key" >> "$dest"
+    fi
     if [ -z "$reason" ] && [ "$type" = merge ]; then
-      if jq -e --arg task "$task" --arg pr "$pr" --slurpfile data "$data" '
-        [.landed[], .mates[].landed[], $data[0].landed[]]
-        | any(.id == $task or (.pr_url != null and .pr_url == $pr))' "$view" >/dev/null; then
-        reason='pull request or task already landed'
-      elif [ "$pr" != - ]; then
-        case "$(awk -F'\t' -v url="$pr" '$1 == url { print $2 }' <<< "$prs")" in
-          merged) reason='pull request merged' ;;
-          closed) reason='pull request closed' ;;
-          open) ;;
-          *) printf 'coverage-unknown: %s (pull request state unread)\n' "$key" >&2 ;;
-        esac
+      pr_state=$(awk -F'\t' -v url="$pr" '$1 == url { print $2 }' <<< "$prs")
+      if [ "$pr_state" != open ]; then
+        if jq -e --arg task "$task" --arg pr "$pr" --arg owner "$owner" --slurpfile data "$data" '
+          (if $owner == "main" then .landed else [.mates[] | select(.id == $owner) | .landed[]] end
+            | any(.id == $task))
+          or ([.landed[], .mates[].landed[], $data[0].landed[]]
+            | any(.pr_url != null and .pr_url == $pr))' "$view" >/dev/null; then
+          reason='pull request or task already landed'
+        else
+          case "$pr_state" in
+            merged) reason='pull request merged' ;;
+            closed) reason='pull request closed' ;;
+            *) [ "$pr" = - ] || printf 'coverage-unknown: %s (pull request state unread)\n' "$key" >&2 ;;
+          esac
+        fi
       fi
     fi
     [ -z "$reason" ] || printf 'drop\t%s\t%s\n' "$key" "$reason" >> "$dest"
@@ -712,14 +742,14 @@ check_coverage() {  # <effective.json> <verdicts>
   }
 }
 
-# The stored write-up of every decision card in the payload, keyed by task id.
-stored_briefs() {  # <data.json>
+# The main home's stored write-up of every card that may take it, keyed by task id.
+stored_briefs() {  # <verdicts>
   local key brief out='{}'
   while IFS= read -r key; do
     [ -n "$key" ] || continue
     brief=$(fm_decision_brief_read "$DATA" "$key") || continue
     out=$(jq -c --arg key "$key" --argjson brief "$brief" '. + {($key): $brief}' <<< "$out") || return 1
-  done < <(jq -r '.captains_call[]? | select(.type == "decision") | .key' "$1")
+  done < <(awk -F'\t' '$1 == "writeup" { print $2 }' "$1")
   printf '%s\n' "$out"
 }
 
@@ -791,7 +821,7 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
   tmp=$(printf '%s' "$drop" | jq -R -s 'split("\n") | map(select(length > 0))') || return 1
   owners=$(jq -R -s 'split("\n") | map(split("\t") | select(.[0] == "owner") | {key:.[1], value:.[2]})
     | from_entries' "$verdicts") || return 1
-  briefs=$(stored_briefs "$data") || return 1
+  briefs=$(stored_briefs "$verdicts") || return 1
   replies=$(stored_replies) || return 1
   jq --argjson dropped "$tmp" --argjson briefs "$briefs" --argjson owners "$owners" \
     --argjson replies "$replies" "$CARD_IDS_JQ"'
@@ -803,16 +833,20 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
       | if $owners[.key] != null then .owner = $owners[.key] else . end
       | ([card_ids[] | $replies[.] // empty] | add // [] | sort_by(.at)) as $said
       | if ($said | length) > 0 then .replies = $said else . end
-      | if .type == "decision" and ($owners[.key] // "main") == "main" and ($briefs[.key] != null)
-        then .brief = $briefs[.key] else . end
+      | if .type == "decision" and ($briefs[.key] != null)
+        then .brief = $briefs[.key]
+          | .options = .brief.options
+          | if .brief.after != null then .recommend_value = .brief.recommend_value else . end
+        else . end
+      # The write-up supplies the before and after boxes it carries.
+      | if .type == "decision" and .brief.today != null then .today = .brief.today else . end
+      | if .type == "decision" and .brief.after != null then .after = .brief.after else . end
       | if .type == "decision" and (.brief != null)
         then
           # The write-up owns the recommendation, so its text, the rec marker
           # on an option and the after box can never name different answers.
           (.brief.recommend_value) as $rec
           | if $rec == null then del(.recommend_value)
-            elif ([.options[].value] | index($rec)) == null
-            then del(.recommend_value) | ._rec_mismatch = $rec
             elif .recommend_value != $rec
             then ._rec_conflict = "card \(.key) has recommend_value \(.recommend_value // "missing") but its write-up recommends \($rec)"
             else . end
@@ -835,11 +869,6 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
     rm -f -- "$dest"
     fail "$conflicts"
   fi
-  # A write-up recommending an option its card does not offer leaves that card
-  # without a rec badge; the mismatch is reported for that card only.
-  jq -r '.captains_call[]? | select(._rec_mismatch != null)
-    | "rec-mismatch: \(.key) (write-up recommends \(._rec_mismatch), which the card does not offer; drawn without a rec badge)"' "$dest" >&2 || return 1
-  jq 'del(.captains_call[]?._rec_mismatch)' "$dest" > "$dest.clean" && mv -f -- "$dest.clean" "$dest" || return 1
 }
 
 # The OWNER column bin/fm-procevent.sh already publishes: live, none,
@@ -876,9 +905,6 @@ command_build() {
   [ -f "$data" ] || fail "board data does not exist: $data"
   jq empty "$data" 2>/dev/null || fail "board data is not valid JSON: $data"
   validate_payload "$data" || fail "board data does not satisfy $BOARD_SCHEMA: $data"
-  local missing
-  missing=$(missing_before_after "$data") || fail "cannot check the decision cards: $data"
-  [ -z "$missing" ] || fail "${missing//$'\n'/; }"
   [ -f "$TEMPLATE" ] && [ ! -L "$TEMPLATE" ] || fail "board template is missing: $TEMPLATE"
   [ "$(grep -cxF "$PLACEHOLDER" "$TEMPLATE")" -eq 1 ] \
     || fail "board template does not carry exactly one data slot: $TEMPLATE"
@@ -894,6 +920,15 @@ command_build() {
   check_coverage "$effective" "$verdicts" \
     || { rm -f -- "$effective" "$verdicts"; fail "cannot check that every open call has a card"; }
   rm -f -- "$verdicts"
+  local missing
+  if ! missing=$(missing_before_after "$effective"); then
+    rm -f -- "$effective"
+    fail "cannot check the decision cards: $data"
+  fi
+  if [ -n "$missing" ]; then
+    rm -f -- "$effective"
+    fail "${missing//$'\n'/; }"
+  fi
   json=$(jq -c . "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
   cards=$(jq '.captains_call | length' "$effective") || { rm -f -- "$effective"; fail "cannot count the cards"; }
   rm -f -- "$effective"

@@ -295,20 +295,20 @@ assert_briefed_card() {  # <render-json> <why>
     and (.cards[0] | .title == "S116 Release timing"
       and .context == [{"k":"about","v":"one-line about"},{"k":"decide","v":"one-line decide"}]
       and .boxes == [{"label":"today","text":"Customers are blocked."},
-                     {"label":"after: Ship today","text":"Customers are unblocked."}]
+                     {"label":"if you pick Ship today","text":"Customers are unblocked."}]
       and ([.options[] | .label] == ["Ship today","Wait a week","Reconcile"])
       and ([.options[] | .rec] == [true,false,false])
-      and ([.options[0:2][] | .hint] == ["ship hint","wait hint"])
+      and ([.options[0:2][] | .hint] == ["Customers unblocked now; rollback is manual.","Safer, but both customers stay blocked."])
       and .note
-      and ([.more[] | .k] == ["why my pick","each option in full","the full question","why it matters","background","raised","evidence"])
-      and (.more[0].v == "Staging is clean and the rollback is rehearsed.")
-      and (.more[1].v == "Ship today: Customers unblocked now; rollback is manual.\nWait a week: Safer, but both customers stay blocked.")
-      and (.more[2].v == "Ship the release today?")
-      and (.more[6].v == "data/sample/report.md"))
+      and .question == "Ship the release today?"
+      and .lines == [{"k":"why it matters","v":"The release blocks two customers.\nA wrong call costs a week."},
+                     {"k":"why my pick","v":"Staging is clean and the rollback is rehearsed."}]
+      and ([.more[] | .k] == ["background","raised","evidence"])
+      and (.more[2].v == "data/sample/report.md"))
   ' >/dev/null || fail "$2: $1"
 }
 
-test_a_decision_card_renders_its_write_up_in_more_details() {
+test_a_decision_card_renders_its_write_up() {
   local home out card
   home=$(make_home card-write-up)
   card=$(jq -c --argjson brief "$BRIEF_JSON" '. + {brief:$brief, close:"release"}' <<< "$BRIEFED_CARD")
@@ -318,7 +318,7 @@ test_a_decision_card_renders_its_write_up_in_more_details() {
       "prompt":"Captain\u0027s Call answer - S116 Release timing: ship",
       "data":{"schema":"fm-bearings-answer.v1","question":"sample-release","selection":"ship","note":"","close":"release","brief_opens":{"more_details":0}}}' \
     >/dev/null || fail "the card queued a different answer: $out"
-  pass "a decision card shows before and after and keeps its write-up in More details"
+  pass "a decision card shows its write-up on the front and keeps history and sources in More details"
 }
 
 test_the_stored_write_up_fills_a_card_that_carries_none() {
@@ -475,7 +475,7 @@ test_warnings_are_excluded_from_the_charted_next_count
 test_a_board_of_only_warnings_still_reports_nothing_queued
 test_omitted_warnings_never_count_as_more_queued
 test_an_omitted_kind_keeps_the_existing_queued_rendering
-test_a_decision_card_renders_its_write_up_in_more_details
+test_a_decision_card_renders_its_write_up
 test_the_stored_write_up_fills_a_card_that_carries_none
 test_a_card_without_a_write_up_shows_its_context_and_no_more_details
 test_addresses_link_without_their_surrounding_punctuation

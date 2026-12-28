@@ -7,16 +7,19 @@
 //   { stats:[{n,label}], captains_call:[text], underway:[{title,sub,badges}],
 //     links:[href of every address linked on a Captain's Call card],
 //     charted:[{title,sub,badges,pickable}], empty, more, error,
-//     cards:[{title, badges, context:[{k,v}], boxes:[{label,text}],
-//             options:[{label,hint,rec}], note, more:null|[{k,v}],
-//             answer:{prompt,data}|null, replies:[{label,text}],
-//             question, controls:[name|type|value]}],
+//     cards:[{key, title, question, badges, context:[{k,v}], lines:[{k,v}],
+//             boxes:[{label,text}], options:[{label,hint,catch,rec}], note,
+//             link_list:[href], front_links:[href], page_button:href|null,
+//             page_above_options, more:null|[{k,v}], answer:{prompt,data}|null,
+//             replies:[{label,text}], controls:[name|type|value]}],
 //     shown, picked:[id], window_name }
-// "question" and "controls" are what Lavish restores a card's state by across a
-// refresh; "shown" is the visible card's index, "picked" the checked dispatch
-// rows and "window_name" what the page left for its next load.
-// "more" is what the card's More details holds. "answer" is what the card queues
-// when its first radio is checked and its form submitted.
+// "lines" are the card's labelled one-line rows, "link_list" the collected links
+// row, "front_links" every anchor outside More details, "page_button" the page
+// button. "more" is what the card's More details holds. "answer" is what the card
+// queues when its first radio is checked and its form submitted. "key" and
+// "controls" are what Lavish restores a card's state by across a refresh;
+// "shown" is the visible card's index, "picked" the checked dispatch rows and
+// "window_name" what the page left for its next load.
 import { readFileSync } from "node:fs";
 
 const html = readFileSync(process.argv[2], "utf8");
@@ -183,6 +186,7 @@ const cards = callNode.children
     const options = card.querySelectorAll("bb-opt").map((o) => ({
       label: firstWith(o, "bb-opt__label")?.textContent ?? "",
       hint: firstWith(o, "bb-opt__hint")?.textContent ?? "",
+      catch: firstWith(o, "bb-opt__catch")?.textContent ?? "",
       rec: !!firstWith(o, "bb-opt__rec"),
     }));
     const details = firstWith(card, "bb-more");
@@ -191,6 +195,16 @@ const cards = callNode.children
           k: h.textContent, v: h.parentNode.children[h.parentNode.children.indexOf(h) + 1].textContent }))
       : null;
     const note = all(card, (c) => c.tagName === "input" && c.name === "note").length === 1;
+    const lines = card.querySelectorAll("bb-ln").map((row) => ({
+      k: firstWith(row, "bb-ln__k").textContent, v: firstWith(row, "bb-ln__v").textContent }));
+    const anchorsIn = (n) => all(n, (c) => c.tagName === "a").map((a) => a.href);
+    const link_list = card.querySelectorAll("bb-links").flatMap(anchorsIn);
+    const inMore = new Set(details ? all(details, (c) => c.tagName === "a") : []);
+    const front_links = all(card, (c) => c.tagName === "a" && !inMore.has(c)).map((a) => a.href);
+    const flat = all(card, () => true);
+    const pageButton = firstWith(card, "bb-pagebtn");
+    const page_above_options = !!pageButton &&
+      flat.indexOf(pageButton) < flat.indexOf(firstWith(card, "bb-opts"));
     let answer = null;
     const replies = card.querySelectorAll("bb-reply").map((r) => ({
       label: r.children[0].textContent, text: r.children[1].textContent }));
@@ -205,11 +219,12 @@ const cards = callNode.children
       answer = queued.pop() ?? null;
     }
     return {
+      key: form?.attributes["data-lavish-question"] ?? "",
       title: firstWith(card, "bb-decision__title")?.textContent ?? "",
+      question: firstWith(card, "bb-decision__q")?.textContent ?? "",
+      lines, link_list, front_links, page_button: pageButton?.href ?? null, page_above_options,
       badges: all(card, (c) => classOf(c).includes("fm-badge")).map((b) => b.textContent),
-      context, boxes, options, note, more, answer, replies,
-      question: form?.attributes["data-lavish-question"] ?? "",
-      controls,
+      context, boxes, options, note, more, answer, replies, controls,
     };
   });
 

@@ -229,6 +229,32 @@ test_a_failing_or_hung_tailscale_leaves_the_local_link() {
   pass "a failing or hung tailscale still pins the local link"
 }
 
+test_a_row_whose_pin_failed_is_reused() {
+  local home data real row id
+  home=$(new_home pin-failed)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  real=$(command -v tasks-axi)
+  cat > "$home/fakebin/tasks-axi" <<SH
+#!/usr/bin/env bash
+case "\$*" in update*--priority*) exit 1 ;; esac
+exec "$real" "\$@"
+SH
+  chmod +x "$home/fakebin/tasks-axi"
+  must_build "$home" "$data" --asked
+  assert_contains "$ERR" "pinned-row: not filed" "the failed pin was not reported: $ERR"
+  rm "$home/fakebin/tasks-axi"
+
+  must_build "$home" "$data"
+  [ "$(page_rows "$home" Queued | wc -l | tr -d ' ')" = 1 ] \
+    || fail "a failed pin filed a second page row: $(cat "$home/data/backlog.md")"
+  row=$(page_rows "$home" Queued)
+  id=$(printf '%s\n' "$row" | sed -n "s/^- \\[.\\] \\(${PAGE_ROW}[0-9-]*\\).*/\\1/p")
+  assert_contains "$(in_home "$home" fm-tasks-axi.sh show "$id" --full)" "priority: 0" "the pin was not retried"
+  pass "a page row whose pin failed is reused and pinned by the next rebuild"
+}
+
 test_an_archived_row_does_not_stick() {
   local home data id
   home=$(new_home archived-row)
@@ -319,13 +345,13 @@ test_a_rebuild_keeps_an_unqueued_pick() {
   hold "$home" call-two
   write_cards "$data" "$(card call-one)" "$(card call-two)"
   must_build "$home" "$data" --asked
-  before=$(render "$home" | jq -c '.cards[1] | [.question, .controls]')
+  before=$(render "$home" | jq -c '.cards[1] | [.key, .controls]')
 
   in_home "$home" fm-tasks-axi.sh "done" call-one >/dev/null
   hold "$home" call-three
   write_cards "$data" "$(card call-three)" "$(card call-two)"
   must_build "$home" "$data"
-  after=$(render "$home" | jq -c '.cards[1] | [.question, .controls]')
+  after=$(render "$home" | jq -c '.cards[1] | [.key, .controls]')
   [ "$before" = "$after" ] || fail "a kept card changed the identity its pick is restored by: $before / $after"
 
   out=$(render "$home" '{"card":"call-two","at":0,"dispatch":["sample-queued"]}')
@@ -523,7 +549,7 @@ JSON
 }
 
 test_a_merge_card_for_a_merged_pull_request_is_dropped() {
-  local home data mate
+  local home data mate i
   home=$(new_home merged)
   data="$home/payload.json"
   mate=$(new_mate "$home" harbor)
@@ -532,6 +558,7 @@ test_a_merge_card_for_a_merged_pull_request_is_dropped() {
   in_home "$mate" fm-tasks-axi.sh add mate-ship "Ship it too" --repo sample >/dev/null
   in_home "$mate" fm-tasks-axi.sh "done" mate-ship --pr https://github.com/example/sample/pull/28 >/dev/null
   ledger "$mate"
+  for i in 27 28 99; do printf 'fail\n' > "$home/lavish-state/pr-$i"; done
   write_cards "$data" "$(merge_card other-task 27)" "$(merge_card mate-ship 99)" \
     "$(merge_card third-task 28)" "$(merge_card still-open 30)"
 
@@ -540,6 +567,86 @@ test_a_merge_card_for_a_merged_pull_request_is_dropped() {
     || fail "a merge card stayed for merged work: $(board_keys "$home") $ERR"
   assert_contains "$ERR" "dropped-landed-card: merge.other-task" "the merged drop was not named: $ERR"
   pass "a merge card for a merged pull request is dropped in every home"
+}
+
+test_a_merge_card_ignores_the_same_id_landed_elsewhere() {
+  local home data mate id url=https://github.com/example/sample/pull/43
+  home=$(new_home merge-twin)
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  for id in docs-update docs-notes; do
+    in_home "$home" fm-tasks-axi.sh add "$id" "Main work" --repo sample >/dev/null
+    in_home "$mate" fm-tasks-axi.sh add "$id" "Mate work" --repo sample >/dev/null
+    in_home "$mate" fm-tasks-axi.sh "done" "$id" >/dev/null
+  done
+  in_home "$home" fm-tasks-axi.sh add follow-up "Follow up" --repo sample >/dev/null
+  in_home "$home" fm-tasks-axi.sh "done" follow-up --pr "$url" >/dev/null
+  ledger "$mate"
+  printf 'fail\n' > "$home/lavish-state/pr-41"
+  write_cards "$data" "$(merge_card docs-update 40)" "$(merge_card docs-notes 41)" \
+    "$(merge_card follow-up 43)"
+
+  must_build "$home" "$data" --asked
+  [ "$(board_keys "$home")" = "merge.docs-update merge.docs-notes merge.follow-up" ] \
+    || fail "a merge card was dropped for another home's task or with an open pull request: $(board_keys "$home") $ERR"
+  pass "a merge card stays for a same-named task landed elsewhere or an open pull request"
+}
+
+# A copy of bin/ whose full fleet snapshot fails, as it does when a part of it
+# that the board does not need cannot be read.
+broken_snapshot_board() {  # <name>
+  local dir="$TMP_ROOT/$1-root" file
+  mkdir -p "$dir/bin"
+  for file in "$ROOT"/bin/*; do ln -s "$file" "$dir/bin/"; done
+  rm "$dir/bin/fm-fleet-snapshot.sh"
+  cat > "$dir/bin/fm-fleet-snapshot.sh" <<SH
+#!/usr/bin/env bash
+[ "\${1-}" != --json ] || exit 1
+exec "$ROOT/bin/fm-fleet-snapshot.sh" "\$@"
+SH
+  chmod +x "$dir/bin/fm-fleet-snapshot.sh"
+  printf '%s\n' "$dir/bin/fm-bearings-board.sh"
+}
+
+test_a_failed_snapshot_still_checks_this_home() {
+  local home data mate page BOARD
+  home=$(new_home no-snapshot)
+  data="$home/payload.json"
+  page=$(board_page "$home")
+  mate=$(new_mate "$home" harbor)
+  cat > "$home/brief.json" <<'JSON'
+{"question":"Main question?","why_it_matters":"w","background":"b",
+ "options":[{"value":"yes","label":"Yes","consequence":"c"},{"value":"no","label":"No","consequence":"d"}],
+ "recommend_value":"yes","recommend_reason":"r"}
+JSON
+  hold "$home" main-call --brief-file "$home/brief.json"
+  hold "$mate" mate-call
+  cp "$home/data/captain-briefs/main-call.json" "$home/data/captain-briefs/mate-call.json"
+  write_cards "$data" "$(card main-call | jq -c '.recommend_value = "yes"')" "$(card mate-call)"
+  BOARD=$(broken_snapshot_board no-snapshot)
+  export FM_BEARINGS_BOARD_TEMPLATE="$ROOT/.agents/skills/bearings/assets/board-template.html"
+
+  must_build "$home" "$data" --asked
+  assert_contains "$ERR" "coverage-unknown: fleet snapshot unavailable" "the failed snapshot was not named: $ERR"
+  [ "$(card_field "$home" main-call '[.owner, .brief.question]')" = '["main","Main question?"]' ] \
+    || fail "the main card lost its owner or write-up: $(card_field "$home" main-call .) $ERR"
+  [ "$(card_field "$home" mate-call '[.owner, .brief]')" = '[null,null]' ] \
+    || fail "a card with an unknown owner took the main write-up: $(card_field "$home" mate-call .)"
+  cp "$page" "$home/before.html"
+
+  write_cards "$data" "$(card mate-call)"
+  build "$home" "$data"
+  [ "$RC" -eq 1 ] || fail "an open main call without a card was published ($RC): $OUT $ERR"
+  assert_contains "$ERR" "missing-card: main/main-call" "the missing card was not named: $ERR"
+  cmp -s "$home/before.html" "$page" || fail "a refused build still changed the page"
+
+  chmod 000 "$home/data/backlog.md"
+  build "$home" "$data"
+  chmod 600 "$home/data/backlog.md"
+  [ "$RC" -eq 1 ] || fail "a build that could not read this home's list was published ($RC): $OUT $ERR"
+  cmp -s "$home/before.html" "$page" || fail "an unread home list still changed the page"
+  unset FM_BEARINGS_BOARD_TEMPLATE
+  pass "a failed fleet snapshot still checks this home's calls"
 }
 
 test_a_call_set_aside_to_a_date_waits_for_it() {
@@ -793,6 +900,7 @@ test_a_plain_rebuild_never_reopens_an_ended_page
 test_asking_for_the_page_reopens_it
 test_rebuilds_keep_one_pinned_row
 test_a_failing_or_hung_tailscale_leaves_the_local_link
+test_a_row_whose_pin_failed_is_reused
 test_an_archived_row_does_not_stick
 test_a_row_he_closed_stays_closed_until_he_asks
 test_a_parked_page_row_keeps_its_date
@@ -807,6 +915,8 @@ test_a_credential_card_is_dropped_only_when_its_task_is_done
 test_a_mate_card_keeps_its_own_write_up
 test_a_card_no_home_has_takes_the_main_write_up
 test_a_merge_card_for_a_merged_pull_request_is_dropped
+test_a_merge_card_ignores_the_same_id_landed_elsewhere
+test_a_failed_snapshot_still_checks_this_home
 test_a_call_set_aside_to_a_date_waits_for_it
 test_an_open_call_without_a_card_stops_the_build
 test_a_home_that_cannot_be_read_keeps_its_cards

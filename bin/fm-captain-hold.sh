@@ -75,10 +75,9 @@
 # or timeout (`FM_HOLD_WRITE_CHECK_TIMEOUT_SECS`, default 10s) refuses the hold,
 # prints the checker's stderr, writes nothing, and exits nonzero.
 #
-# `--brief-file` attaches the decision's full write-up (question, why it
-# matters, background, each option with its consequence, the recommendation and
-# its reason) as a JSON file whose fields bin/fm-decision-brief-lib.sh owns. It
-# is validated and stored durably beside the data directory as
+# `--brief-file` attaches the decision's full write-up as a JSON file whose
+# fields bin/fm-decision-brief-lib.sh owns. It is
+# validated and stored durably beside the data directory as
 # captain-briefs/<task-id>.json once the hold has succeeded (an invalid write-up
 # is refused before anything changes, and a failed hold never replaces the
 # stored write-up), and holding again with the same file is a no-op while a
