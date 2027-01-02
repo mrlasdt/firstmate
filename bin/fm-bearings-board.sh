@@ -103,6 +103,17 @@
 # which does not list answered calls, so a card for a call closed there is kept,
 # and only the calls inside its bounded list are checked for a missing card.
 #
+# THE OPEN-TASK COUNT. build sets the payload's `open_tasks` from
+# `bin/fm-fleet-snapshot.sh --open-tasks`, whose header owns what is counted, and
+# the page shows that total, its split and every home left out of it; a count
+# that cannot be made shows as unknown. The composer supplies no task count:
+# `open_tasks` and the retired `charted_more` are overwritten or removed. build
+# sets `open_tasks.unlisted`, the counted Queued tasks left once each card and
+# each non-warning Charted Next row has taken out at most one with its id, which
+# the page reports as more queued. Each home left out of the count prints
+# `uncounted: <id> (<reason>)` on stderr, and a count that cannot be made prints
+# `coverage-unknown: open task count unavailable`; neither stops the build.
+#
 # NOTHING OPEN IS LEFT OFF. A call open for him now in any home (bucket `live`
 # or `aged`) with no card left on the page stops the build before the page is
 # touched, naming each one `missing-card: <home>/<task>`; a call blocked on other
@@ -331,8 +342,6 @@ validate_payload() {  # <data.json>
     and (.underway | type == "array")
     and (.landed | type == "array")
     and (.charted | type == "array")
-    and ((has("charted_more") | not)
-      or ((.charted_more | type == "number") and (.charted_more >= 0) and (.charted_more | floor == .)))
     and ((has("charted_warning_more") | not)
       or ((.charted_warning_more | type == "number") and (.charted_warning_more >= 0) and (.charted_warning_more | floor == .)))
     and ([.captains_call[] | call_item] | all)
@@ -969,6 +978,19 @@ await_source_owner() {  # <source-id>
   printf '%s\n' "${owner:-none}"
 }
 
+# The page's open-task count, or null when it cannot be made. Never the
+# composer's: every home left out of it is named.
+open_task_count() {
+  local count
+  if ! count=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-fleet-snapshot.sh" --open-tasks 2>/dev/null) \
+    || ! printf '%s' "$count" | jq -ce 'select(.schema == "fm-open-tasks.v1")'; then
+    printf 'coverage-unknown: open task count unavailable\n' >&2
+    printf 'null\n'
+    return 0
+  fi
+  printf '%s' "$count" | jq -r '.unread[] | "uncounted: \(.id) (\(.reason))"' >&2
+}
+
 command_build() {
   local data='' asked=0 arg board json tmp sid extracted effective owner version pre_reopen_owner
   local cards url rc verdicts
@@ -1011,7 +1033,16 @@ command_build() {
     fail "${missing//$'\n'/; }"
   fi
   tailnet_ports "$effective" || { rm -f -- "$effective"; fail "cannot read the board's local addresses"; }
-  json=$(jq -c --argjson tailnet "$TAILNET" 'del(.tailnet) | if $tailnet == {} then . else .tailnet = $tailnet end' \
+  local open_tasks
+  open_tasks=$(open_task_count)
+  json=$(jq -c --argjson tailnet "$TAILNET" --argjson open "$open_tasks" "$CARD_IDS_JQ"'
+    ([.captains_call[] | card_ids] + [.charted[] | select(.kind != "warning") | [.id]]) as $shown
+    | del(.tailnet, .charted_more)
+    | .open_tasks = ($open | if . == null then . else
+        .unlisted = (reduce $shown[] as $ids ([.homes[].queued[]];
+            (map(IN($ids[])) | index(true)) as $i
+            | if $i == null then . else del(.[$i]) end) | length) end)
+    | if $tailnet == {} then . else .tailnet = $tailnet end' \
     "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
   cards=$(jq '.captains_call | length' "$effective") || { rm -f -- "$effective"; fail "cannot count the cards"; }
   rm -f -- "$effective"

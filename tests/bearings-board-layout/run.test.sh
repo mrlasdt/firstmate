@@ -127,8 +127,11 @@ check "layout.today_and_after_side_by_side_on_every_decision_card" \
 check "layout.options_then_reconcile_then_text_box_then_queue_then_more_details_last" \
   '[.cards[0:3][] | .order and .reconcileLast and .recFirst and .moreLast] | all'
 check "layout.text_box_on_every_decision_card" '[.cards[0:4][] | .noteVisible] | all'
+# Matched by text, not position: the board moves the recommended option first.
+written=$(jq -c '[.captains_call[0:3][] | [.brief.options[].consequence]]' "$HERE/fixture.json")
 check "layout.options_in_full_on_the_front_and_history_in_more_details" \
-  '[.cards[0:3][] | .optionsInFull and .moreClosedOnLoad and .moreOpensWithHistory] | all'
+  "([$written, [.cards[0:3][].hints]] | transpose | map((.[0] - .[1]) == []) | all)
+   and ([.cards[0:3][] | .moreClosedOnLoad and .moreOpensWithHistory] | all)"
 check "links.clickable_wherever_an_address_appears" \
   '["about","hint","conseq","today","doc","pull/7"] - [.anchors[] | select(.target == "_blank") | .href | ltrimstr("https://example.com/")] == []'
 check "links.a_click_inside_an_option_does_not_pick_it" \

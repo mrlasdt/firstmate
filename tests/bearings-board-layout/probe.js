@@ -24,8 +24,7 @@
     const button = c.querySelector("button[type=submit]");
     const more = c.querySelector("details.bb-more");
     r.noteVisible = vis(note);
-    const first = c.querySelector(".bb-opt__hint");
-    r.optionsInFull = vis(first) && first.textContent.includes("CONSEQ-" + (i + 1) + "A");
+    r.hints = [...c.querySelectorAll(".bb-opt__hint")].filter(vis).map((e) => e.textContent);
     r.reconcileLast = radios.length > 0 && radios[radios.length - 1].value === "reconcile";
     r.recFirst = radios.length > 0 && !!radios[0].closest(".bb-opt").querySelector(".bb-opt__rec");
     if (more && note) {

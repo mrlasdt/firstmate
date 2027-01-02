@@ -296,17 +296,17 @@ test_build_injects_binds_then_arms() {
   assert_contains "$out" "armed: " "the first build did not arm the board source: $out"
   assert_present "$board" "build reported success without a board"
 
-  # Round-trip: apart from the reconcile choice the build adds to every
-  # decision card, the payload extracted from the built page is the same JSON
+  # Round-trip: apart from the task count the build makes itself and the
+  # reconcile choice it adds to every decision card, the payload extracted from the built page is the same JSON
   # document, and the escaped </script> string can no longer terminate the
   # data block.
   extract_payload "$board" | jq -S . > "$home/extracted.json" \
     || fail "the built board does not carry parseable payload JSON"
-  jq -S '.captains_call = [.captains_call[]
+  jq -S 'del(.open_tasks) | .captains_call = [.captains_call[]
       | .options = [.options[] | select(.value != "reconcile")]
       | if .type == "decision" then del(.allow_freeform) else . end]' \
     "$home/extracted.json" > "$home/stripped.json"
-  jq -S '.captains_call = [.captains_call[]
+  jq -S 'del(.charted_more) | .captains_call = [.captains_call[]
       | .options = [.options[] | select(.value != "reconcile")]
       | if .type == "decision" then del(.allow_freeform) else . end]' \
     "$data" > "$home/expected.json"

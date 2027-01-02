@@ -418,7 +418,7 @@ test_an_open_call_is_not_dropped_for_a_landed_pull_request() {
 }
 
 test_a_merge_card_follows_its_pull_request_state() {
-  local home data started
+  local home data
   home=$(new_home pr-state)
   data="$home/payload.json"
   printf 'MERGED\n' > "$home/lavish-state/pr-27"
@@ -428,9 +428,10 @@ test_a_merge_card_follows_its_pull_request_state() {
   write_cards "$data" "$(merge_card merged 27)" "$(merge_card closed 28)" \
     "$(merge_card unread 29)" "$(merge_card stuck 30)" "$(merge_card open 31)"
 
-  started=$SECONDS
   must_build "$home" "$data" --asked
-  [ $((SECONDS - started)) -lt 25 ] || fail "the build waited past its limit on a pull request"
+  # Not a stopwatch on the whole build, which a busy machine stretches: the hung
+  # read finishes only if the build waited for it.
+  assert_absent "$home/lavish-state/pr-30-hang-finished" "the build waited for a hung pull request read"
   [ "$(board_keys "$home")" = "merge.unread merge.stuck merge.open" ] \
     || fail "the cards do not follow their pull requests: $(board_keys "$home") $ERR"
   assert_contains "$ERR" "coverage-unknown: merge.unread" "a failed read was not named: $ERR"

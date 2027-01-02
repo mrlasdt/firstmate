@@ -104,6 +104,7 @@ SH
   chmod +x "$fakebin/tailscale"
   # A merge card's pull request state is answered here, never by the network:
   # lavish-state/pr-<number> holds OPEN (the default), MERGED, CLOSED, fail or hang.
+  # A hang that is left to finish writes lavish-state/pr-<number>-hang-finished.
   cat > "$fakebin/gh" <<'SH'
 #!/usr/bin/env bash
 number=
@@ -112,7 +113,7 @@ answer=$(cat "${LAVISH_FAKE_STATE:?}/pr-$number" 2>/dev/null) || answer=OPEN
 case "$answer" in
   MERGED) printf 'state=MERGED\nmerged=true\n' ;;
   OPEN|CLOSED) printf 'state=%s\nmerged=false\n' "$answer" ;;
-  hang) exec sleep 30 ;;
+  hang) sleep 30; : > "$LAVISH_FAKE_STATE/pr-$number-hang-finished" ;;
   *) exit 1 ;;
 esac
 SH
