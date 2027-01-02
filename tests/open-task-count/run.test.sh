@@ -179,7 +179,35 @@ test_a_held_in_flight_task_is_not_more_queued() {
   pass "a held In flight task is never counted as more queued"
 }
 
+test_a_shown_id_takes_out_one_queued_task() {
+  local home mate out
+  home=$(new_home shared-id)
+  { printf '## Queued\n\n'; row which-way '(hold: which way) (hold-kind: captain)'; row upstream-sync; } \
+    > "$home/data/backlog.md"
+  mate=$(new_mate "$home" twin)
+  { printf '## Queued\n\n'; row upstream-sync; } > "$mate/data/backlog.md"
+  out=$(build_board "$home" which-way '["upstream-sync"]') || exit 1
+  printf '%s' "$out" | jq -e '
+    .error == "" and .more == ["+1 more queued - ask firstmate for the full chart"]
+    and .charted_sub == "showing 1 of 2"
+  ' >/dev/null || fail "one listed row took out two queued tasks: $out"
+  pass "a shown id takes out one queued task, not its namesake in another home"
+}
+
+test_an_uncounted_home_keeps_the_board_from_saying_nothing_is_queued() {
+  local home out
+  home=$(new_home nothing-listed)
+  { printf '## In flight\n\n'; row held-built '(hold: which way) (hold-kind: captain)'; } > "$home/data/backlog.md"
+  register "$home" gone-mate "$TMP_ROOT/no-such-home"
+  out=$(build_board "$home" held-built '[]') || exit 1
+  printf '%s' "$out" | jq -e '.error == "" and .empty == ["No queued work is listed."]' >/dev/null \
+    || fail "the board claimed an empty queue it could not see: $out"
+  pass "an uncounted home keeps the board from saying nothing is queued"
+}
+
 test_the_count_covers_every_open_task_of_every_home
 test_a_home_that_cannot_be_read_is_named
 test_the_board_shows_its_own_count
 test_a_held_in_flight_task_is_not_more_queued
+test_a_shown_id_takes_out_one_queued_task
+test_an_uncounted_home_keeps_the_board_from_saying_nothing_is_queued

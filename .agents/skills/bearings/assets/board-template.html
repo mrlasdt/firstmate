@@ -927,7 +927,7 @@ __FM_BEARINGS_BOARD_DATA__
   }
 
   if (!chartedQueued(data.charted).length && !chartedMoreQueued) {
-    ch.appendChild(el("div", "bb-empty", openTasks ? "Nothing is queued." : "No queued work is listed."));
+    ch.appendChild(el("div", "bb-empty", openTasks && !(openTasks.unread || []).length ? "Nothing is queued." : "No queued work is listed."));
   }
   chartedOrder(data.charted).forEach(function (t) {
     startRow(t);

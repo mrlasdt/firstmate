@@ -107,8 +107,9 @@
 # the page shows that total, its split and every home left out of it; a count
 # that cannot be made shows as unknown. The composer supplies no task count:
 # `open_tasks` and the retired `charted_more` are overwritten or removed. build
-# sets `open_tasks.unlisted`, the counted Queued tasks that no card and no
-# non-warning Charted Next row shows, which the page reports as more queued.
+# sets `open_tasks.unlisted`, the counted Queued tasks left once each card and
+# each non-warning Charted Next row has taken out at most one with its id, which
+# the page reports as more queued.
 #
 # NOTHING OPEN IS LEFT OFF. A call open for him now in any home (bucket `live`
 # or `aged`) with no card left on the page stops the build before the page is
@@ -993,10 +994,12 @@ command_build() {
   local open_tasks
   open_tasks=$(open_task_count)
   json=$(jq -c --argjson tailnet "$TAILNET" --argjson open "$open_tasks" "$CARD_IDS_JQ"'
-    ([.captains_call[] | card_ids[]] + [.charted[] | select(.kind != "warning") | .id]) as $shown
+    ([.captains_call[] | card_ids] + [.charted[] | select(.kind != "warning") | [.id]]) as $shown
     | del(.tailnet, .charted_more)
     | .open_tasks = ($open | if . == null then . else
-        .unlisted = ([.homes[].queued[] | select(. as $id | $shown | index($id) | not)] | length) end)
+        .unlisted = (reduce $shown[] as $ids ([.homes[].queued[]];
+            (map(IN($ids[])) | index(true)) as $i
+            | if $i == null then . else del(.[$i]) end) | length) end)
     | if $tailnet == {} then . else .tailnet = $tailnet end' \
     "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
   cards=$(jq '.captains_call | length' "$effective") || { rm -f -- "$effective"; fail "cannot count the cards"; }
