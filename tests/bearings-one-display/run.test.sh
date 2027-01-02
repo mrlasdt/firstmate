@@ -835,8 +835,8 @@ test_one_id_open_in_two_homes_is_refused() {
 # --- Slice 3: an answer for a mate's call reaches that mate ---
 
 # Capture one board answer for <key> through a source bound to the main intake.
-capture_answer() {  # <home> <source-id> <key>
-  local home=$1 sid=$2 stub="$1/$2.sh"
+capture_answer() {  # <home> <source-id> <key> [selection]
+  local home=$1 sid=$2 stub="$1/$2.sh" pick=${4:-yes}
   cat > "$stub" <<SH
 #!/usr/bin/env bash
 cat <<'OUT'
@@ -844,7 +844,7 @@ session:
   status: feedback
   session_ended: false
 prompts[1]{tag,text,prompt}:
-  "choice","yes","Context data: {\"schema\":\"fm-bearings-answer.v1\",\"question\":\"$3\",\"selection\":\"yes\",\"note\":\"\"}"
+  "choice","$pick","Context data: {\"schema\":\"fm-bearings-answer.v1\",\"question\":\"$3\",\"selection\":\"$pick\",\"note\":\"\"}"
 OUT
 SH
   chmod +x "$stub"
@@ -909,6 +909,239 @@ test_an_intake_that_dies_is_not_reported_as_fed() {
   assert_not_contains "$(cat "$home/lavish-000000000000ffff.out")" "answers-fed:" \
     "an intake that never finished was reported as fed"
   pass "an intake that dies early is not reported as fed"
+}
+
+# --- Slice 5: a reconcile choice is stored where the call lives and shows on its card ---
+
+export FM_CAPTAIN_HOLD_NOW=2026-12-22T03:05:00Z
+RECHECK_LINE='{"k":"re-check","v":"under way since 22 Dec 10:05 VN"}'
+
+# Choose Reconcile for <key> on the open board page and let the page's own
+# listener capture it; returns once the capture is announced.
+choose_reconcile() {  # <home> <key>
+  local home=$1 sid wakes seen deadline
+  sid=$(run_lavish_source_id "$home" "$(board_page "$home")") || fail "the board has no source id"
+  wakes=$(grep -c "$sid" "$home/state/.wake-queue" 2>/dev/null || true)
+  cat > "$home/lavish-state/poll-result" <<OUT
+session:
+  status: feedback
+  session_ended: false
+prompts[1]{tag,text,prompt}:
+  "choice","reconcile","Context data: {\\"schema\\":\\"fm-bearings-answer.v1\\",\\"question\\":\\"$2\\",\\"selection\\":\\"reconcile\\",\\"note\\":\\"the path is up now\\"}"
+OUT
+  : > "$home/lavish-state/poll-trigger"
+  deadline=$((SECONDS + 120))
+  while :; do
+    seen=$(grep -c "$sid" "$home/state/.wake-queue" 2>/dev/null || true)
+    [ "${seen:-0}" -le "${wakes:-0}" ] || break
+    [ "$SECONDS" -lt "$deadline" ] || fail "the reconcile choice was never captured and announced"
+    sleep 0.2
+  done
+}
+
+# The page is refreshed after the announcement, so wait for the card to change.
+await_recheck() {  # <home> <key>
+  local deadline=$((SECONDS + 90))
+  until card_lines "$1" "$2" | grep -Fxq "$RECHECK_LINE"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 0.5
+  done
+}
+
+card_lines() {  # <home> <key>
+  render "$1" | jq -c --arg key "$2" '.cards[] | select(.key == $key) | .lines[]'
+}
+
+requests() {  # <home>
+  in_home "$1" fm-captain-hold.sh reconcile list
+}
+
+mate_board() {  # <name> -> sets home, mate, data
+  home=$(new_home "$1")
+  data="$home/payload.json"
+  mate=$(new_mate "$home" harbor)
+  printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$home" > "$mate/.fm-secondmate-parent"
+  hold "$mate" mate-call
+  ledger "$mate"
+  write_cards "$data" "$(card mate-call)"
+}
+
+# A remote second mate whose registered home path happens to hold the call.
+as_remote() {  # <home>
+  sed 's/(home: /(host: far; root: \/srv\/fm; home: /' "$1/data/secondmates.md" > "$1/routes.new"
+  mv "$1/routes.new" "$1/data/secondmates.md"
+}
+
+test_a_remote_mate_reconcile_is_only_announced() {
+  local home mate data
+  mate_board remote-recheck
+  printf 'on\n' > "$home/config/board-mate-answers"
+  as_remote "$home"
+  capture_answer "$home" lavish-000000000000acac mate-call reconcile
+  assert_contains "$(requests "$mate")" "reconcile-requests: 0" "a remote mate's call stored a request"
+  assert_not_contains "$(cat "$home/lavish-000000000000acac.out")" "reconciles-fed:" "a refused request was reported as fed"
+  pass "a reconcile for a remote mate's call is only announced"
+}
+
+test_a_reconcile_for_a_mate_call_is_stored_in_its_home() {
+  local home mate data
+  mate_board mate-recheck
+  printf 'on\n' > "$home/config/board-mate-answers"
+  must_build "$home" "$data" --asked
+  [ -z "$(card_lines "$home" mate-call | grep re-check)" ] || fail "a fresh card already shows a re-check"
+
+  choose_reconcile "$home" mate-call
+  await_recheck "$home" mate-call \
+    || fail "the card never showed the re-check: $(card_lines "$home" mate-call); mate: $(requests "$mate")"
+  assert_contains "$(requests "$mate")" "mate-call	requested=2026-12-22T03:05:00Z" "the mate home stored no request"
+  assert_contains "$(requests "$mate")" "captain note: the path is up now" "his note was lost"
+  assert_contains "$(requests "$home")" "reconcile-requests: 0" "the main home stored a request for a mate's call"
+  [ "$(records "$mate" mate-call)" = 0 ] || fail "a reconcile was recorded as his answer"
+  in_home "$mate" fm-captain-hold.sh open mate-call || fail "a reconcile closed the call"
+
+  printf 'The path was checked again.\n' > "$home/note.md"
+  in_home "$mate" fm-captain-hold.sh reconcile note mate-call --note-file "$home/note.md" >/dev/null \
+    || fail "the owning home could not note the request"
+  assert_contains "$(requests "$mate")" "reconcile-requests: 0" "the note left the request pending"
+  must_build "$home" "$data"
+  [ -z "$(card_lines "$home" mate-call | grep re-check)" ] || fail "the line stayed after the re-check ended"
+
+  choose_reconcile "$home" mate-call
+  await_recheck "$home" mate-call || fail "the second re-check did not show"
+  printf 'The path is up.\n' > "$home/evidence.md"
+  in_home "$mate" fm-captain-hold.sh reconcile close mate-call --evidence-file "$home/evidence.md" >/dev/null \
+    || fail "the owning home could not close the request"
+  assert_contains "$(in_home "$mate" fm-tasks-axi.sh show mate-call --full)" "state: done" "the moot call stayed open"
+  pass "a reconcile for a mate's call is stored in its home and shows on its card"
+}
+
+test_a_mate_reconcile_with_the_switch_off_is_only_announced() {
+  local home mate data
+  mate_board mate-recheck-off
+  must_build "$home" "$data" --asked
+  choose_reconcile "$home" mate-call
+  sleep 1
+  assert_contains "$(requests "$mate")" "reconcile-requests: 0" "a request was stored with the switch off"
+  assert_contains "$(requests "$home")" "reconcile-requests: 0" "the main home stored a request"
+  [ -z "$(card_lines "$home" mate-call | grep re-check)" ] || fail "the card claims a re-check"
+  pass "with the switch off a mate's reconcile is only announced"
+}
+
+test_a_reconcile_for_a_main_call_shows_on_its_card() {
+  local home data
+  home=$(new_home main-recheck)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  choose_reconcile "$home" call-one
+  await_recheck "$home" call-one || fail "the main card never showed the re-check"
+  pass "a reconcile for a main call shows on its card"
+}
+
+test_a_reconcile_open_in_two_mates_is_stored_in_neither() {
+  local home first second
+  home=$(new_home two-mates-recheck)
+  first=$(new_mate "$home" harbor)
+  second=$(new_mate "$home" lantern)
+  hold "$first" shared-call
+  hold "$second" shared-call
+  printf 'on\n' > "$home/config/board-mate-answers"
+  capture_answer "$home" lavish-000000000000abab shared-call reconcile
+  assert_contains "$(requests "$first")" "reconcile-requests: 0" "the first mate stored an ambiguous request"
+  assert_contains "$(requests "$second")" "reconcile-requests: 0" "the second mate stored an ambiguous request"
+  assert_not_contains "$(cat "$home/lavish-000000000000abab.out")" "reconciles-fed:" "a refused request was reported as fed"
+  pass "a reconcile open in two mate homes is stored in neither"
+}
+
+# The next build that reaches its publish step, the automatic refresh included,
+# first runs <home>/overtake.sh: the injected page's perl step is that point.
+overtake_next_publish() {  # <home>
+  cat > "$1/fakebin/perl" <<SH
+#!/usr/bin/env bash
+if [ -n "\${BOARD_JSON:-}" ] && mv "$1/overtake.sh" "$1/overtaking.sh" 2>/dev/null; then
+  bash "$1/overtaking.sh" > "$1/overtake.log" 2>&1
+  printf '%s\n' "\$?" > "$1/overtaken"
+fi
+exec "$(command -v perl)" "\$@"
+SH
+  chmod +x "$1/fakebin/perl"
+}
+
+polls() {  # <home>
+  grep -c '^poll ' "$1/lavish-state/calls" || true
+}
+
+# The listener polls again only once the capture's refresh has returned.
+await_next_poll() {  # <home> <count>
+  local deadline=$((SECONDS + 90))
+  until [ "$(polls "$1")" -gt "$2" ]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the listener never polled again"
+    sleep 0.2
+  done
+}
+
+stored_reply() {  # <home> <task-id>
+  mkdir -p "$1/state/board-replies"
+  printf '{"at":"2026-12-22T02:00:00Z","text":"for %s"}\n' "$2" > "$1/state/board-replies/$2.jsonl"
+}
+
+test_a_refresh_never_replaces_a_newer_page() {
+  local home data deadline
+  home=$(new_home overtaken-refresh)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  write_cards "$home/newer.json" "$(card call-one)" "$(card call-two)"
+  overtake_next_publish "$home"
+  cat > "$home/overtake.sh" <<SH
+set -e
+"$ROOT/bin/fm-captain-hold.sh" hold call-two --title 'Choose call-two' --reason 'Which way?' --repo sample
+"$BOARD" build "$home/newer.json"
+mkdir -p "$home/state/board-replies"
+printf '{"at":"2026-12-22T02:00:00Z","text":"for call-two"}\\n' > "$home/state/board-replies/call-two.jsonl"
+grep -c '^poll ' "$home/lavish-state/calls" > "$home/polls-at-publish"
+SH
+
+  choose_reconcile "$home" call-one
+  deadline=$((SECONDS + 90))
+  until [ -s "$home/overtaken" ]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "no refresh reached its publish step"
+    sleep 0.2
+  done
+  [ "$(cat "$home/overtaken")" = 0 ] || fail "the newer build failed: $(cat "$home/overtake.log")"
+  await_next_poll "$home" "$(cat "$home/polls-at-publish")"
+
+  [ "$(board_keys "$home")" = "call-one call-two" ] \
+    || fail "the refresh replaced the newer page: $(board_keys "$home")"
+  [ -f "$home/state/board-replies/call-two.jsonl" ] || fail "the refresh removed a newer card's reply"
+  must_build "$home" "$home/newer.json"
+  [ "$(card_field "$home" call-two '.replies | length')" = 1 ] || fail "the newer card lost its reply"
+  pass "a refresh overtaken by a newer build publishes nothing"
+}
+
+test_a_refresh_shows_the_recheck_beside_a_newer_call() {
+  local home data
+  home=$(new_home refresh-new-call)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  hold "$home" call-two
+  stored_reply "$home" call-two
+
+  choose_reconcile "$home" call-one
+  await_recheck "$home" call-one || fail "a newer call kept the re-check off the page"
+  [ "$(board_keys "$home")" = call-one ] || fail "the refresh changed the cards: $(board_keys "$home")"
+
+  build "$home" "$data"
+  [ "$RC" -ne 0 ] || fail "a composed build published without a card for an open call"
+  assert_contains "$ERR" "missing-card: main/call-two" "the refusal did not name the call"
+  write_cards "$data" "$(card call-one)" "$(card call-two)"
+  must_build "$home" "$data"
+  [ "$(card_field "$home" call-two '.replies | length')" = 1 ] || fail "the newer call lost its reply"
+  pass "a refresh shows the re-check while a newer call waits for its card"
 }
 
 # --- Slice 4: an answer from firstmate shows on its card ---
@@ -1024,6 +1257,13 @@ test_one_id_open_in_two_homes_is_refused
 test_an_answer_reaches_the_owning_mate
 test_an_id_open_in_two_mates_is_applied_to_neither
 test_an_intake_that_dies_is_not_reported_as_fed
+test_a_reconcile_for_a_mate_call_is_stored_in_its_home
+test_a_mate_reconcile_with_the_switch_off_is_only_announced
+test_a_reconcile_for_a_main_call_shows_on_its_card
+test_a_reconcile_open_in_two_mates_is_stored_in_neither
+test_a_remote_mate_reconcile_is_only_announced
+test_a_refresh_never_replaces_a_newer_page
+test_a_refresh_shows_the_recheck_beside_a_newer_call
 test_a_reply_shows_on_its_card
 test_a_failed_post_stores_nothing
 test_a_reply_leaves_with_its_card

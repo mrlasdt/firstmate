@@ -42,6 +42,12 @@ case "${1-}" in
       [ "$SECONDS" -lt "$limit" ] || exit 75
       sleep 0.05
     done
+    # One captured result handed over once: the next listener blocks again.
+    if [ -e "$state/poll-result" ]; then
+      cat "$state/poll-result"
+      rm -f "$state/poll-result" "$state/poll-trigger"
+      exit 0
+    fi
     printf 'session:\n  status: ended\n'
     if [ -e "$state/hold-after-terminal" ]; then
       : > "$state/terminal-emitted"

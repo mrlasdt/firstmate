@@ -243,9 +243,12 @@
 # Reconcile selections use the parallel `reconciles` adapter command and the
 # binding-verified `reconcile-requests` intake, never the keyed-answer value.
 # External binding responses never enter either authority-bearing intake.
-# One line the intake skips because this home has no such task may belong to a
-# second mate: with config/board-mate-answers `on`, it goes to the same intake of
-# the one local second mate home where that task id is an open captain call.
+# One line either intake refuses because this home has no open captain call by
+# that id may belong to a second mate: with config/board-mate-answers `on`, it
+# goes to the same intake of the one local second mate home where that task id
+# is an open captain call.
+# A request stored from this home's bearings board also runs
+# `fm-bearings-board.sh refresh`, so the open page shows the re-check at once.
 #
 # Feeding is deliberately independent of handling: it never acknowledges a result
 # and never suppresses a wake. Recording the captain's answer is transcription,
@@ -597,17 +600,71 @@ feed_keyed_answers() {  # <adapter> <source-id> <result-file>
   feed_mate_answers "$rows" "$output" "$source"
 }
 
+# Store one reconcile row in the mate home that owns the call. The mate's intake
+# takes only a bound source, so the source is bound there for this one call.
+mate_reconcile_request() {  # <home> <row> <source-id> <source>
+  local home=$1 row=$2 id=$3 source=$4 rc=0
+  mate_captain_hold "$home" bind "$id" </dev/null >/dev/null 2>&1 || return 1
+  printf '%s\n' "$row" \
+    | mate_captain_hold "$home" reconcile-requests --source-id "$id" --source "$source" \
+      >/dev/null 2>&1 || rc=1
+  mate_captain_hold "$home" unbind "$id" </dev/null >/dev/null 2>&1 || true
+  return "$rc"
+}
+
+# feed_mate_answers for reconcile rows: pass each one this home refused, because
+# it has no open call by that id, to the mate that does.
+feed_mate_reconciles() {  # <rows> <intake-output> <source-id> <source>
+  local rows=$1 output=$2 id=$3 source=$4 line key row home left=0
+  [ "$(cat "$CONFIG/board-mate-answers" 2>/dev/null)" = on ] || return 1
+  case "${output##*$'\n'}" in 'reconcile-requests: created='*) ;; *) return 1 ;; esac
+  while IFS= read -r line; do
+    case "$line" in
+      'refused: '*' (absent)' \
+        | 'refused: '*' (already closed)' | 'refused: '*' (not held for the captain)')
+        key=${line#refused: }
+        key=${key%% *}
+        row=$(awk -F'\t' -v key="$key" '$1 == key' <<< "$rows")
+        if [ -n "$row" ] && home=$(mate_home_for_call "$key") \
+          && mate_reconcile_request "$home" "$row" "$id" "$source"; then
+          RECONCILE_STORED=1
+        else
+          left=1
+        fi
+        ;;
+      'refused: '*) left=1 ;;
+    esac
+  done <<< "$output"
+  return "$left"
+}
+
+# Sets RECONCILE_STORED=1 when any request was stored, and succeeds only when
+# every selection was.
 feed_reconcile_requests() {  # <adapter> <source-id> <result-file>
-  local adapter=$1 id=$2 result=$3 script origin seq rows
+  local adapter=$1 id=$2 result=$3 script origin seq rows output source rc=0
   script=$(adapter_script "$adapter")
   [ -f "$script" ] && [ ! -L "$script" ] || return 1
   origin=$("$SCRIPT_DIR/fm-captain-hold.sh" binding "$id" 2>/dev/null) || return 1
   [ -n "$origin" ] || return 1
   seq=$(fm_procevent_result_sequence "$result") || return 1
   rows=$("$script" reconciles "$result" 2>/dev/null) || return 1
-  printf '%s\n' "$rows" \
+  source="the captured result $id sequence $seq"
+  output=$(printf '%s\n' "$rows" \
     | "$SCRIPT_DIR/fm-captain-hold.sh" reconcile-requests \
-        --source-id "$id" --source "the captured result $id sequence $seq" >/dev/null 2>&1
+        --source-id "$id" --source "$source" 2>/dev/null) || rc=$?
+  case $'\n'"$output" in *$'\nreconcile: '*) RECONCILE_STORED=1 ;; esac
+  [ "$rc" -ne 0 ] || return 0
+  feed_mate_reconciles "$rows" "$output" "$id" "$source"
+}
+
+# Refresh this home's bearings board when <source-id> is its source, so its card
+# shows the stored re-check.
+refresh_bearings_board() {  # <source-id>
+  local board
+  board=$("$SCRIPT_DIR/fm-bearings-board.sh" path 2>/dev/null) || return 0
+  [ "$("$SCRIPT_DIR/fm-procevent-lavish.sh" source-id "$board" 2>/dev/null)" = "$1" ] || return 0
+  "$SCRIPT_DIR/fm-bearings-board.sh" refresh </dev/null >/dev/null 2>&1 \
+    || printf 'board-not-refreshed: %s\n' "$1" >&2
 }
 
 read_adapter() {  # <source-id>
@@ -1712,6 +1769,7 @@ EOF
 
   # Independent of publication and acknowledgement, so it runs once per capture
   # for every adapter and cannot change what the handler receives.
+  RECONCILE_STORED=0
   if [ "$extension_owner" -eq 0 ] \
     && feed_reconcile_requests "$adapter" "$id" "$durable"; then
     printf 'reconciles-fed: %s\n' "$id"
@@ -1760,6 +1818,8 @@ EOF
   else
     printf 'not-autohandled: %s (left for the handler; still unacknowledged)\n' "$id" >&2
   fi
+  # After publication, so the build never delays the wake.
+  [ "$RECONCILE_STORED" != 1 ] || refresh_bearings_board "$id"
   # A nonterminal result leaves a listener wanted, so the round is chained
   # unless a task owner is holding it open until acknowledged. A published (or
   # already handled) result with exit 0 or 75 is a clean round. Any other exit

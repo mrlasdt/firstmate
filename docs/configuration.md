@@ -142,7 +142,7 @@ Each effective `FM_HOME` contains private operational directories.
 - Enabled extension working namespaces under `state/extensions/`.
 - Parent-side remote ledger copies under `state/secondmate-summary-cache/`.
 - One-shot Bearings reconcile requests under `state/reconcile-notify/`.
-- The bearings board's pinned-row id and stored card replies (`bin/fm-bearings-board.sh`).
+- The bearings board's pinned-row id, stored card replies, and last published payload (`bin/fm-bearings-board.sh`).
 - Private secondmate config-reread generations with their retry and quarantine state.
 - Per-task steering-inbox records under `state/<id>.inbox/` (`bin/fm-task-inbox-lib.sh`).
 - Parent-owned secondmate pending-reply records under `state/pending-replies/` (`bin/fm-pending-reply-lib.sh`).
@@ -1022,7 +1022,8 @@ The local, gitignored `config/board-mate-answers` file in the main home lets an 
 Write the word `on` to enable it; with the file absent or holding anything else, such an answer closes nothing and is only announced, as before.
 When this home's keyed-answer intake has no open captain call by that id, the same answer line goes to the own `bin/fm-captain-hold.sh answers` of the one local second mate home, listed in `data/secondmates.md`, where that id is an open captain call.
 No home, two homes, or a remote second mate leaves the answer announced and nothing changed.
-A reconcile choice for a second mate's call is still refused and announced.
+A reconcile choice follows the same rule: its re-check request is stored by that home's own `bin/fm-captain-hold.sh reconcile-requests`, with the typed note as provenance, and `reconcile list`, `close`, and `note` run in that home.
+It is never recorded as an answer and closes nothing.
 The switch takes effect on the next captured answer and is not inherited by secondmate homes.
 
 ## PR hold settlement (config/hold-pr-settle)
@@ -3631,7 +3632,7 @@ Some built-in sources carry the captain's answer to a captain-held task, and wha
 
 - A built-in source bound with `bin/fm-captain-hold.sh bind` therefore has each captured result passed to `bin/fm-procevent-<adapter>.sh answers <result-file>`, and whatever that prints is piped straight into that intake.
 - A binding can select one decision origin or the script's cross-origin mode; the command header owns the exact forms and key interpretation.
-- [Board answers for a second mate](#board-answers-for-a-second-mate-configboard-mate-answers) owns the one case where a line this home skips goes on to another home's intake.
+- [Board answers for a second mate](#board-answers-for-a-second-mate-configboard-mate-answers) owns the one case where a line this home skips or refuses goes on to another home's intake.
 - The built-in adapter reports only what the captain chose; the intake owns every rule about what happens next, so the runner names no adapter, parses no result, and carries no decision rule, and a future built-in answer source needs nothing here beyond an `answers` command and a binding.
 
 **Reconcile selections and handling boundaries**

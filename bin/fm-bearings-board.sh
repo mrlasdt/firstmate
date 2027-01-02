@@ -9,6 +9,7 @@
 #
 # Usage:
 #   fm-bearings-board.sh build <data.json> [--asked]
+#   fm-bearings-board.sh refresh
 #   fm-bearings-board.sh path
 #
 # build      --asked is what /bearings lavish runs: it serves the page, reopening
@@ -117,6 +118,16 @@
 # or `aged`) with no card left on the page stops the build before the page is
 # touched, naming each one `missing-card: <home>/<task>`; a call blocked on other
 # work needs no card. One task id open in two homes refuses and names both.
+# Only `refresh` publishes past a missing card (RE-CHECKS ON A CARD below).
+#
+# RE-CHECKS ON A CARD. A decision card whose open call has a pending reconcile
+# request in the home that owns it gets `recheck`, the request time, never taken
+# from the payload, and the page shows the re-check as under way since then. Each
+# published build keeps its input payload in state/bearings-board.payload.json.
+# `refresh`, which bin/fm-procevent.sh runs when it stores a request, builds that
+# payload again and only rewrites the page file. A call opened since that build
+# gets no card until the next build. When the page or the kept payload has been
+# replaced by the time it is ready to publish, it changes nothing.
 #
 # ANSWERS ON A CARD. build gives a card the replies stored for its task by
 # `fm-procevent-lavish.sh reply --card`, as `replies: [{at, text}]`, never taken
@@ -212,6 +223,11 @@ STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 REPLY_DIR="$STATE/board-replies"
 PIN_FILE="$STATE/bearings-board.pin"
 PIN_PREFIX=bearings-board-page-
+PAYLOAD_KEPT="$STATE/bearings-board.payload.json"
+# Hard links `refresh` holds on the payload and page it started from; every
+# writer replaces those files, so -ef tells whether one has been replaced.
+HELD_PAYLOAD=
+HELD_BOARD=
 
 # shellcheck source=bin/fm-timeout-lib.sh
 # shellcheck disable=SC1091
@@ -695,13 +711,28 @@ merge_pr_states() {  # <data.json>
   rm -rf -- "$dir"
 }
 
+# The time of <task-id>'s pending reconcile request in the home that owns it, or
+# nothing.
+recheck_since() {  # <view-json-file> <owner> <task-id>
+  local home list
+  if [ "$2" = main ]; then
+    list=$("$SCRIPT_DIR/fm-captain-hold.sh" reconcile list 2>/dev/null) || return 0
+  else
+    home=$(jq -r --arg id "$2" '.mates[] | select(.id == $id and (.remote | not)) | .home' "$1")
+    [ -n "$home" ] || return 0
+    list=$(as_home "$home" fm-captain-hold.sh reconcile list 2>/dev/null) || return 0
+  fi
+  awk -F'\t' -v task="$3" '$1 == task { sub(/^requested=/, "", $2); print $2; exit }' <<< "$list"
+}
+
 # Check the cards against every home. Writes the verdicts to <dest> as
 # `drop<TAB>key<TAB>reason`, `owner<TAB>key<TAB>home`, `held<TAB>key` (a decision
-# card whose call is open), `writeup<TAB>key` (a decision card that may take the
+# card whose call is open), `recheck<TAB>key<TAB>time` (its pending reconcile
+# request), `writeup<TAB>key` (a decision card that may take the
 # main home's stored write-up) and `call<TAB>home<TAB>task` (a call open for him
 # now) lines, and refuses when one task id is open in two homes.
 check_homes() {  # <data.json> <dest>
-  local data=$1 dest=$2 view unread key type task pr prs pr_state owners unsure live unfinished owner state reason open twice
+  local data=$1 dest=$2 view unread key type task pr prs pr_state owners unsure live unfinished owner state reason open twice since
   view=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-bearings-homes.XXXXXX") || return 1
   homes_view > "$view" || { rm -f -- "$view"; return 1; }
   unread=$(jq -r '(if .snapshot == false then "fleet snapshot unavailable" else empty end),
@@ -735,7 +766,11 @@ check_homes() {  # <data.json> <dest>
       state=${owners#* }
       if [ "$type" = decision ]; then
         printf 'owner\t%s\t%s\n' "$key" "$owner" >> "$dest"
-        [ -z "$live" ] || printf 'held\t%s\n' "$key" >> "$dest"
+        if [ -n "$live" ]; then
+          printf 'held\t%s\n' "$key" >> "$dest"
+          since=$(recheck_since "$view" "$owner" "$task")
+          [ -z "$since" ] || printf 'recheck\t%s\t%s\n' "$key" "$since" >> "$dest"
+        fi
       fi
       case "$state" in
         done) [ "$type" = merge ] || reason='no longer an open captain call' ;;
@@ -840,7 +875,7 @@ prune_replies() {  # <effective-payload-json>
 # Doing it here makes each one a property of the board rather than of the composer's
 # memory; the validator prevents duplicate decision options.
 effective_payload() {  # <data.json> <dest.json> <verdicts>
-  local data=$1 dest=$2 verdicts=$3 landed_keys key reason drop='' tmp owners briefs conflicts replies
+  local data=$1 dest=$2 verdicts=$3 landed_keys key reason drop='' tmp owners rechecks briefs conflicts replies
   landed_keys=$(jq -r '
     def version_parts: split(".") | map(tonumber);
     . as $payload
@@ -871,15 +906,18 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
   tmp=$(printf '%s' "$drop" | jq -R -s 'split("\n") | map(select(length > 0))') || return 1
   owners=$(jq -R -s 'split("\n") | map(split("\t") | select(.[0] == "owner") | {key:.[1], value:.[2]})
     | from_entries' "$verdicts") || return 1
+  rechecks=$(jq -R -s 'split("\n") | map(split("\t") | select(.[0] == "recheck") | {key:.[1], value:.[2]})
+    | from_entries' "$verdicts") || return 1
   briefs=$(stored_briefs "$verdicts") || return 1
   replies=$(stored_replies) || return 1
   jq --argjson dropped "$tmp" --argjson briefs "$briefs" --argjson owners "$owners" \
-    --argjson replies "$replies" "$CARD_IDS_JQ"'
+    --argjson replies "$replies" --argjson rechecks "$rechecks" "$CARD_IDS_JQ"'
     .captains_call = [
       .captains_call[]
       | . as $card
       | select(($dropped | index($card.key)) == null)
-      | del(.owner, .replies)
+      | del(.owner, .replies, .recheck)
+      | if $rechecks[.key] != null then .recheck = $rechecks[.key] else . end
       | if $owners[.key] != null then .owner = $owners[.key] else . end
       | ([card_ids[] | $replies[.] // empty] | add // [] | sort_by(.at)) as $said
       | if ($said | length) > 0 then .replies = $said else . end
@@ -980,8 +1018,10 @@ command_build() {
     rm -f -- "$effective" "$verdicts"
     fail "cannot reconcile the board payload against landed work"
   fi
-  check_coverage "$effective" "$verdicts" \
-    || { rm -f -- "$effective" "$verdicts"; fail "cannot check that every open call has a card"; }
+  if [ -z "$HELD_PAYLOAD" ]; then
+    check_coverage "$effective" "$verdicts" \
+      || { rm -f -- "$effective" "$verdicts"; fail "cannot check that every open call has a card"; }
+  fi
   rm -f -- "$verdicts"
   local missing
   if ! missing=$(missing_before_after "$effective"); then
@@ -1029,10 +1069,23 @@ command_build() {
     rm -f -- "$tmp"
     fail "the built board does not carry a readable $BOARD_SCHEMA payload"
   fi
+  if [ -n "$HELD_PAYLOAD" ] \
+    && ! { [ "$HELD_PAYLOAD" -ef "$PAYLOAD_KEPT" ] && [ "$HELD_BOARD" -ef "$board" ]; }; then
+    rm -f -- "$tmp"
+    printf 'board: %s (replaced during the refresh, left unchanged)\n' "$board"
+    return 0
+  fi
   if ! { chmod 0600 "$tmp" && mv -f -- "$tmp" "$board"; }; then
     rm -f -- "$tmp"
     fail "cannot publish the board"
   fi
+  if [ -n "$HELD_PAYLOAD" ]; then
+    printf 'board: %s\n' "$board"
+    return 0
+  fi
+  { tmp=$(umask 077; mkdir -p "$STATE" && mktemp "$STATE/.board-payload.XXXXXX") \
+    && cp -- "$data" "$tmp" && mv -f -- "$tmp" "$PAYLOAD_KEPT"; } \
+    || fail "cannot keep the board data for a refresh"
   printf 'board: %s\n' "$board"
   prune_replies "$extracted"
 
@@ -1098,8 +1151,22 @@ command_build() {
   pinned_row "$cards" "$asked" "$url"
 }
 
+command_refresh() {
+  local board
+  [ "$#" -eq 0 ] || { usage >&2; exit 2; }
+  board=$(board_path)
+  [ -f "$PAYLOAD_KEPT" ] && [ -f "$board" ] || return 0
+  HELD_PAYLOAD=$PAYLOAD_KEPT.held.$$
+  HELD_BOARD=$board.held.$$
+  trap 'rm -f -- "$HELD_PAYLOAD" "$HELD_BOARD"' EXIT
+  { ln -- "$PAYLOAD_KEPT" "$HELD_PAYLOAD" && ln -- "$board" "$HELD_BOARD"; } \
+    || fail "cannot hold the board for a refresh"
+  command_build "$HELD_PAYLOAD"
+}
+
 case "${1-}" in
   build) shift; command_build "$@" ;;
+  refresh) shift; command_refresh "$@" ;;
   path) board_path ;;
   -h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;
