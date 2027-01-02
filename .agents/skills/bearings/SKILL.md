@@ -110,7 +110,8 @@ Compose the payload from the same snapshot with the same ranking judgment as the
   When you type `after` (the stored write-up has no `after` line, or you attach the write-up yourself) and the write-up recommends an option, write `after` for that option and name it in `recommend_value` (`bin/fm-bearings-snapshot.sh --fields briefs` shows it), listing it among your options; `build` refuses a missing or different value, naming the card key and both values.
   A write-up with no recommendation clears `recommend_value`.
   A decision with no stored write-up has just what the card carries and no More details, so write one when you raise the decision.
-  When a card is answered on a page and no write-up gives its `page`, set the card's own `page` (http or https) so it shows as the main button.
+  When a card is answered on a page and no write-up gives its `page`, set the card's own `page` (http or https) so its address shows on the card.
+  Type a Lavish page's local address alone: the board adds its tailnet one (`bin/fm-bearings-board.sh`'s header).
 - Card `type` (decision, merge, credential) is your composing judgment from the row's content; no backlog field types a card for you.
 - When the card's task is a captain-gated WORK item (the answer should free it to proceed rather than complete it), set the card's `close: "release"` so the answer lifts the hold instead of closing the task; question-shaped items omit it.
 - A Charted Next row's optional `kind` separates work from alarms: omit it (or set `"queued"`) for real queued work, and set `"warning"` on every action-free fleet-integrity notice - the `(main-inventory)` gate, the `(return-catchup)` gate, an unavailable secondmate home, and an inventory-mismatch repair notice. The board badges a warning row `needs repair` instead of `waiting` and leaves it out of the Charted Next count, so those rows never read as dispatchable queued work.

@@ -143,10 +143,17 @@
 # without that check. A write-up with no recommendation clears
 # `recommend_value`. Only `decision` cards carry one.
 #
-# ADDRESSES. A card MAY carry `page`, an http or https address, drawn as its main
-# button when no write-up gives one. Every http or https address in the card or
-# its write-up is clickable on the front: where it stands in the text, or else
-# once in the card's links row.
+# ADDRESSES. A card MAY carry `page`, an http or https address. Every http or
+# https address in the card or its write-up, `page` included, is clickable on the
+# front: where it stands in the text, or else once in the card's links row.
+#
+# BOTH ADDRESSES OF A LAVISH PAGE. Beside a local Lavish session address
+# (http://127.0.0.1:<port>/session/<id>, or localhost) the page shows the tailnet
+# address of the same session, once per card or row, unless that card or row
+# already holds it. build sets the payload's `tailnet` ({port: origin}, never the
+# composer's) from `tailscale serve`, read at most once per build; a port it does
+# not publish shows the local address alone. A row given a second address shows
+# its whole text.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
 # option and a text box (`allow_freeform`), both set here so the guarantee does not depend on the composer's
@@ -399,20 +406,45 @@ establish_board_session() {  # <board>
 
 # --- The page's pinned row -----------------------------------------------------
 
+# What `tailscale serve` publishes, read at most once. Call it in this shell, not
+# in a substitution, before tailnet_url.
+SERVE_READ=0
+SERVE_STATUS=
+read_serve() {
+  [ "$SERVE_READ" = 0 ] || return 0
+  SERVE_READ=1
+  command -v tailscale >/dev/null 2>&1 || return 0
+  SERVE_STATUS=$(fm_run_timed 2 tailscale serve status --json 2>/dev/null) || SERVE_STATUS=
+}
+
 # The address of the same session on this machine's tailnet, when `tailscale
 # serve` publishes the port the local address uses. Prints nothing otherwise.
 tailnet_url() {  # <local-session-url>
-  local port path serve host
-  command -v tailscale >/dev/null 2>&1 || return 0
+  local port path host
   [[ "$1" =~ ^http://[^/]+:([0-9]+)(/.*)$ ]] || return 0
   port=${BASH_REMATCH[1]}
   path=${BASH_REMATCH[2]}
-  serve=$(fm_run_timed 2 tailscale serve status --json 2>/dev/null) || return 0
-  host=$(printf '%s' "$serve" | jq -r --arg port "$port" '
+  host=$(printf '%s' "$SERVE_STATUS" | jq -r --arg port "$port" '
     [.Web // {} | to_entries[]
       | select((.value.Handlers["/"].Proxy // "") | test(":" + $port + "/?$"))
       | .key][0] // empty' 2>/dev/null) || return 0
   [ -z "$host" ] || printf 'https://%s%s\n' "${host%:443}" "$path"
+}
+
+# Set TAILNET to {port: tailnet origin} for the local Lavish session addresses in
+# <payload.json>.
+tailnet_ports() {  # <payload.json>
+  local ports port origin
+  TAILNET='{}'
+  ports=$(jq -r '[.. | strings
+    | scan("http://(?:127\\.0\\.0\\.1|localhost):([0-9]+)/session/") | .[0]] | unique[]' "$1") || return 1
+  [ -n "$ports" ] || return 0
+  read_serve
+  while IFS= read -r port; do
+    origin=$(tailnet_url "http://127.0.0.1:$port/")
+    [ -z "$origin" ] || TAILNET=$(jq -c --arg port "$port" --arg origin "${origin%/}" \
+      '.[$port] = $origin' <<< "$TAILNET") || return 1
+  done <<< "$ports"
 }
 
 pinned_row_close() {  # <task-id-or-empty>
@@ -459,6 +491,7 @@ pinned_row() {  # <card-count> <asked-0-or-1> <local-session-url>
     esac
   fi
   [ -n "$id" ] || id=$PIN_PREFIX$(date +%s)-$$
+  read_serve
   tail=$(tailnet_url "$url")
   reason="Board page open, cards to answer: $cards. Open it: $url${tail:+ or $tail}. It closes by itself when no card is open or the page is ended."
   if ! { "$SCRIPT_DIR/fm-captain-hold.sh" hold "$id" --title "Bearings board page" --reason "$reason" >/dev/null \
@@ -936,7 +969,9 @@ command_build() {
     rm -f -- "$effective"
     fail "${missing//$'\n'/; }"
   fi
-  json=$(jq -c . "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
+  tailnet_ports "$effective" || { rm -f -- "$effective"; fail "cannot read the board's local addresses"; }
+  json=$(jq -c --argjson tailnet "$TAILNET" 'del(.tailnet) | if $tailnet == {} then . else .tailnet = $tailnet end' \
+    "$effective") || { rm -f -- "$effective"; fail "cannot compact the board data"; }
   cards=$(jq '.captains_call | length' "$effective") || { rm -f -- "$effective"; fail "cannot count the cards"; }
   rm -f -- "$effective"
   # `<` never appears in JSON syntax outside strings, so escaping every

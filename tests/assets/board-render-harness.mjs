@@ -9,13 +9,14 @@
 //     charted:[{title,sub,badges,pickable}], empty, more, error,
 //     cards:[{key, title, question, badges, context:[{k,v}], lines:[{k,v}],
 //             boxes:[{label,text}], options:[{label,hint,catch,rec}], note,
-//             link_list:[href], front_links:[href], page_button:href|null,
-//             page_above_options, more:null|[{k,v}], answer:{prompt,data}|null,
+//             link_list:[href], front_links:[href], link_labels:[text],
+//             placeholder, more:null|[{k,v}], answer:{prompt,data}|null,
 //             replies:[{label,text}], controls:[name|type|value]}],
 //     shown, picked:[id], window_name }
 // "lines" are the card's labelled one-line rows, "link_list" the collected links
-// row, "front_links" every anchor outside More details, "page_button" the page
-// button. "more" is what the card's More details holds. "answer" is what the card
+// row, "front_links" every anchor outside More details and "link_labels" the text
+// of those anchors that is not their address. Each row's "wraps" says whether it
+// shows its whole text. "more" is what the card's More details holds. "answer" is what the card
 // queues when its first radio is checked and its form submitted. "key" and
 // "controls" are what Lavish restores a card's state by across a refresh;
 // "shown" is the visible card's index, "picked" the checked dispatch rows and
@@ -132,12 +133,14 @@ const rowsOf = (container) =>
         title: main?.children.find((c) => c.className.includes("bb-row__title"))?.textContent ?? "",
         sub: main?.children.find((c) => c.className.includes("bb-row__sub"))?.textContent ?? "",
         badges: badgesOf(row),
+        wraps: row.className.split(/\s+/).includes("bb-row--full"),
         pickable: row.children.some((c) => c.className.includes("bb-pick") && !c.className.includes("spacer")),
       };
     });
 
 const uw = byId.get("bb-underway") || new Node("div");
 const underway = rowsOf(uw);
+const landed = rowsOf(byId.get("bb-landed") || new Node("div"));
 const captains_call = (byId.get("bb-call") || new Node("div")).children
   .filter((n) => n.className.split(/\s+/).includes("bb-decision"))
   .map((n) => n.textContent);
@@ -200,11 +203,10 @@ const cards = callNode.children
     const anchorsIn = (n) => all(n, (c) => c.tagName === "a").map((a) => a.href);
     const link_list = card.querySelectorAll("bb-links").flatMap(anchorsIn);
     const inMore = new Set(details ? all(details, (c) => c.tagName === "a") : []);
-    const front_links = all(card, (c) => c.tagName === "a" && !inMore.has(c)).map((a) => a.href);
-    const flat = all(card, () => true);
-    const pageButton = firstWith(card, "bb-pagebtn");
-    const page_above_options = !!pageButton &&
-      flat.indexOf(pageButton) < flat.indexOf(firstWith(card, "bb-opts"));
+    const front = all(card, (c) => c.tagName === "a" && !inMore.has(c));
+    const front_links = front.map((a) => a.href);
+    const link_labels = front.filter((a) => a.textContent !== a.href).map((a) => a.textContent);
+    const placeholder = all(card, (c) => c.tagName === "input" && c.name === "note")[0]?.placeholder ?? "";
     let answer = null;
     const replies = card.querySelectorAll("bb-reply").map((r) => ({
       label: r.children[0].textContent, text: r.children[1].textContent }));
@@ -222,7 +224,7 @@ const cards = callNode.children
       key: form?.attributes["data-lavish-question"] ?? "",
       title: firstWith(card, "bb-decision__title")?.textContent ?? "",
       question: firstWith(card, "bb-decision__q")?.textContent ?? "",
-      lines, link_list, front_links, page_button: pageButton?.href ?? null, page_above_options,
+      lines, link_list, front_links, link_labels, placeholder,
       badges: all(card, (c) => classOf(c).includes("fm-badge")).map((b) => b.textContent),
       context, boxes, options, note, more, answer, replies, controls,
     };
@@ -230,5 +232,5 @@ const cards = callNode.children
 
 const links = all(callNode, (c) => c.tagName === "a").map((a) => a.href);
 process.stdout.write(
-  JSON.stringify({ stats, captains_call, underway, charted, empty, more, error: errorText, cards, links,
+  JSON.stringify({ stats, captains_call, underway, landed, charted, empty, more, error: errorText, cards, links,
     shown, picked, window_name: windowName }) + "\n");

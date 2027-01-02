@@ -5,8 +5,10 @@
 # the card shows it. Rendering is asserted through the built board under
 # tests/assets/board-render-harness.mjs, and layout in headless Chrome (via
 # chrome-devtools-axi) when that tool is installed.
-# Temporary FM_HOME and a stubbed lavish-axi. BOARD_TEST_SHOTS=<dir> keeps the
-# screenshots.
+# The second path: a local Lavish session address anywhere the board shows one
+# gets the tailnet address of the same session beside it.
+# Temporary FM_HOME and a stubbed lavish-axi and tailscale. BOARD_TEST_SHOTS=<dir>
+# keeps the screenshots.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 # shellcheck source=tests/lib.sh
@@ -53,6 +55,13 @@ esac
 exit 0
 SH
 chmod +x "$HOME_DIR/fakebin/lavish-axi"
+# `tailscale serve` publishes nothing until $HOME_DIR/tailscale.json exists.
+cat > "$HOME_DIR/fakebin/tailscale" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FM_HOME/tailscale-calls"
+cat "$FM_HOME/tailscale.json" 2>/dev/null || exit 1
+SH
+chmod +x "$HOME_DIR/fakebin/tailscale"
 
 BOARD_FILE="$HOME_DIR/.lavish/bearings-board.html"
 build_board() { # <payload>
@@ -304,18 +313,16 @@ check "a_card_whose_options_differ_from_its_write_up.the_write_up_options_are_dr
    and .answer.data.selection == "a"'
 check "before_and_after_but_no_not_checked_line.says_not_stated" card-unstated \
   '[.lines[] | select(.k == "not checked") | .v] == ["not stated"]'
-check "page_on_a_card_with_no_write_up.is_the_main_button" card-own-page \
-  '.page_button == "https://example.com/own-page" and .page_above_options
-   and .link_list == ["https://example.com/in-detail"]'
-check "page_on_both.the_write_up_page_is_the_button" card-two-pages \
-  '.page_button == "https://example.com/from-write-up" and .link_list == ["https://example.com/from-card?q=a'\''b"]'
+check "page_on_a_card_with_no_write_up.is_in_the_links_row" card-own-page \
+  '.link_list == ["https://example.com/own-page","https://example.com/in-detail"] and .link_labels == []'
+check "page_on_both.both_are_in_the_links_row" card-two-pages \
+  '.link_list == ["https://example.com/from-write-up","https://example.com/from-card?q=a'\''b"]'
 check "a_page_or_pr_address_with_a_quote.linked_whole_and_never_shortened" card-whole \
-  '.page_button == "https://example.com/page?q=a'\''b"
-   and .link_list == ["https://example.com/pull/7?q=c'\''d"]'
-check "page_is_set.its_link_is_the_main_button_above_the_options" card-page \
-  '.page_button == "https://example.com/answer-here" and .page_above_options and .link_list == []'
+  '.link_list == ["https://example.com/page?q=a'\''b","https://example.com/pull/7?q=c'\''d"]'
+check "page_is_set.no_open_page_button_only_its_address" card-page \
+  '.link_list == ["https://example.com/answer-here"] and .link_labels == []'
 check "a_javascript_or_ftp_address_in_any_field.stays_text" card-bad \
-  '.front_links == [] and .link_list == [] and .page_button == null
+  '.front_links == [] and .link_list == []
    and (.question | contains("javascript:alert(1)"))'
 check "a_card_with_no_recommendation.second_box_is_titled_after" card-norec \
   '.boxes[1].label == "after" and .lines[-1].k == "recommendation"'
@@ -398,6 +405,93 @@ else
   no "a_write_up_without_today_and_after.card_must_still_carry_them: $text"
 fi
 
+# --- both addresses of a local Lavish page ----------------------------------
+
+L=http://127.0.0.1:4387/session
+S=https://host.example.ts.net:8443/session
+jq -n --arg page "$L/written" '$old[0] + {page: $page, background: ("Notes at " + $page + " too.")}' \
+  --slurpfile old "$TMP_ROOT/old.json" | jq '{schema: "fm-captain-brief.v1"} + .' \
+  > "$HOME_DIR/data/captain-briefs/both-written.json"
+mkdir -p "$HOME_DIR/state/board-replies"
+jq -cn --arg text "Done, see $L/said." '{at: "2026-07-15T00:00:00Z", text: $text}' \
+  > "$HOME_DIR/state/board-replies/both-reply.jsonl"
+
+# card-full and card-old are the calls still held in this home.
+payload "$TMP_ROOT/both.json" \
+  "$(card card-full 'S201 Fix the nightly export')" "$(card card-old 'S202 Pick the mail day')" \
+  "$(card both-text 'S301 In the text' "$(jq -cn --arg u "$L/text" '{about:("See " + $u + ".")}')")" \
+  "$(card both-page 'S302 A local page' "$(jq -cn --arg u "$L/page" '{page:$u}')")" \
+  "$(card both-written 'S303 A write-up page' "$(jq -cn --arg u "$L/card" '{page:$u}')")" \
+  "$(card both-there 'S304 Both typed' "$(jq -cn --arg a "$L/there" --arg b "$S/there" '{decide:("Open " + $a + " or " + $b)}')")" \
+  "$(card both-apart 'S305 Typed apart' "$(jq -cn --arg a "$L/apart" --arg b "$S/apart" '{about:$a, detail:$b}')")" \
+  "$(card both-again "S306 Again $L/again" "$(jq -cn --arg u "$L/again" '{about:$u, decide:$u, page:$u,
+      options:[{value:"a",label:"Monday",hint:$u}]}')")" \
+  "$(card both-reply 'S307 A reply')" \
+  "$(card both-hint 'S308 A hint' "$(jq -cn --arg u "$L/hint" '{freeform_hint:("type, or see " + $u)}')")" \
+  "$(card both-other 'S309 Not a Lavish session here' '{"about":"http://127.0.0.1:4387/other http://example.com:4387/session/far http://127.0.0.1:9999/session/unserved https://127.0.0.1:4387/session/tls"}')" \
+  "$(jq -cn --arg u "$L/merge" '{key:"merge.both", type:"merge", repo:"sample", title:"S310 Merge", risk:"low",
+      page:$u, options:[{value:"merge",label:"Merge now"}]}')"
+jq --arg u "$L" '.underway = [{repo:"sample", id:"u1", name:"Underway one", state:"working", kind:"ship",
+      doing:("waiting on " + $u + "/under")}]
+  | .landed = [{repo:"sample", id:"l1", what:("Shipped " + $u + "/landed"), owner:"main"}]
+  | .charted = [{repo:"sample", id:"c1", title:"Charted one", reason:("answer " + $u + "/charted"), dispatchable:false},
+      {repo:"sample", id:"c2", title:"Charted two", reason:"", dispatchable:false}]
+  | .tailnet = {"4387":"https://payload.example"}' "$TMP_ROOT/both.json" > "$TMP_ROOT/both-rows.json"
+
+cat > "$HOME_DIR/tailscale.json" <<'EOF'
+{"Web":{"host.example.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:4387"}}}}}
+EOF
+: > "$HOME_DIR/tailscale-calls"
+if build_board "$TMP_ROOT/both-rows.json" > "$TMP_ROOT/build.log" 2>&1; then
+  cp "$BOARD_FILE" "$TMP_ROOT/both.html"
+  out=$(render "$TMP_ROOT/both.html")
+else
+  no "both_addresses.the_board_builds: $(cat "$TMP_ROOT/build.log")"
+  out='{"cards":[]}'
+fi
+
+board() { # <name> <jq boolean expr over the whole board>
+  if jq -e --arg L "$L" --arg S "$S" "$2" <<<"$out" >/dev/null 2>&1; then ok "$1"; else no "$1: $out"; fi
+}
+pair() { printf '["%s/%s","%s/%s"]' "$L" "$1" "$S" "$1"; }
+
+check "both_addresses.in_card_text" both-text \
+  ".front_links == $(pair text) and .context == [{k:\"about\",v:\"See $L/text or $S/text.\"}] and .link_list == []"
+check "both_addresses.for_a_card_page_in_the_links_row" both-page ".link_list == $(pair page)"
+check "both_addresses.for_a_write_up_page_once_on_the_front" both-written \
+  ".front_links == [\"$L/written\",\"$S/written\",\"$L/card\",\"$S/card\"]
+   and ([.more[].v | select(contains(\"$S\"))] == [])"
+check "both_addresses.typed_already_are_not_repeated" both-there ".front_links == $(pair there)"
+check "both_addresses.typed_in_two_fields_are_not_repeated" both-apart \
+  ".front_links == $(pair apart) and .link_list == [\"$S/apart\"]"
+check "both_addresses.the_tailnet_one_stands_once_per_card" both-again \
+  "([.front_links[] | select(. == \"$S/again\")] | length) == 1"
+check "both_addresses.in_a_reply" both-reply ".replies[0].text == \"Done, see $L/said or $S/said.\""
+check "both_addresses.in_the_note_hint" both-hint ".placeholder == \"type, or see $L/hint or $S/hint\""
+check "both_addresses.other_addresses_are_left_alone" both-other \
+  '.front_links == ["http://127.0.0.1:4387/other","http://example.com:4387/session/far",
+     "http://127.0.0.1:9999/session/unserved","https://127.0.0.1:4387/session/tls"]'
+check "both_addresses.on_a_merge_card" merge.both ".link_list == $(pair merge)"
+board "both_addresses.in_underway_landed_and_charted_rows" \
+  '(.underway[0].sub | startswith("waiting on \($L)/under or \($S)/under"))
+   and .landed[0].title == "Shipped \($L)/landed or \($S)/landed"
+   and (.charted[0].sub | startswith("answer \($L)/charted or \($S)/charted"))
+   and .underway[0].wraps and .landed[0].wraps'
+[ "$(wc -l < "$HOME_DIR/tailscale-calls" | tr -d ' ')" = 1 ] \
+  && ok "both_addresses.tailscale_is_read_once" \
+  || no "both_addresses.tailscale_is_read_once: $(cat "$HOME_DIR/tailscale-calls")"
+
+rm "$HOME_DIR/tailscale.json"
+if build_board "$TMP_ROOT/both-rows.json" > "$TMP_ROOT/build.log" 2>&1; then
+  out=$(render "$BOARD_FILE")
+  board "both_addresses.an_unserved_port_shows_the_local_one_alone" \
+    '([.cards[].front_links[] | select(test("payload.example"))] == [])
+     and (.cards[] | select(.key == "both-page") | .link_list == ["\($L)/page"])
+     and .landed[0].title == "Shipped \($L)/landed" and (.landed[0].wraps | not)'
+else
+  no "both_addresses.an_unserved_port_shows_the_local_one_alone: $(cat "$TMP_ROOT/build.log")"
+fi
+
 # --- layout -----------------------------------------------------------------
 
 if ! command -v chrome-devtools-axi >/dev/null 2>&1 || [ ! -f "$TMP_ROOT/cards.html" ]; then
@@ -430,8 +524,9 @@ PROBE='(() => {
     order: [".bb-decision__q", ".bb-ba", ".bb-ln", ".bb-opts", ".bb-freeform", "button[type=submit]", "details.bb-more"]
       .map((s) => rect(full.querySelector(s)).top).every((t, i, a) => i === 0 || t > a[i - 1])
   };
-  const page = show("card-page"), button = page.querySelector(".bb-pagebtn");
-  out.pageButton = seen(button) && rect(button).bottom <= rect(page.querySelector(".bb-opts")).top;
+  const page = show("card-page");
+  out.pageLink = [...page.querySelectorAll(".bb-links a")].filter(seen).length === 1;
+  out.noPageButton = ![...document.querySelectorAll("a")].some((a) => a.textContent === "Open the page");
   const links = show("card-hidden");
   out.links = [...links.querySelectorAll(".bb-links a")].filter(seen).length;
   out.fits = document.documentElement.scrollWidth <= document.documentElement.clientWidth;
@@ -460,9 +555,9 @@ layout() { # <name> <viewport> <jq boolean expr>
   if jq -e "$3" <<<"$json" >/dev/null 2>&1; then ok "$1"; else no "$1: $json"; fi
 }
 layout "a_card_with_all_lines.side_by_side_and_in_order" 1280x900 \
-  '.sideBySide and .lines and .moreClosed and .order and .pageButton and .links == 2 and .fits'
+  '.sideBySide and .lines and .moreClosed and .order and .pageLink and .noPageButton and .links == 2 and .fits'
 layout "a_card_with_all_lines.one_box_above_the_other_on_a_phone" 390x844 \
-  '.stacked and .lines and .order and .pageButton and .links == 2 and .fits'
+  '.stacked and .lines and .order and .pageLink and .noPageButton and .links == 2 and .fits'
 
 echo "failures: $fails"
 [ "$fails" -eq 0 ]
