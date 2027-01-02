@@ -328,7 +328,9 @@ The adapter-agnostic runner pipes reconcile rows into `reconcile-requests` only 
 That intake verifies the named binding again before it creates anything.
 Failures remain best-effort and never acknowledge or suppress the captured result.
 A selection for a local second mate's call goes to that home's intake under [board answers for a second mate](configuration.md#board-answers-for-a-second-mate-configboard-mate-answers).
-When a request is stored from the bearings board, the runner reruns the plain board build over its last payload, and the card shows the re-check as under way with the time it was requested.
+When a request is stored from the bearings board, the runner runs `bin/fm-bearings-board.sh refresh`, which rebuilds the page from the last build's payload, and the card shows the re-check as under way with the time it was requested.
+A call opened since that build does not stop the refresh and gets no card until the next composed build.
+A refresh that finds the page or that payload replaced when it is ready to publish changes nothing, so a newer page that lacks the re-check line needs one more plain build.
 
 ### The reconcile request record
 

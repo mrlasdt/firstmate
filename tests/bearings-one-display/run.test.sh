@@ -1053,6 +1053,96 @@ test_a_reconcile_open_in_two_mates_is_stored_in_neither() {
   pass "a reconcile open in two mate homes is stored in neither"
 }
 
+# The next build that reaches its publish step, the automatic refresh included,
+# first runs <home>/overtake.sh: the injected page's perl step is that point.
+overtake_next_publish() {  # <home>
+  cat > "$1/fakebin/perl" <<SH
+#!/usr/bin/env bash
+if [ -n "\${BOARD_JSON:-}" ] && mv "$1/overtake.sh" "$1/overtaking.sh" 2>/dev/null; then
+  bash "$1/overtaking.sh" > "$1/overtake.log" 2>&1
+  printf '%s\n' "\$?" > "$1/overtaken"
+fi
+exec "$(command -v perl)" "\$@"
+SH
+  chmod +x "$1/fakebin/perl"
+}
+
+polls() {  # <home>
+  grep -c '^poll ' "$1/lavish-state/calls" || true
+}
+
+# The listener polls again only once the capture's refresh has returned.
+await_next_poll() {  # <home> <count>
+  local deadline=$((SECONDS + 90))
+  until [ "$(polls "$1")" -gt "$2" ]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the listener never polled again"
+    sleep 0.2
+  done
+}
+
+stored_reply() {  # <home> <task-id>
+  mkdir -p "$1/state/board-replies"
+  printf '{"at":"2026-12-22T02:00:00Z","text":"for %s"}\n' "$2" > "$1/state/board-replies/$2.jsonl"
+}
+
+test_a_refresh_never_replaces_a_newer_page() {
+  local home data deadline
+  home=$(new_home overtaken-refresh)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  write_cards "$home/newer.json" "$(card call-one)" "$(card call-two)"
+  overtake_next_publish "$home"
+  cat > "$home/overtake.sh" <<SH
+set -e
+"$ROOT/bin/fm-captain-hold.sh" hold call-two --title 'Choose call-two' --reason 'Which way?' --repo sample
+"$BOARD" build "$home/newer.json"
+mkdir -p "$home/state/board-replies"
+printf '{"at":"2026-12-22T02:00:00Z","text":"for call-two"}\\n' > "$home/state/board-replies/call-two.jsonl"
+grep -c '^poll ' "$home/lavish-state/calls" > "$home/polls-at-publish"
+SH
+
+  choose_reconcile "$home" call-one
+  deadline=$((SECONDS + 90))
+  until [ -s "$home/overtaken" ]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "no refresh reached its publish step"
+    sleep 0.2
+  done
+  [ "$(cat "$home/overtaken")" = 0 ] || fail "the newer build failed: $(cat "$home/overtake.log")"
+  await_next_poll "$home" "$(cat "$home/polls-at-publish")"
+
+  [ "$(board_keys "$home")" = "call-one call-two" ] \
+    || fail "the refresh replaced the newer page: $(board_keys "$home")"
+  [ -f "$home/state/board-replies/call-two.jsonl" ] || fail "the refresh removed a newer card's reply"
+  must_build "$home" "$home/newer.json"
+  [ "$(card_field "$home" call-two '.replies | length')" = 1 ] || fail "the newer card lost its reply"
+  pass "a refresh overtaken by a newer build publishes nothing"
+}
+
+test_a_refresh_shows_the_recheck_beside_a_newer_call() {
+  local home data
+  home=$(new_home refresh-new-call)
+  data="$home/payload.json"
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one)"
+  must_build "$home" "$data" --asked
+  hold "$home" call-two
+  stored_reply "$home" call-two
+
+  choose_reconcile "$home" call-one
+  await_recheck "$home" call-one || fail "a newer call kept the re-check off the page"
+  [ "$(board_keys "$home")" = call-one ] || fail "the refresh changed the cards: $(board_keys "$home")"
+
+  build "$home" "$data"
+  [ "$RC" -ne 0 ] || fail "a composed build published without a card for an open call"
+  assert_contains "$ERR" "missing-card: main/call-two" "the refusal did not name the call"
+  write_cards "$data" "$(card call-one)" "$(card call-two)"
+  must_build "$home" "$data"
+  [ "$(card_field "$home" call-two '.replies | length')" = 1 ] || fail "the newer call lost its reply"
+  pass "a refresh shows the re-check while a newer call waits for its card"
+}
+
 # --- Slice 4: an answer from firstmate shows on its card ---
 
 reply() {  # <home> <text> <args...>
@@ -1171,6 +1261,8 @@ test_a_mate_reconcile_with_the_switch_off_is_only_announced
 test_a_reconcile_for_a_main_call_shows_on_its_card
 test_a_reconcile_open_in_two_mates_is_stored_in_neither
 test_a_remote_mate_reconcile_is_only_announced
+test_a_refresh_never_replaces_a_newer_page
+test_a_refresh_shows_the_recheck_beside_a_newer_call
 test_a_reply_shows_on_its_card
 test_a_failed_post_stores_nothing
 test_a_reply_leaves_with_its_card

@@ -9,6 +9,7 @@
 #
 # Usage:
 #   fm-bearings-board.sh build <data.json> [--asked]
+#   fm-bearings-board.sh refresh
 #   fm-bearings-board.sh path
 #
 # build      --asked is what /bearings lavish runs: it serves the page, reopening
@@ -106,12 +107,16 @@
 # or `aged`) with no card left on the page stops the build before the page is
 # touched, naming each one `missing-card: <home>/<task>`; a call blocked on other
 # work needs no card. One task id open in two homes refuses and names both.
+# Only `refresh` publishes past a missing card (RE-CHECKS ON A CARD below).
 #
 # RE-CHECKS ON A CARD. A decision card whose open call has a pending reconcile
 # request in the home that owns it gets `recheck`, the request time, never taken
 # from the payload, and the page shows the re-check as under way since then. Each
-# published build keeps its input payload in state/bearings-board.payload.json,
-# which bin/fm-procevent.sh builds again when it stores a request.
+# published build keeps its input payload in state/bearings-board.payload.json.
+# `refresh`, which bin/fm-procevent.sh runs when it stores a request, builds that
+# payload again and only rewrites the page file. A call opened since that build
+# gets no card until the next build. When the page or the kept payload has been
+# replaced by the time it is ready to publish, it changes nothing.
 #
 # ANSWERS ON A CARD. build gives a card the replies stored for its task by
 # `fm-procevent-lavish.sh reply --card`, as `replies: [{at, text}]`, never taken
@@ -207,6 +212,11 @@ STATE="${FM_STATE_OVERRIDE:-$FM_HOME/state}"
 REPLY_DIR="$STATE/board-replies"
 PIN_FILE="$STATE/bearings-board.pin"
 PIN_PREFIX=bearings-board-page-
+PAYLOAD_KEPT="$STATE/bearings-board.payload.json"
+# Hard links `refresh` holds on the payload and page it started from; every
+# writer replaces those files, so -ef tells whether one has been replaced.
+HELD_PAYLOAD=
+HELD_BOARD=
 
 # shellcheck source=bin/fm-timeout-lib.sh
 # shellcheck disable=SC1091
@@ -986,8 +996,10 @@ command_build() {
     rm -f -- "$effective" "$verdicts"
     fail "cannot reconcile the board payload against landed work"
   fi
-  check_coverage "$effective" "$verdicts" \
-    || { rm -f -- "$effective" "$verdicts"; fail "cannot check that every open call has a card"; }
+  if [ -z "$HELD_PAYLOAD" ]; then
+    check_coverage "$effective" "$verdicts" \
+      || { rm -f -- "$effective" "$verdicts"; fail "cannot check that every open call has a card"; }
+  fi
   rm -f -- "$verdicts"
   local missing
   if ! missing=$(missing_before_after "$effective"); then
@@ -1026,12 +1038,22 @@ command_build() {
     rm -f -- "$tmp"
     fail "the built board does not carry a readable $BOARD_SCHEMA payload"
   fi
+  if [ -n "$HELD_PAYLOAD" ] \
+    && ! { [ "$HELD_PAYLOAD" -ef "$PAYLOAD_KEPT" ] && [ "$HELD_BOARD" -ef "$board" ]; }; then
+    rm -f -- "$tmp"
+    printf 'board: %s (replaced during the refresh, left unchanged)\n' "$board"
+    return 0
+  fi
   if ! { chmod 0600 "$tmp" && mv -f -- "$tmp" "$board"; }; then
     rm -f -- "$tmp"
     fail "cannot publish the board"
   fi
+  if [ -n "$HELD_PAYLOAD" ]; then
+    printf 'board: %s\n' "$board"
+    return 0
+  fi
   { tmp=$(umask 077; mkdir -p "$STATE" && mktemp "$STATE/.board-payload.XXXXXX") \
-    && cp -- "$data" "$tmp" && mv -f -- "$tmp" "$STATE/bearings-board.payload.json"; } \
+    && cp -- "$data" "$tmp" && mv -f -- "$tmp" "$PAYLOAD_KEPT"; } \
     || fail "cannot keep the board data for a refresh"
   printf 'board: %s\n' "$board"
   prune_replies "$extracted"
@@ -1098,8 +1120,22 @@ command_build() {
   pinned_row "$cards" "$asked" "$url"
 }
 
+command_refresh() {
+  local board
+  [ "$#" -eq 0 ] || { usage >&2; exit 2; }
+  board=$(board_path)
+  [ -f "$PAYLOAD_KEPT" ] && [ -f "$board" ] || return 0
+  HELD_PAYLOAD=$PAYLOAD_KEPT.held.$$
+  HELD_BOARD=$board.held.$$
+  trap 'rm -f -- "$HELD_PAYLOAD" "$HELD_BOARD"' EXIT
+  { ln -- "$PAYLOAD_KEPT" "$HELD_PAYLOAD" && ln -- "$board" "$HELD_BOARD"; } \
+    || fail "cannot hold the board for a refresh"
+  command_build "$HELD_PAYLOAD"
+}
+
 case "${1-}" in
   build) shift; command_build "$@" ;;
+  refresh) shift; command_refresh "$@" ;;
   path) board_path ;;
   -h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;

@@ -247,8 +247,8 @@
 # that id may belong to a second mate: with config/board-mate-answers `on`, it
 # goes to the same intake of the one local second mate home where that task id
 # is an open captain call.
-# A request stored from this home's bearings board also reruns the plain board
-# build over its last payload, so the open page shows the re-check at once.
+# A request stored from this home's bearings board also runs
+# `fm-bearings-board.sh refresh`, so the open page shows the re-check at once.
 #
 # Feeding is deliberately independent of handling: it never acknowledges a result
 # and never suppresses a wake. Recording the captain's answer is transcription,
@@ -657,14 +657,13 @@ feed_reconcile_requests() {  # <adapter> <source-id> <result-file>
   feed_mate_reconciles "$rows" "$output" "$id" "$source"
 }
 
-# Rerun the plain board build, which never reopens the page, when <source-id> is
-# this home's bearings board, so its card shows the stored re-check.
+# Refresh this home's bearings board when <source-id> is its source, so its card
+# shows the stored re-check.
 refresh_bearings_board() {  # <source-id>
-  local board data="$STATE/bearings-board.payload.json"
-  [ -f "$data" ] || return 0
+  local board
   board=$("$SCRIPT_DIR/fm-bearings-board.sh" path 2>/dev/null) || return 0
   [ "$("$SCRIPT_DIR/fm-procevent-lavish.sh" source-id "$board" 2>/dev/null)" = "$1" ] || return 0
-  "$SCRIPT_DIR/fm-bearings-board.sh" build "$data" </dev/null >/dev/null 2>&1 \
+  "$SCRIPT_DIR/fm-bearings-board.sh" refresh </dev/null >/dev/null 2>&1 \
     || printf 'board-not-refreshed: %s\n' "$1" >&2
 }
 
