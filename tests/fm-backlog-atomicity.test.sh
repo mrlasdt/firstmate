@@ -1386,6 +1386,7 @@ test_dispatch_leaves_no_record_when_the_transition_fails() {
   [ "$rc" -ne 0 ] || fail "spawn reported success though the backlog transition failed"
   assert_contains "$out" "could not be moved to In flight" \
     "spawn failed without explaining the backlog transition failure"
+  assert_summary_lists_endpoint "$case_dir" "$id"
   assert_absent "$(home_of "$case_dir")/state/$id.meta" \
     "a failed backlog transition left an orphaned record behind"
   assert_absent "$(home_of "$case_dir")/state/$id.busy-state" \
