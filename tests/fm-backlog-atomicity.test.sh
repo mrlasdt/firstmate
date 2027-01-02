@@ -644,6 +644,15 @@ assert_summary_owns_worker() {  # <case-dir> <id>
     fail "the published home summary reports $2 as unowned: $(jq -c .invalidity "$summary")"
 }
 
+# A start that fails after its record was published must still reach that summary.
+assert_summary_lists_endpoint() {  # <case-dir> <id>
+  local summary
+  summary="$(home_of "$1")/state/home-summary.json"
+  assert_present "$summary" "failed spawn published no home summary"
+  jq -e --arg id "$2" 'any(.endpoints[]; .id == $id)' "$summary" >/dev/null ||
+    fail "the published home summary omits the endpoint of $2"
+}
+
 run_ship_spawn() {  # <case-dir> <id>
   local case_dir=$1 id=$2
   run_spawn "$case_dir" "$id" "$case_dir/project" --mode no-mistakes --yolo off
@@ -1400,6 +1409,7 @@ test_dispatch_reports_an_incomplete_record_rollback() {
   assert_contains "$out" "failed-dispatch cleanup is incomplete" \
     "spawn did not report that its provisional record remained"
   assert_present "$meta" "failed record removal was reported as successful"
+  assert_summary_lists_endpoint "$case_dir" "$id"
   assert_absent "$(home_of "$case_dir")/state/$id.busy-state" \
     "record-removal failure prevented busy-state rollback"
   [ "$(row_state "$case_dir" "$id")" = queued ] \
