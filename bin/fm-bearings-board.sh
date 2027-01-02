@@ -152,8 +152,8 @@
 # address of the same session, once per card or row, unless that card or row
 # already holds it. build sets the payload's `tailnet` ({port: origin}, never the
 # composer's) from `tailscale serve`, read at most once per build; a port it does
-# not publish shows the local address alone. A row given a second address shows
-# its whole text.
+# not publish shows the local address alone. A row holding a local Lavish
+# session address shows its whole text.
 #
 # THE RECONCILE CHOICE. Every decision card carries the standard `reconcile`
 # option and a text box (`allow_freeform`), both set here so the guarantee does not depend on the composer's

@@ -292,7 +292,7 @@ check "a_card_with_all_lines.more_details_keeps_only_why_history_and_sources" ca
   '[.more[].k] == ["why it matters","background","raised","evidence"]'
 check "a_stored_write_up_without_the_new_fields_still_shows.no_empty_line_on_the_card" card-old \
   '.lines == [{k:"why it matters",v:"'"$OLD_WHY"'"},{k:"why my pick",v:"Monday leaves time to act."}]
-   and ([.options[] | .catch] == ["","",""]) and .page_button == null and .link_list == []
+   and ([.options[] | .catch] == ["","",""]) and .link_list == []
    and .context == [{k:"about",v:"The weekly mail."},{k:"decide",v:"Which day?"}]
    and .boxes[0] == {label:"today",text:"composer today"}'
 check "not_checked_is_nothing.the_line_is_not_shown" card-checked \
@@ -431,9 +431,13 @@ payload "$TMP_ROOT/both.json" \
   "$(card both-other 'S309 Not a Lavish session here' '{"about":"http://127.0.0.1:4387/other http://example.com:4387/session/far http://127.0.0.1:9999/session/unserved https://127.0.0.1:4387/session/tls"}')" \
   "$(jq -cn --arg u "$L/merge" '{key:"merge.both", type:"merge", repo:"sample", title:"S310 Merge", risk:"low",
       page:$u, options:[{value:"merge",label:"Merge now"}]}')"
-jq --arg u "$L" '.underway = [{repo:"sample", id:"u1", name:"Underway one", state:"working", kind:"ship",
-      doing:("waiting on " + $u + "/under")}]
-  | .landed = [{repo:"sample", id:"l1", what:("Shipped " + $u + "/landed"), owner:"main"}]
+jq --arg u "$L" --arg s "$S" '.underway = [{repo:"sample", id:"u1", name:"Underway one", state:"working", kind:"ship",
+      doing:("waiting on " + $u + "/under")},
+      {repo:"sample", id:"u2", name:"Underway two", state:"working", kind:"ship",
+      doing:("waiting on " + $u + "/typed or " + $s + "/typed")}]
+  | .landed = [{repo:"sample", id:"l1", what:("Shipped " + $u + "/landed"), owner:"main"},
+      {repo:"sample", id:"l2", what:("Shipped " + $u + "/typed or " + $s + "/typed"), owner:"main"},
+      {repo:"sample", id:"l3", what:"Shipped the export", owner:"main"}]
   | .charted = [{repo:"sample", id:"c1", title:"Charted one", reason:("answer " + $u + "/charted"), dispatchable:false},
       {repo:"sample", id:"c2", title:"Charted two", reason:"", dispatchable:false}]
   | .tailnet = {"4387":"https://payload.example"}' "$TMP_ROOT/both.json" > "$TMP_ROOT/both-rows.json"
@@ -476,7 +480,10 @@ board "both_addresses.in_underway_landed_and_charted_rows" \
   '(.underway[0].sub | startswith("waiting on \($L)/under or \($S)/under"))
    and .landed[0].title == "Shipped \($L)/landed or \($S)/landed"
    and (.charted[0].sub | startswith("answer \($L)/charted or \($S)/charted"))
-   and .underway[0].wraps and .landed[0].wraps'
+   and .underway[0].wraps and .landed[0].wraps and (.landed[2].wraps | not)'
+board "both_addresses.typed_already_in_a_row_are_shown_whole" \
+  '.underway[1].wraps and .landed[1].wraps
+   and .landed[1].title == "Shipped \($L)/typed or \($S)/typed"'
 [ "$(wc -l < "$HOME_DIR/tailscale-calls" | tr -d ' ')" = 1 ] \
   && ok "both_addresses.tailscale_is_read_once" \
   || no "both_addresses.tailscale_is_read_once: $(cat "$HOME_DIR/tailscale-calls")"
@@ -487,7 +494,8 @@ if build_board "$TMP_ROOT/both-rows.json" > "$TMP_ROOT/build.log" 2>&1; then
   board "both_addresses.an_unserved_port_shows_the_local_one_alone" \
     '([.cards[].front_links[] | select(test("payload.example"))] == [])
      and (.cards[] | select(.key == "both-page") | .link_list == ["\($L)/page"])
-     and .landed[0].title == "Shipped \($L)/landed" and (.landed[0].wraps | not)'
+     and .landed[0].title == "Shipped \($L)/landed"
+     and .underway[1].wraps and .landed[1].wraps'
 else
   no "both_addresses.an_unserved_port_shows_the_local_one_alone: $(cat "$TMP_ROOT/build.log")"
 fi

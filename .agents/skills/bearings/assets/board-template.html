@@ -567,7 +567,6 @@ __FM_BEARINGS_BOARD_DATA__
      already has). */
   var LAVISH = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)(\/session\/.+)$/;
   var held = Object.create(null);
-  var gaveSecond = false;
   function addressesIn(value, found) {
     if (typeof value === "string") {
       value.split(ADDRESS).forEach(function (part, i) { if (i % 2) found[trimUrl(part)] = true; });
@@ -583,7 +582,6 @@ __FM_BEARINGS_BOARD_DATA__
     var other = origin ? origin + local[2] : "";
     if (!other || held[other]) return;
     held[other] = true;
-    gaveSecond = true;
     if (between) node.appendChild(document.createTextNode(between));
     node.appendChild(anchor("bb-link", other, other));
   }
@@ -851,9 +849,11 @@ __FM_BEARINGS_BOARD_DATA__
     stackNav.hidden = true;
   }
 
-  function startRow(t) { held = addressesIn(t, Object.create(null)); gaveSecond = false; }
+  function startRow(t) { held = addressesIn(t, Object.create(null)); }
   /* a clipped row would hide the second address, so such a row shows it all */
-  function showWhole(row) { if (gaveSecond) row.classList.add("bb-row--full"); }
+  function showWhole(row) {
+    if (Object.keys(held).some(function (url) { return LAVISH.test(url); })) row.classList.add("bb-row--full");
+  }
 
   /* Underway */
   var uw = document.getElementById("bb-underway");
