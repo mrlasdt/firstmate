@@ -123,7 +123,8 @@
 # DECISION WRITE-UPS. A decision card MAY carry `brief`, the write-up of the
 # call, in the shape bin/fm-decision-brief-lib.sh owns. The card's front shows
 # the question, the before and after boxes, what was seen and not checked, each
-# option's consequence and catch, the reason for the pick, and the page button.
+# option's consequence and catch, and the reason for the pick; ADDRESSES below
+# says how its `page` shows.
 # The not-checked line is left out when it says `nothing`, and reads `not stated`
 # when a write-up with before and after lines has none. More details keeps the
 # background, the date raised and the evidence; why it matters sits there too
