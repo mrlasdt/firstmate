@@ -633,6 +633,17 @@ run_spawn() {  # <case-dir> <args...>
     "$SPAWN" "$@" 2>&1
 }
 
+# The summary a parent home reads must not show the spawned worker as unowned.
+assert_summary_owns_worker() {  # <case-dir> <id>
+  local summary
+  summary="$(home_of "$1")/state/home-summary.json"
+  assert_present "$summary" "spawn published no home summary"
+  jq -e --arg id "$2" '
+    .invalidity.kind != "unowned_current" and (.invalidity.ids | index($id) | not)
+  ' "$summary" >/dev/null ||
+    fail "the published home summary reports $2 as unowned: $(jq -c .invalidity "$summary")"
+}
+
 run_ship_spawn() {  # <case-dir> <id>
   local case_dir=$1 id=$2
   run_spawn "$case_dir" "$id" "$case_dir/project" --mode no-mistakes --yolo off
@@ -817,6 +828,7 @@ test_dispatch_moves_the_item_in_flight_in_the_same_run() {
     "markdown dispatch did not pass the backlog file to show"
   [ "$(row_state "$case_dir" "$id")" = in_flight ] \
     || fail "spawn reported success with its backlog item still $(row_state "$case_dir" "$id")"
+  assert_summary_owns_worker "$case_dir" "$id"
   pass "dispatch publishes the record and moves the backlog item In flight in one run"
 }
 
@@ -1451,6 +1463,7 @@ test_dispatch_defers_interruption_across_backlog_commit() {
       || fail "a $timing-commit interruption left the backlog row queued"
     assert_present "$(home_of "$case_dir")/state/$id.meta" \
       "a $timing-commit interruption removed the paired task record"
+    assert_summary_owns_worker "$case_dir" "$id"
   done
   pass "dispatch retries interrupted transitions before honoring termination"
 }
@@ -1470,6 +1483,7 @@ test_deferred_signal_reads_back_preserved_state() {
     || fail "the read-back repair left the backlog row at $(row_state "$case_dir" "$id")"
   assert_present "$(home_of "$case_dir")/state/$id.meta" \
     "the read-back repair lost the paired task record"
+  assert_summary_owns_worker "$case_dir" "$id"
   pass "a signal-deferred spawn verifies its preserved state and repairs a row that did not move"
 }
 
