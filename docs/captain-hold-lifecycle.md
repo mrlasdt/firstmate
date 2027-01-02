@@ -327,10 +327,12 @@ Every other structurally uncertain capture feeds neither intake, remains announc
 The adapter-agnostic runner pipes reconcile rows into `reconcile-requests` only for a bound source.
 That intake verifies the named binding again before it creates anything.
 Failures remain best-effort and never acknowledge or suppress the captured result.
+A selection for a local second mate's call goes to that home's intake under [board answers for a second mate](configuration.md#board-answers-for-a-second-mate-configboard-mate-answers).
+When a request is stored from the bearings board, the runner reruns the plain board build over its last payload, and the card shows the re-check as under way with the time it was requested.
 
 ### The reconcile request record
 
-This captured-source intake records a durable reconcile request under `state/reconcile-requests/`.
+This captured-source intake records a durable reconcile request under `state/reconcile-requests/` of the home that owns the call.
 There is one private record per task, carrying the requesting provenance and a UTC timestamp.
 The record exists so the obligation to re-check cannot be lost between the wake that carried the answer and the turn that acts on it.
 It is idempotent per task: repeating a reconcile keeps one request and its original timestamp.
@@ -340,7 +342,8 @@ The binding-checked `reconcile-requests` command is that internal intake rather 
 ### Verifying and retiring a request
 
 Verification retires a request through one of two outcomes.
-Each outcome requires both the pending board-created request and the operator input that supports its claim:
+Each outcome requires both the pending board-created request and the operator input that supports its claim.
+All three `reconcile` commands act on the home they run in, so a second mate's call is verified and retired in that mate's home:
 
 - `reconcile close <task-id> --evidence-file <path>` is the moot outcome.
   It writes a resolution record whose mode is `reconciled` and whose body is the supplied EVIDENCE under a `Reconciliation evidence:` label, then closes the task.
@@ -418,7 +421,7 @@ A remote second mate's calls are checked only from the summary it published.
 That summary does not list answered calls, so a card for a call closed there is kept, and only the calls inside its bounded list are checked for a missing card.
 Owner-aware routing of answers and reconciliation to a remote home is tracked separately and must honor the remote and local consistency principle.
 Until then, its Reconcile selection remains announced but cannot create a main-home request, because the main intake refuses an absent task.
-For a main-home call, the reconcile option is the recovery path for whatever still slips through.
+For a main-home or local second mate's call, the reconcile option is the recovery path for whatever still slips through.
 
 ## Structured read surfaces
 

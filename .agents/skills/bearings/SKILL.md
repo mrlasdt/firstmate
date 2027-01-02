@@ -141,6 +141,9 @@ To report how often the captain needed the details, read it from the `Context da
 The rollout-compatible old context still feeds ordinary non-reconcile answers, but its bare or separator-annotated reconcile values and every structurally uncertain choice feed neither intake and remain announced for deliberate handling.
 Verify the call's latest state, then retire the request through `bin/fm-captain-hold.sh reconcile close <id> --evidence-file <path>` when it turns out to be moot, or `reconcile note <id> --note-file <path>` when it is genuinely still open.
 Both outcomes refuse without that pending board-created request, and `bin/fm-captain-hold.sh reconcile list` names every request still outstanding.
+For a card a local second mate owns, the request is in that home (stored when [board answers for a second mate](../../../docs/configuration.md#board-answers-for-a-second-mate-configboard-mate-answers) is on), so run all three there as `FM_HOME=<mate home> <mate home>/bin/fm-captain-hold.sh reconcile ...`.
+The board refreshes itself when a request is stored; if the card shows no re-check line while the request is pending, compose and run the plain build.
+After a close or note, tell him the result with the `--card` reply below and run the plain build.
 A reconcile request for a remote-secondmate card whose task is absent from the main backlog is refused in the main home until the separately tracked owner-aware routing follow-up can query and mutate the authoritative secondmate home; handle the announced capture without claiming that a request or reconciliation succeeded.
 `captain-hold-lifecycle` owns why a reconcile may never be recorded as the captain's answer.
 Route the non-decision keys yourself:

@@ -107,6 +107,12 @@
 # touched, naming each one `missing-card: <home>/<task>`; a call blocked on other
 # work needs no card. One task id open in two homes refuses and names both.
 #
+# RE-CHECKS ON A CARD. A decision card whose open call has a pending reconcile
+# request in the home that owns it gets `recheck`, the request time, never taken
+# from the payload, and the page shows the re-check as under way since then. Each
+# published build keeps its input payload in state/bearings-board.payload.json,
+# which bin/fm-procevent.sh builds again when it stores a request.
+#
 # ANSWERS ON A CARD. build gives a card the replies stored for its task by
 # `fm-procevent-lavish.sh reply --card`, as `replies: [{at, text}]`, never taken
 # from the payload, and removes the stored replies of every card no longer shown.
@@ -686,13 +692,28 @@ merge_pr_states() {  # <data.json>
   rm -rf -- "$dir"
 }
 
+# The time of <task-id>'s pending reconcile request in the home that owns it, or
+# nothing.
+recheck_since() {  # <view-json-file> <owner> <task-id>
+  local home list
+  if [ "$2" = main ]; then
+    list=$("$SCRIPT_DIR/fm-captain-hold.sh" reconcile list 2>/dev/null) || return 0
+  else
+    home=$(jq -r --arg id "$2" '.mates[] | select(.id == $id and (.remote | not)) | .home' "$1")
+    [ -n "$home" ] || return 0
+    list=$(as_home "$home" fm-captain-hold.sh reconcile list 2>/dev/null) || return 0
+  fi
+  awk -F'\t' -v task="$3" '$1 == task { sub(/^requested=/, "", $2); print $2; exit }' <<< "$list"
+}
+
 # Check the cards against every home. Writes the verdicts to <dest> as
 # `drop<TAB>key<TAB>reason`, `owner<TAB>key<TAB>home`, `held<TAB>key` (a decision
-# card whose call is open), `writeup<TAB>key` (a decision card that may take the
+# card whose call is open), `recheck<TAB>key<TAB>time` (its pending reconcile
+# request), `writeup<TAB>key` (a decision card that may take the
 # main home's stored write-up) and `call<TAB>home<TAB>task` (a call open for him
 # now) lines, and refuses when one task id is open in two homes.
 check_homes() {  # <data.json> <dest>
-  local data=$1 dest=$2 view unread key type task pr prs pr_state owners unsure live unfinished owner state reason open twice
+  local data=$1 dest=$2 view unread key type task pr prs pr_state owners unsure live unfinished owner state reason open twice since
   view=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-bearings-homes.XXXXXX") || return 1
   homes_view > "$view" || { rm -f -- "$view"; return 1; }
   unread=$(jq -r '(if .snapshot == false then "fleet snapshot unavailable" else empty end),
@@ -726,7 +747,11 @@ check_homes() {  # <data.json> <dest>
       state=${owners#* }
       if [ "$type" = decision ]; then
         printf 'owner\t%s\t%s\n' "$key" "$owner" >> "$dest"
-        [ -z "$live" ] || printf 'held\t%s\n' "$key" >> "$dest"
+        if [ -n "$live" ]; then
+          printf 'held\t%s\n' "$key" >> "$dest"
+          since=$(recheck_since "$view" "$owner" "$task")
+          [ -z "$since" ] || printf 'recheck\t%s\t%s\n' "$key" "$since" >> "$dest"
+        fi
       fi
       case "$state" in
         done) [ "$type" = merge ] || reason='no longer an open captain call' ;;
@@ -831,7 +856,7 @@ prune_replies() {  # <effective-payload-json>
 # Doing it here makes each one a property of the board rather than of the composer's
 # memory; the validator prevents duplicate decision options.
 effective_payload() {  # <data.json> <dest.json> <verdicts>
-  local data=$1 dest=$2 verdicts=$3 landed_keys key reason drop='' tmp owners briefs conflicts replies
+  local data=$1 dest=$2 verdicts=$3 landed_keys key reason drop='' tmp owners rechecks briefs conflicts replies
   landed_keys=$(jq -r '
     def version_parts: split(".") | map(tonumber);
     . as $payload
@@ -862,15 +887,18 @@ effective_payload() {  # <data.json> <dest.json> <verdicts>
   tmp=$(printf '%s' "$drop" | jq -R -s 'split("\n") | map(select(length > 0))') || return 1
   owners=$(jq -R -s 'split("\n") | map(split("\t") | select(.[0] == "owner") | {key:.[1], value:.[2]})
     | from_entries' "$verdicts") || return 1
+  rechecks=$(jq -R -s 'split("\n") | map(split("\t") | select(.[0] == "recheck") | {key:.[1], value:.[2]})
+    | from_entries' "$verdicts") || return 1
   briefs=$(stored_briefs "$verdicts") || return 1
   replies=$(stored_replies) || return 1
   jq --argjson dropped "$tmp" --argjson briefs "$briefs" --argjson owners "$owners" \
-    --argjson replies "$replies" "$CARD_IDS_JQ"'
+    --argjson replies "$replies" --argjson rechecks "$rechecks" "$CARD_IDS_JQ"'
     .captains_call = [
       .captains_call[]
       | . as $card
       | select(($dropped | index($card.key)) == null)
-      | del(.owner, .replies)
+      | del(.owner, .replies, .recheck)
+      | if $rechecks[.key] != null then .recheck = $rechecks[.key] else . end
       | if $owners[.key] != null then .owner = $owners[.key] else . end
       | ([card_ids[] | $replies[.] // empty] | add // [] | sort_by(.at)) as $said
       | if ($said | length) > 0 then .replies = $said else . end
@@ -1002,6 +1030,9 @@ command_build() {
     rm -f -- "$tmp"
     fail "cannot publish the board"
   fi
+  { tmp=$(umask 077; mkdir -p "$STATE" && mktemp "$STATE/.board-payload.XXXXXX") \
+    && cp -- "$data" "$tmp" && mv -f -- "$tmp" "$STATE/bearings-board.payload.json"; } \
+    || fail "cannot keep the board data for a refresh"
   printf 'board: %s\n' "$board"
   prune_replies "$extracted"
 

@@ -158,6 +158,10 @@
 # `reconcile-requests` intake verifies a captured source's binding before it
 # records a durable request under `state/reconcile-requests/`.
 #
+# A request and `reconcile list|close|note` live in the home that owns the call;
+# docs/configuration.md "Board answers for a second mate" owns how a selection
+# for a local second mate's call reaches that home.
+#
 # `reconcile` is the verify-then-decide half. Both outcomes require the pending
 # request created by the captain's board selection. `close` is the moot outcome:
 # it requires the evidence that made the call moot, writes a `reconciled` resolution record

@@ -686,6 +686,8 @@ __FM_BEARINGS_BOARD_DATA__
 
     pad.appendChild(linked(el("h3", "bb-decision__title"), item.title));
 
+    if (item.recheck) pad.appendChild(lineRow("re-check", "under way since " + vnTime(item.recheck)));
+
     (item.replies || []).forEach(function (r) {
       var box = el("div", "bb-reply");
       box.appendChild(el("span", "bb-reply__by", "answer from firstmate · " + vnTime(r.at)));
