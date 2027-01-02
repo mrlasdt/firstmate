@@ -1759,6 +1759,7 @@ SPAWN_META_LOCK=
 SPAWN_META_LOCK_HELD=0
 SPAWN_META_PUBLISH_STARTED=0
 SPAWN_FRESH_COMMIT_PENDING=0
+SPAWN_SUMMARY_OWED=0
 SPAWN_TASK_SET_LOCK=
 SPAWN_TASK_SET_LOCK_HELD=0
 SPAWN_TREEHOUSE_PROJECT_LOCK=
@@ -1820,6 +1821,14 @@ spawn_orca_reclaim_launch_file() {
     return 2
   fi
   return 1
+}
+
+# Owed from record publication until the In flight move has run, so a start that
+# exits in between still reaches the home summary.
+spawn_publish_owed_summary() {
+  [ "$SPAWN_SUMMARY_OWED" = 1 ] || return 0
+  SPAWN_SUMMARY_OWED=0
+  "$SCRIPT_DIR/fm-home-summary-refresh.sh" --best-effort || true
 }
 
 spawn_abort_cleanup() {
@@ -1961,6 +1970,9 @@ spawn_abort_cleanup() {
         || echo "warning: could not return the leased worktree $WT for $ID; run 'treehouse return --force $WT' from $PROJ_ABS" >&2
     fi
   fi
+  # Before the rollback below: the failed start's endpoint can still be open, and
+  # its record is what lets the summary list it.
+  spawn_publish_owed_summary
   if [ "$SPAWN_TASK_LOCK_HELD" = 1 ]; then
     SPAWN_TASK_LOCK_HELD=0
     fm_lock_release "$SPAWN_TASK_LOCK" || true
@@ -7713,6 +7725,7 @@ if [ "$SPAWN_TASK_SET_LOCK_HELD" = 1 ]; then
   SPAWN_TASK_SET_LOCK_HELD=0
   fm_lock_release "$SPAWN_TASK_SET_LOCK"
 fi
+SPAWN_SUMMARY_OWED=1
 [ "$BACKEND" = orca ] && ORCA_ABORT_CLEANUP=0
 
 sq_brief=$(shell_quote "$BRIEF")
@@ -8457,6 +8470,7 @@ else
 fi
 if [ "$SPAWN_BACKLOG_COMMIT_STATUS" -ne 0 ]; then
   if [ "$RELAUNCH" -eq 0 ]; then
+    spawn_publish_owed_summary
     if spawn_fresh_commit_rollback; then
       echo "error: task $ID's backlog item could not be moved to In flight ($FM_BACKLOG_TRANSITION_ERROR); its record was removed so no worker is left that the backlog does not own - close out endpoint $T and local copy $WT by hand, then re-run the spawn" >&2
     else
@@ -8482,8 +8496,6 @@ if [ -n "$SPAWN_DEFERRED_SIGNAL" ]; then
   # Deliberately unguarded against errexit: a failed verification still set
   # the honest attempted-preservation claim the exit below reports.
   spawn_report_preserved_state || true
-  "$SCRIPT_DIR/fm-home-summary-refresh.sh" --best-effort || true
-  trap - HUP INT TERM
   echo "error: spawn of $ID was interrupted after launch delivery began; $SPAWN_PRESERVED_CLAIM" >&2
   exit "$SPAWN_DEFERRED_SIGNAL_STATUS"
 fi
@@ -8491,7 +8503,7 @@ fm_lock_release "$SPAWN_META_LOCK"
 SPAWN_META_LOCK_HELD=0
 # Publish only now: a summary taken before the In flight move above reports
 # this worker as unowned to the parent home.
-"$SCRIPT_DIR/fm-home-summary-refresh.sh" --best-effort || true
+spawn_publish_owed_summary
 
 if [ "$T3CODE_LAUNCH_UNCONFIRMED" = 1 ]; then
   echo "error: the launch brief for $ID may already have been delivered to T3 thread $T: its outcome is unproven (a lost reply or a T3 error that can follow a commit). The task record is kept; inspect the thread in T3 Code, and if the brief is absent resend only the identical brief text, which reuses its request id within the hour" >&2
