@@ -109,7 +109,9 @@
 # `open_tasks` and the retired `charted_more` are overwritten or removed. build
 # sets `open_tasks.unlisted`, the counted Queued tasks left once each card and
 # each non-warning Charted Next row has taken out at most one with its id, which
-# the page reports as more queued.
+# the page reports as more queued. Each home left out of the count prints
+# `uncounted: <id> (<reason>)` on stderr, and a count that cannot be made prints
+# `coverage-unknown: open task count unavailable`; neither stops the build.
 #
 # NOTHING OPEN IS LEFT OFF. A call open for him now in any home (bucket `live`
 # or `aged`) with no card left on the page stops the build before the page is
