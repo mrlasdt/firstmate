@@ -18,22 +18,24 @@
 #     [--allow-red <check>] [--allow-missing <check>] [--allow-no-pipeline]
 #     [-- <forge merge flags>]
 #   fm-pr-merge.sh --project <name> <pr-url> --expected-head <full-sha>
-#     --captain-approved [-- <forge merge flags>]
+#     [--captain-approved] [-- <forge merge flags>]
 #   fm-pr-merge.sh -h | --help
 #
 # The --project form merges a registered project's GitHub pull request that no
 # task produced, such as one a tool opened itself; it refuses a GitLab or
-# Forgejo URL. Pass --captain-approved only on
-# the captain's current merge word for that exact pull request: the form never
-# reads +yolo or any other standing permission as that word, and refuses
-# without the flag. --expected-head is required. The project must be in
+# Forgejo URL. A project registered +yolo
+# (read live through bin/fm-project-mode.sh) merges without the captain's word.
+# Without +yolo the form refuses unless --captain-approved is passed, which is
+# given only on the captain's current merge word for that exact pull request.
+# The output and the ledger say which of the two the merge rests on.
+# --expected-head is required. The project must be in
 # data/projects.md with no forge=gerrit or forge=external binding, and the URL
 # must name the repository of its clone's origin remote (an SSH host alias is
 # resolved through "ssh -G"). A URL that any task record in this home holds as
 # pr= is refused, so that task's captain hold still applies through the task
 # form. +local-ci is read from the registry and waives the project's GitHub
 # checks; no local CI run is known for such a head, so that merge rests on the
-# captain's word and --expected-head. Every live, lease, and away-posture
+# captain's word or +yolo, and --expected-head. Every live, lease, and away-posture
 # condition below applies unchanged, but the form takes no
 # --attended-override, --update-branch, or check waiver, and refuses a base
 # branch whose rules do not prove the absence of a merge queue. Success is
@@ -445,10 +447,6 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 if [ "$TASKLESS" = true ]; then
-  if [ "$CAPTAIN_APPROVED" != true ]; then
-    echo "error: a merge without a task needs --captain-approved, passed only on the captain's current merge word for this pull request; a project's standing +yolo permission is not that word" >&2
-    exit 2
-  fi
   if [ -z "$EXPECTED_HEAD" ]; then
     echo "error: a merge without a task needs --expected-head <full-sha>, the head the caller reviewed" >&2
     exit 2
@@ -743,15 +741,15 @@ project_origin_is_pr_repository() {  # <dir>
   [ "$(printf '%s/%s' "$real" "${identity#*/}" | tr '[:upper:]' '[:lower:]')" = "$want" ]
 }
 
-project_mode() {  # <query-flag>
-  FM_HOME="$FM_HOME" FM_DATA_OVERRIDE="$DATA" "$SCRIPT_DIR/fm-project-mode.sh" "$1" "$PROJECT"
+project_mode() {  # [query-flag]
+  FM_HOME="$FM_HOME" FM_DATA_OVERRIDE="$DATA" "$SCRIPT_DIR/fm-project-mode.sh" "$@" "$PROJECT"
 }
 
 # The guards that stand in for the task record: the project is registered, its
 # forge is one firstmate merges on, the pull request is in its own repository,
 # no task owns the pull request, and the merge can be recorded afterwards.
 require_taskless_merge_target() {
-  local registered forge repo_status=0 meta owner status
+  local registered forge posture repo_status=0 meta owner status
   registered=$(project_mode --registered) || return 1
   if [ "$registered" != yes ]; then
     echo "error: project $PROJECT is not registered in $DATA/projects.md" >&2
@@ -776,6 +774,16 @@ require_taskless_merge_target() {
       return 1
       ;;
   esac
+  if [ "$CAPTAIN_APPROVED" = true ]; then
+    TASKLESS_BASIS='owner-word'
+  else
+    posture=$(project_mode) || return 1
+    if [ "${posture#* }" != on ]; then
+      echo "error: project $PROJECT is not registered +yolo, so a merge without a task needs --captain-approved, passed only on the captain's current merge word for this pull request" >&2
+      return 1
+    fi
+    TASKLESS_BASIS='standing-yolo'
+  fi
   for meta in "$STATE"/*.meta; do
     [ -e "$meta" ] || [ -L "$meta" ] || continue
     status=0
@@ -927,7 +935,9 @@ if [ "$TASKLESS" = true ]; then
   local_ci_posture=$(project_mode --local-ci) || exit 1
   if [ "$local_ci_posture" = on ]; then
     LOCAL_CI=on
-    TASKLESS_WAIVER_NOTE="GitHub checks waived by local-ci; no local CI run is known for this head, and the merge rests on the owner's word and the expected head"
+    basis_words="the owner's word"
+    [ "$TASKLESS_BASIS" = owner-word ] || basis_words="the project's registered +yolo"
+    TASKLESS_WAIVER_NOTE="GitHub checks waived by local-ci; no local CI run is known for this head, and the merge rests on $basis_words and the expected head"
   fi
 elif [ "$PROVIDER" = github ] && [ "$(grep '^local_ci=' "$META" | tail -1 | cut -d= -f2- || true)" = on ]; then
   LOCAL_CI=on
@@ -2220,8 +2230,13 @@ outcome_rc=0
 if [ "$TASKLESS" = true ]; then
   checks=green
   [ "$LOCAL_CI" != on ] || checks=waived-no-local-ci-run
+  if [ "$TASKLESS_BASIS" = owner-word ]; then
+    echo "merge authority: the owner's word (--captain-approved)"
+  else
+    echo "merge authority: project $PROJECT's registered +yolo"
+  fi
   fm_merge_outcome_report_taskless "$FM_HOME" "$STATE" "$DATA" "$PROJECT" "$URL" \
-    "$FM_PR_MERGE_HEAD" "$FM_PR_MERGE_AUTHORITY" "$checks" || outcome_rc=$?
+    "$FM_PR_MERGE_HEAD" "$FM_PR_MERGE_AUTHORITY" "$checks" "$TASKLESS_BASIS" || outcome_rc=$?
 else
   fm_merge_outcome_report "$FM_HOME" "$STATE" "$ID" "$URL" self \
     "${FM_PR_MERGE_AUTHORITY:-}" || outcome_rc=$?
