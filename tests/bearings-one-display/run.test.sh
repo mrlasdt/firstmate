@@ -229,6 +229,24 @@ test_a_failing_or_hung_tailscale_leaves_the_local_link() {
   pass "a failing or hung tailscale still pins the local link"
 }
 
+test_one_build_reads_tailscale_once_for_cards_and_row() {
+  local home data
+  home=$(new_home one-read)
+  data="$home/payload.json"
+  cat > "$home/fakebin/tailscale" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$LAVISH_FAKE_STATE/tailscale-calls"
+printf '{"Web":{"host.example.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:4387"}}}}}\n'
+SH
+  hold "$home" call-one
+  write_cards "$data" "$(card call-one | jq -c '.about = "See http://127.0.0.1:4387/session/feed"')"
+  must_build "$home" "$data" --asked
+  [ -n "$(page_rows "$home" Queued)" ] || fail "no page row was filed"
+  [ "$(wc -l < "$home/lavish-state/tailscale-calls" | tr -d ' ')" = 1 ] \
+    || fail "one build read tailscale more than once: $(cat "$home/lavish-state/tailscale-calls")"
+  pass "a build reads tailscale once for its cards and its pinned row"
+}
+
 test_a_row_whose_pin_failed_is_reused() {
   local home data real row id
   home=$(new_home pin-failed)
@@ -978,6 +996,7 @@ test_a_plain_rebuild_never_reopens_an_ended_page
 test_asking_for_the_page_reopens_it
 test_rebuilds_keep_one_pinned_row
 test_a_failing_or_hung_tailscale_leaves_the_local_link
+test_one_build_reads_tailscale_once_for_cards_and_row
 test_a_row_whose_pin_failed_is_reused
 test_an_archived_row_does_not_stick
 test_a_row_he_closed_stays_closed_until_he_asks

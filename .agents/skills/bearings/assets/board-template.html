@@ -321,7 +321,6 @@ a { color: inherit; text-decoration: none; }
 .bb-ln--nc { background: var(--gold-100); border-left: 5px solid var(--gold-600); border-radius: var(--radius-xs); padding: 7px 10px; }
 @media (max-width: 560px) { .bb-ln { grid-template-columns: 1fr; gap: 2px; } }
 .bb-opt__catch { display: block; font-size: var(--fs-xs); color: var(--text-strong); line-height: 1.35; margin-top: 3px; overflow-wrap: anywhere; }
-.bb-pagebtn { align-self: stretch; font-size: var(--fs-sm); padding: 12px 16px; }
 .bb-links { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }
 .bb-more { border-top: 1px solid var(--border-soft); padding-top: 10px; font-size: var(--fs-sm); color: var(--text-muted); }
 .bb-more summary { cursor: pointer; font-weight: 700; color: var(--text-strong); }
@@ -556,12 +555,35 @@ __FM_BEARINGS_BOARD_DATA__
     String(text).split(ADDRESS).forEach(function (part, i) {
       if (i % 2) {
         var url = trimUrl(part);
-        node.appendChild(anchor("bb-link", url, url));
+        link(node, url, " or ");
         part = part.slice(url.length);
       }
       if (part) node.appendChild(document.createTextNode(part));
     });
     return node;
+  }
+  /* A local Lavish session address gets the tailnet address of the same session
+     beside it, once in the card or row being drawn (`held`: the addresses it
+     already has). */
+  var LAVISH = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)(\/session\/.+)$/;
+  var held = Object.create(null);
+  function addressesIn(value, found) {
+    if (typeof value === "string") {
+      value.split(ADDRESS).forEach(function (part, i) { if (i % 2) found[trimUrl(part)] = true; });
+    } else if (value && typeof value === "object") {
+      Object.keys(value).forEach(function (k) { addressesIn(value[k], found); });
+    }
+    return found;
+  }
+  function link(node, url, between) {
+    node.appendChild(anchor("bb-link", url, url));
+    var local = LAVISH.exec(url);
+    var origin = local && (data.tailnet || {})[local[1]];
+    var other = origin ? origin + local[2] : "";
+    if (!other || held[other]) return;
+    held[other] = true;
+    if (between) node.appendChild(document.createTextNode(between));
+    node.appendChild(anchor("bb-link", other, other));
   }
   function anchor(cls, url, text) {
     var a = el("a", cls, text);
@@ -605,7 +627,7 @@ __FM_BEARINGS_BOARD_DATA__
     (brief.options || []).forEach(function (o) { texts.push(o.label, o.consequence, o["catch"]); });
     var urls = [];
     function add(url) { if (url && !shown[url]) { shown[url] = true; urls.push(url); } }
-    [item.page, item.pr_url].forEach(add);
+    [brief.page, item.page, item.pr_url].forEach(add);
     texts.forEach(function (text) {
       String(text || "").split(ADDRESS).forEach(function (part, i) {
         if (i % 2) add(trimUrl(part));
@@ -650,6 +672,7 @@ __FM_BEARINGS_BOARD_DATA__
   data.captains_call.forEach(function (item) {
     var card = el("div", "fm-card fm-card--poster bb-decision");
     var pad = el("div", "bb-decision__pad");
+    held = addressesIn(item, Object.create(null));
 
     var top = el("div", "bb-decision__top");
     if (item.type === "merge") {
@@ -693,13 +716,6 @@ __FM_BEARINGS_BOARD_DATA__
     if (unchecked && unchecked !== "nothing") {
       pad.appendChild(lineRow("not checked", unchecked, "bb-ln--nc"));
     }
-    var pageUrl = (brief && brief.page) || item.page;
-    if (pageUrl) {
-      var page = anchor("fm-btn fm-btn--primary bb-pagebtn", pageUrl, "Open the page");
-      page.title = pageUrl;
-      pad.appendChild(page);
-    }
-
     var form = document.createElement("form");
     form.setAttribute("data-lavish-question", item.key);
     var opts = el("div", "bb-opts");
@@ -727,21 +743,22 @@ __FM_BEARINGS_BOARD_DATA__
     form.appendChild(opts);
     if (brief) form.appendChild(lineRow(recommended ? "why my pick" : "recommendation", brief.recommend_reason));
     var shown = Object.create(null);
-    if (pageUrl) shown[pageUrl] = true;
     [pad, form].forEach(function (front) {
       Array.prototype.forEach.call(front.querySelectorAll(".bb-link"), function (a) { shown[a.textContent] = true; });
     });
-    var urls = item.type === "merge" ? [] : addressList(item, shown);
+    /* a merge card's row holds only its page */
+    var urls = item.type !== "merge" ? addressList(item, shown)
+      : (item.page && !shown[item.page] ? [item.page] : []);
     if (urls.length) {
       var links = el("div", "bb-links");
-      urls.forEach(function (url) { links.appendChild(anchor("bb-link", url, url)); });
+      urls.forEach(function (url) { link(links, url); });
       form.appendChild(links);
     }
 
     if (item.allow_freeform) {
       var ff = document.createElement("input");
       ff.type = "text"; ff.name = "note"; ff.className = "bb-freeform";
-      ff.placeholder = item.freeform_hint || "or answer in your own words…";
+      ff.placeholder = linked(el("span"), item.freeform_hint || "or answer in your own words…").textContent;
       form.appendChild(ff);
     }
 
@@ -832,10 +849,17 @@ __FM_BEARINGS_BOARD_DATA__
     stackNav.hidden = true;
   }
 
+  function startRow(t) { held = addressesIn(t, Object.create(null)); }
+  /* a clipped row would hide the second address, so such a row shows it all */
+  function showWhole(row) {
+    if (Object.keys(held).some(function (url) { return LAVISH.test(url); })) row.classList.add("bb-row--full");
+  }
+
   /* Underway */
   var uw = document.getElementById("bb-underway");
   if (!data.underway.length) uw.appendChild(el("div", "bb-empty", "Nothing is underway."));
   data.underway.forEach(function (t) {
+    startRow(t);
     var row = el("div", "bb-row");
     row.appendChild(badge(t.state === "working" ? "online" : "info", t.state));
     var main = el("div", "bb-row__main");
@@ -847,6 +871,7 @@ __FM_BEARINGS_BOARD_DATA__
     main.appendChild(linked(el("div", "bb-row__sub"),
       t.doing + " · " + t.kind + " · " + (t.repo || t.id)));
     row.appendChild(main);
+    showWhole(row);
     uw.appendChild(row);
   });
 
@@ -854,6 +879,7 @@ __FM_BEARINGS_BOARD_DATA__
   var ld = document.getElementById("bb-landed");
   if (!data.landed.length) ld.appendChild(el("div", "bb-empty", "No recent completions are in the current baseline."));
   data.landed.forEach(function (t) {
+    startRow(t);
     var row = el("div", "bb-row");
     var chk = el("span", "bb-row__check");
     chk.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -862,6 +888,7 @@ __FM_BEARINGS_BOARD_DATA__
     main.appendChild(linked(el("div", "bb-row__title"), t.what));
     main.appendChild(linked(el("div", "bb-row__sub"), (t.repo || t.id) + " · " + t.owner));
     row.appendChild(main);
+    showWhole(row);
     if (t.pr_url) {
       var a = el("a", "bb-row__pr", "#" + t.pr_url.split("/").pop());
       a.href = t.pr_url; a.title = t.pr_url; a.target = "_blank"; a.rel = "noopener";
@@ -891,6 +918,7 @@ __FM_BEARINGS_BOARD_DATA__
     ch.appendChild(el("div", "bb-empty", "Nothing is queued."));
   }
   chartedOrder(data.charted).forEach(function (t) {
+    startRow(t);
     var row = el("div", "bb-row bb-row--full");
     if (t.dispatchable && !isWarning(t)) {
       anyPickable = true;
