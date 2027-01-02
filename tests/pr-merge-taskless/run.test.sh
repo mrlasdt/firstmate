@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Behavior tests for bin/fm-pr-merge.sh's taskless form: merging a registered
-# project's pull request that no task produced, with the task form's guards, an
-# explicit captain-approval flag, and a ledger line as the merge record.
+# project's pull request that no task produced, with the task form's guards, the
+# captain-approval flag or a registered +yolo, and a ledger line as the merge record.
 set -u
 
 SUITE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -169,15 +169,59 @@ test_authority_and_head_flags_are_required() {
   local case_dir
   case_dir=$(taskless_case flags)
 
-  run_taskless "$case_dir" --project strict "$URL" --expected-head "$HEAD_SHA"
-  assert_refused "$case_dir" no-approval '--captain-approved'
-
   run_taskless "$case_dir" --project strict "$URL" --captain-approved
   assert_refused "$case_dir" no-head '--expected-head'
 
   run_taskless "$case_dir" --project strict "$URL" --captain-approved --expected-head "${HEAD_SHA:0:12}"
   assert_refused "$case_dir" short-head 'full lowercase commit sha'
-  pass "a taskless merge needs the captain's approval flag and a full expected head, +yolo or not"
+  pass "a taskless merge needs a full expected head, and the task form takes no approval flag"
+}
+
+test_yolo_project_merges_without_the_word() {
+  local case_dir
+  case_dir=$(taskless_case yolo-green)
+
+  run_taskless "$case_dir" --project strict "$URL" --expected-head "$HEAD_SHA"
+
+  expect_code 0 "$RC" "yolo: a +yolo project should merge without --captain-approved"
+  assert_logged_gh_merge "$case_dir" 9 example/repo --squash
+  assert_grep "merge authority: project strict's registered +yolo" "$case_dir/stdout" \
+    "yolo: the output did not say the merge rests on +yolo"
+  assert_grep "authority=attended checks=green basis=standing-yolo" "$(ledger "$case_dir")" \
+    "yolo: the ledger did not record +yolo as the basis"
+
+  case_dir=$(taskless_case yolo-local-ci)
+  write_github_red_json "$case_dir" "$HEAD_SHA" ci
+  run_taskless "$case_dir" --project local "$URL" --expected-head "$HEAD_SHA"
+  expect_code 0 "$RC" "yolo local-ci: a +yolo +local-ci project should merge without --captain-approved"
+  assert_grep 'checks=waived-no-local-ci-run basis=standing-yolo+expected-head' "$(ledger "$case_dir")" \
+    "yolo local-ci: the ledger did not record +yolo as the basis"
+  assert_grep "the merge rests on the project's registered +yolo and the expected head" \
+    "$case_dir/stderr" "yolo local-ci: the waiver note named the wrong authority"
+  assert_no_grep "owner's word" "$case_dir/stderr" "yolo local-ci: the run claimed the owner's word"
+
+  case_dir=$(taskless_case yolo-red)
+  write_github_red_json "$case_dir" "$HEAD_SHA" ci
+  run_taskless "$case_dir" --project strict "$URL" --expected-head "$HEAD_SHA"
+  assert_refused "$case_dir" yolo-red "check 'ci' is not green"
+  pass "a +yolo project merges without the owner's word and keeps the check guards"
+}
+
+test_project_without_yolo_needs_the_word() {
+  local case_dir
+  case_dir=$(taskless_case no-yolo)
+  add_project "$case_dir" manual '[direct-PR +local-ci]' https://github.com/example/repo.git
+
+  run_taskless "$case_dir" --project manual "$URL" --expected-head "$HEAD_SHA"
+  assert_refused "$case_dir" no-yolo '--captain-approved'
+
+  merge_taskless "$case_dir" manual
+  expect_code 0 "$RC" "no-yolo: the owner's word should merge"
+  assert_grep "merge authority: the owner's word (--captain-approved)" "$case_dir/stdout" \
+    "no-yolo: the output did not say the merge rests on the owner's word"
+  assert_grep 'checks=waived-no-local-ci-run basis=owner-word+expected-head' "$(ledger "$case_dir")" \
+    "no-yolo: the ledger did not record the owner's word"
+  pass "a project without +yolo is refused without the owner's word"
 }
 
 test_waivers_and_protected_forge_args_are_refused() {
@@ -350,6 +394,8 @@ fm_test_run \
   test_local_ci_project_waives_checks_and_says_so \
   test_ssh_alias_origin_names_the_same_repository \
   test_authority_and_head_flags_are_required \
+  test_yolo_project_merges_without_the_word \
+  test_project_without_yolo_needs_the_word \
   test_waivers_and_protected_forge_args_are_refused \
   test_project_and_repository_guards \
   test_a_pull_request_a_live_task_owns_is_refused \

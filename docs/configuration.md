@@ -2824,7 +2824,7 @@ The generated brief has the worker treat the pipeline's local run, or the reposi
 Merge authority is unchanged, so `+yolo` still decides whether firstmate or the captain approves the merge.
 The same waiver holds before merge: the contributions board shows such a PR's checks as waived by local CI rather than failed or missing, and a failing GitHub check on it raises no degraded-PR wake.
 The script's `--project` form, for a GitHub pull request no task produced, reads the token from the registry and waives the project's GitHub checks too, but no local CI run is known for that head.
-Such a merge rests on the owner's word (`--captain-approved`, which `+yolo` never supplies) and the expected head (`--expected-head`), and is recorded in `data/taskless-merges.log` rather than in task metadata.
+Such a merge rests on the project's registered `+yolo`, or without it on the owner's word (`--captain-approved`), plus the expected head (`--expected-head`), and is recorded in `data/taskless-merges.log` rather than in task metadata.
 
 ## GitHub Enterprise hosts (config/github-hosts)
 

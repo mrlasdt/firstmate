@@ -122,7 +122,9 @@ fm_merge_outcome_report() {  # <home> <state> <task-id> <pr-url> <origin> [autho
 # <authority> is away or attended, and <checks> is green or
 # waived-no-local-ci-run: +local-ci waived the project's GitHub checks and no
 # local CI run is known for that head. A waived line ends with
-# basis=owner-word+expected-head, what the merge rested on instead.
+# basis=<who>+expected-head, what the merge rested on instead, where <who> is
+# owner-word or standing-yolo (the project's registered +yolo). A green line
+# merged on +yolo ends with basis=standing-yolo.
 # A project name may hold spaces; every other field has none.
 fm_merge_ledger_path() {  # <data>
   printf '%s/taskless-merges.log\n' "${1%/}"
@@ -144,8 +146,8 @@ fm_merge_ledger_writable() {  # <data>
 # then the same destination by home role as fm_merge_outcome_report. No
 # notification marker is kept, because a merged pull request cannot be merged
 # again. Returns 0, 1, 2, or 3 with that function's meanings.
-fm_merge_outcome_report_taskless() {  # <home> <state> <data> <project> <pr-url> <head> <authority> <checks>
-  local home=$1 state=$2 data=$3 project=$4 url=$5 head=$6 authority=$7 checks=$8
+fm_merge_outcome_report_taskless() {  # <home> <state> <data> <project> <pr-url> <head> <authority> <checks> <owner-word|standing-yolo>
+  local home=$1 state=$2 data=$3 project=$4 url=$5 head=$6 authority=$7 checks=$8 who=$9
   local destination='' self_rc=0 key stamp suffix='' basis=''
   # shellcheck disable=SC2034 # Sourced wake helpers consume these scoped globals.
   local STATE FM_WAKE_QUEUE FM_WAKE_QUEUE_LOCK
@@ -153,7 +155,8 @@ fm_merge_outcome_report_taskless() {  # <home> <state> <data> <project> <pr-url>
   [ "$authority" != away ] || suffix=" away"
   stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ) || return 1
   fm_merge_ledger_writable "$data" || return 1
-  [ "$checks" = green ] || basis=' basis=owner-word+expected-head'
+  [ "$who" != standing-yolo ] || basis=" basis=$who"
+  [ "$checks" = green ] || basis=" basis=$who+expected-head"
   printf '%s %s project=%s head=%s authority=%s checks=%s%s\n' \
     "$stamp" "$FM_PR_URL" "$project" "$head" "$authority" "$checks" "$basis" \
     >> "$(fm_merge_ledger_path "$data")" || return 1
