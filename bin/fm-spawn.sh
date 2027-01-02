@@ -7713,7 +7713,6 @@ if [ "$SPAWN_TASK_SET_LOCK_HELD" = 1 ]; then
   SPAWN_TASK_SET_LOCK_HELD=0
   fm_lock_release "$SPAWN_TASK_SET_LOCK"
 fi
-"$SCRIPT_DIR/fm-home-summary-refresh.sh" --best-effort || true
 [ "$BACKEND" = orca ] && ORCA_ABORT_CLEANUP=0
 
 sq_brief=$(shell_quote "$BRIEF")
@@ -8483,12 +8482,16 @@ if [ -n "$SPAWN_DEFERRED_SIGNAL" ]; then
   # Deliberately unguarded against errexit: a failed verification still set
   # the honest attempted-preservation claim the exit below reports.
   spawn_report_preserved_state || true
+  "$SCRIPT_DIR/fm-home-summary-refresh.sh" --best-effort || true
   trap - HUP INT TERM
   echo "error: spawn of $ID was interrupted after launch delivery began; $SPAWN_PRESERVED_CLAIM" >&2
   exit "$SPAWN_DEFERRED_SIGNAL_STATUS"
 fi
 fm_lock_release "$SPAWN_META_LOCK"
 SPAWN_META_LOCK_HELD=0
+# Publish only now: a summary taken before the In flight move above reports
+# this worker as unowned to the parent home.
+"$SCRIPT_DIR/fm-home-summary-refresh.sh" --best-effort || true
 
 if [ "$T3CODE_LAUNCH_UNCONFIRMED" = 1 ]; then
   echo "error: the launch brief for $ID may already have been delivered to T3 thread $T: its outcome is unproven (a lost reply or a T3 error that can follow a commit). The task record is kept; inspect the thread in T3 Code, and if the brief is absent resend only the identical brief text, which reuses its request id within the hour" >&2
