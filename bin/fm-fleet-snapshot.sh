@@ -121,13 +121,15 @@
 # --open-tasks prints the one count of open tasks across every home, schema
 # fm-open-tasks.v1, for every view that shows such a number:
 #   {schema,generated,total,being_built,ready,waiting,behind,
-#    homes:[{id,total,being_built,ready,waiting,behind}],unread:[{id,reason}]}
+#    homes:[{id,total,being_built,ready,waiting,behind,queued:[task-id]}],
+#    unread:[{id,reason}]}
 # It reads each home's own task list and Done archive, so no summary bound
 # applies and no worker is observed. Every structured In flight or Queued row is
 # one task, except the board page's own `bearings-board-page-*` row. An In flight
 # row is being_built, or waiting when held. A Queued row is behind while any
 # blocker is neither Done in that list nor in its archive, else waiting while
 # held (a captain hold, or a hold with no date or a future one), else ready.
+# A home's queued lists the ids of its counted Queued rows.
 # A home that cannot be read, including a remote one, is listed in unread and
 # adds nothing to the totals.
 #
@@ -2066,13 +2068,15 @@ open_tasks_home() {  # <id> <data-dir>
            and (.id | startswith("bearings-board-page-") | not))
        | (.hold_reason != null
            and (.hold_kind == "captain" or .hold_until == null or .hold_until > $today)) as $held
-       | if .state == "in_flight" then (if $held then "waiting" else "being_built" end)
-         elif any(.unresolved_blocker_ids[]; $listed[.] or ($archived[.] | not)) then "behind"
-         elif $held then "waiting"
-         else "ready" end] as $open
-    | def n($class): $open | map(select(. == $class)) | length;
+       | {id, state, class:(
+           if .state == "in_flight" then (if $held then "waiting" else "being_built" end)
+           elif any(.unresolved_blocker_ids[]; $listed[.] or ($archived[.] | not)) then "behind"
+           elif $held then "waiting"
+           else "ready" end)}] as $open
+    | def n($class): $open | map(select(.class == $class)) | length;
       {id:$id, total:($open | length), being_built:n("being_built"), ready:n("ready"),
-       waiting:n("waiting"), behind:n("behind")}'
+       waiting:n("waiting"), behind:n("behind"),
+       queued:[$open[] | select(.state == "queued") | .id]}'
 }
 
 open_tasks_rows() {

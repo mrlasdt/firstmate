@@ -146,8 +146,8 @@ test_warnings_are_excluded_from_the_queued_count() {
   local home out
   home=$(make_home warning-count)
   out=$(render "$home" '[
-    {"id":"queued-one","repo":"sample","title":"One","reason":"gated","dispatchable":true},
-    {"id":"warn-one","repo":"sample","title":"Home unreadable","reason":"current home state unavailable","dispatchable":false,"kind":"warning"},
+    {"id":"task-1","repo":"sample","title":"One","reason":"gated","dispatchable":true},
+    {"id":"task-2","repo":"sample","title":"Home unreadable","reason":"current home state unavailable","dispatchable":false,"kind":"warning"},
     {"id":"warn-two","repo":"sample","title":"Inventory mismatch","reason":"main inventory","dispatchable":false,"kind":"warning"}
   ]' 3)
   printf '%s' "$out" | jq -e '.more == ["+2 more queued - ask firstmate for the full chart"]' >/dev/null \
@@ -188,8 +188,8 @@ test_an_omitted_kind_keeps_the_existing_queued_rendering() {
   local home out
   home=$(make_home default-kind)
   out=$(render "$home" '[
-    {"id":"with-reason","repo":"sample","title":"With reason","reason":"blocked on prep","dispatchable":true},
-    {"id":"no-reason","repo":"sample","title":"No reason","reason":"","dispatchable":true}
+    {"id":"task-1","repo":"sample","title":"With reason","reason":"blocked on prep","dispatchable":true},
+    {"id":"task-2","repo":"sample","title":"No reason","reason":"","dispatchable":true}
   ]' 4)
   printf '%s' "$out" | jq -e '.more == ["+2 more queued - ask firstmate for the full chart"]' >/dev/null \
     || fail "an omitted kind changed the queued count: $out"

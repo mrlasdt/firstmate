@@ -6,7 +6,7 @@
 // Prints one JSON document:
 //   { stats:[{n,label}], captains_call:[text], underway:[{title,sub,badges}],
 //     links:[href of every address linked on a Captain's Call card],
-//     charted:[{title,sub,badges,pickable}], empty, more, error,
+//     charted:[{title,sub,badges,pickable}], charted_sub, empty, more, error,
 //     cards:[{key, title, question, badges, context:[{k,v}], lines:[{k,v}],
 //             boxes:[{label,text}], options:[{label,hint,catch,rec}], note,
 //             link_list:[href], front_links:[href], link_labels:[text],
@@ -159,6 +159,7 @@ const errorText = [...byId.entries()]
   .join(" ");
 const empty = ch.children.filter((c) => c.className.includes("bb-empty")).map((c) => c.textContent);
 const more = ch.children.filter((c) => c.className.includes("bb-morechip")).map((c) => c.textContent);
+const charted_sub = byId.get("bb-charted-sub")?.textContent ?? "";
 
 // What the page restored on load, read before any card below is submitted.
 const windowName = window.name;
@@ -236,5 +237,5 @@ const cards = callNode.children
 
 const links = all(callNode, (c) => c.tagName === "a").map((a) => a.href);
 process.stdout.write(
-  JSON.stringify({ stats, captains_call, underway, landed, charted, empty, more, error: errorText, cards, links,
+  JSON.stringify({ stats, captains_call, underway, landed, charted, charted_sub, empty, more, error: errorText, cards, links,
     shown, picked, window_name: windowName }) + "\n");

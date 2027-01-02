@@ -520,8 +520,7 @@ __FM_BEARINGS_BOARD_DATA__
   /* The open-task count is the build's own; a count that failed or reached no
      home shows as unknown, never as zero. */
   var openTasks = data.open_tasks && data.open_tasks.homes.length ? data.open_tasks : null;
-  var queuedTotal = openTasks ? openTasks.ready + openTasks.waiting + openTasks.behind : 0;
-  var chartedMoreQueued = openTasks ? Math.max(0, queuedTotal - chartedQueued(data.charted).length) : 0;
+  var chartedMoreQueued = openTasks ? openTasks.unlisted : 0;
   var chartedMoreWarnings = data.charted_warning_more || 0;
   function utf8ByteLength(text) { return new TextEncoder().encode(text).length; }
   var CHECK_SVG = '<svg class="fm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -963,7 +962,7 @@ __FM_BEARINGS_BOARD_DATA__
   });
   var chartedShown = chartedQueued(data.charted).length;
   document.getElementById("bb-charted-sub").textContent =
-    chartedMoreQueued ? "showing " + chartedShown + " of " + queuedTotal : "";
+    chartedMoreQueued ? "showing " + chartedShown + " of " + (chartedShown + chartedMoreQueued) : "";
   if (chartedMoreQueued) {
     ch.appendChild(el("span", "bb-morechip", "+" + chartedMoreQueued + " more queued - ask firstmate for the full chart"));
   }

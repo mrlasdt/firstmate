@@ -103,6 +103,10 @@ test_the_count_covers_every_open_task_of_every_home() {
   [ "$(split_of "$out" '.homes[] | select(.id == "main")')" = '[12,2,5,3,2]' ] || fail "wrong main split: $out"
   [ "$(split_of "$out" '.homes[] | select(.id == "long-list")')" = '[26,1,25,0,0]' ] \
     || fail "a second mate's list was cut: $out"
+  printf '%s' "$out" | jq -e '(.homes[] | select(.id == "main") | .queued | sort)
+    == ["behind-missing","behind-open","ready-after-archived","ready-after-done","ready-both-finished",
+        "ready-date-arrived","ready-plain","wait-captain","wait-date","wait-person"]' >/dev/null \
+    || fail "wrong queued tasks: $out"
   printf '%s' "$out" | jq -e '.schema == "fm-open-tasks.v1" and .unread == []' >/dev/null \
     || fail "unexpected shape: $out"
   pass "the count covers every open task of every home, split by what holds it"
@@ -124,13 +128,15 @@ test_a_home_that_cannot_be_read_is_named() {
   pass "a home that cannot be read is named instead of counted as zero"
 }
 
-# Build from a payload whose composer typed its own queued count.
-build_board() {  # <home>
+# Build from a payload whose composer typed its own queued count, with one card
+# for <call-task> and <charted-ids> listed in Charted Next.
+build_board() {  # <home> <call-task> <charted-ids-json>
   local data="$1/payload.json"
   write_valid_payload "$data"
-  # The one captain call seeded open needs its card.
-  jq '.captains_call = [{key:"wait-captain", type:"decision", repo:"sample", title:"Which way",
+  jq --arg call "$2" --argjson charted "$3" '
+    .captains_call = [{key:$call, type:"decision", repo:"sample", title:"Which way",
       today:"a", after:"b", options:[{value:"yes",label:"Yes"}]}]
+    | .charted = [$charted[] | {id:., repo:"sample", title:., reason:"", dispatchable:false}]
     | .charted_more = 987654 | .open_tasks = {total:5}' "$data" > "$data.new"
   mv "$data.new" "$data"
   run_board "$1" build "$data" --asked >/dev/null 2>"$1/build.err" \
@@ -138,6 +144,8 @@ build_board() {  # <home>
   node "$HARNESS" "$1/.lavish/bearings-board.html" || fail "the board could not be rendered"
 }
 
+# A listed row and a card take their queued task out of "more queued"; a row from
+# a home that is not counted takes nothing out.
 test_the_board_shows_its_own_count() {
   local home mate out
   home=$(new_home board)
@@ -145,19 +153,33 @@ test_the_board_shows_its_own_count() {
   mate=$(new_mate "$home" long-list)
   { printf '## Queued\n\n'; queued_rows mate 25; } > "$mate/data/backlog.md"
   register "$home" gone-mate "$TMP_ROOT/no-such-home"
-  out=$(build_board "$home") || exit 1
+  out=$(build_board "$home" wait-captain '["ready-plain","far-queued","far-gated"]') || exit 1
   printf '%s' "$out" | jq -e '
     .error == ""
     and ([.stats[] | select(.label == "open tasks")]
       == [{n:37, label:"open tasks",
            split:["2 being built","30 ready","3 waiting on a person or a date","2 behind another task","not counted: gone-mate"]}])
-    and (.more == ["+34 more queued - ask firstmate for the full chart"])
+    and (.more == ["+33 more queued - ask firstmate for the full chart"])
+    and (.charted_sub == "showing 3 of 36")
   ' >/dev/null || fail "the board did not show its own count: $out"
   assert_grep 'uncounted: gone-mate' "$home/build.err" "the build did not name the uncounted home"
   assert_no_grep '987654' "$home/.lavish/bearings-board.html" "the composer's number reached the page"
   pass "the board shows its own count, whatever the composer typed"
 }
 
+test_a_held_in_flight_task_is_not_more_queued() {
+  local home out
+  home=$(new_home held-in-flight)
+  { printf '## In flight\n\n'; row held-built '(hold: which way) (hold-kind: captain)'; printf '\n## Queued\n\n## Done\n'; } \
+    > "$home/data/backlog.md"
+  out=$(build_board "$home" held-built '[]') || exit 1
+  printf '%s' "$out" | jq -e '
+    .error == "" and .more == [] and .charted_sub == "" and .empty == ["Nothing is queued."]
+  ' >/dev/null || fail "an In flight task was counted as queued: $out"
+  pass "a held In flight task is never counted as more queued"
+}
+
 test_the_count_covers_every_open_task_of_every_home
 test_a_home_that_cannot_be_read_is_named
 test_the_board_shows_its_own_count
+test_a_held_in_flight_task_is_not_more_queued
