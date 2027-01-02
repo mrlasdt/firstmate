@@ -204,6 +204,36 @@ test_recorded_stow_sets_the_age_clock() {
   pass "a Skill /stow sets the age clock and a later tail does not rewind it"
 }
 
+test_typed_stow_sets_the_age_clock() {
+  local rc=0 epoch now
+  command -v python3 >/dev/null 2>&1 || {
+    pass "typed /stow sets the age clock (skipped, python3 not found)"
+    return
+  }
+  prepare_case typed
+  : > "$CASE_CONFIG/stow-guard"
+  epoch=$(python3 -c 'import datetime; print(int(datetime.datetime.fromisoformat("2026-01-01T00:00:00+00:00").timestamp()))')
+  jq -n --argjson last_stow "$((epoch - 100000))" \
+    '{last_stow:$last_stow, asked:0, fired:{}}' > "$CASE_STATE/.stow-guard.json"
+  jq -nc \
+    '{type:"user",timestamp:"2026-01-01T00:00:00Z",message:{role:"user",content:"<command-message>stow</command-message>\n<command-name>/stow</command-name>\n<command-args></command-args>"}}' \
+    > "$CASE_TRANSCRIPT"
+  # Neither another command nor text that only quotes the tag is a /stow.
+  jq -nc \
+    '{type:"user",timestamp:"2026-01-01T00:00:50Z",message:{role:"user",content:"<command-message>stow-notes</command-message>\n<command-name>/stow-notes</command-name>"}},
+     {type:"user",timestamp:"2026-01-01T00:00:50Z",message:{role:"user",content:"why did <command-name>/stow</command-name> not count?"}},
+     {type:"user",timestamp:"2026-01-01T00:00:50Z",message:{role:"user",content:[{type:"tool_result",content:"<command-name>/stow</command-name>"}]}}' \
+    >> "$CASE_TRANSCRIPT"
+  now=$((epoch + 100))
+  payload | invoke_guard "$PRIMARY" "$CASE_STATE" "$CASE_CONFIG" \
+    FM_STOW_GUARD_NOW="$now" || rc=$?
+  [ "$rc" -eq 0 ] || fail "typed /stow stop must exit 0, got $rc"
+  assert_silent "typed /stow"
+  jq -e --argjson epoch "$epoch" '.last_stow == $epoch' "$CASE_STATE/.stow-guard.json" >/dev/null \
+    || fail "typed /stow was not recorded: $(cat "$CASE_STATE/.stow-guard.json")"
+  pass "a typed /stow sets the age clock and quoted or other commands do not"
+}
+
 test_crew_worktree_is_silent() {
   local child="$TMP_ROOT/child" rc=0
   git -C "$PRIMARY" add AGENTS.md
@@ -369,6 +399,7 @@ fm_test_run \
   test_continuation_stop_blocks_once_per_crossing \
   test_age_interval_blocks_once_per_hour \
   test_recorded_stow_sets_the_age_clock \
+  test_typed_stow_sets_the_age_clock \
   test_crew_worktree_is_silent \
   test_secondmate_home_is_silent \
   test_missing_python_skips_the_age_ask \
