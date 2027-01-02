@@ -775,14 +775,14 @@ require_taskless_merge_target() {
       ;;
   esac
   if [ "$CAPTAIN_APPROVED" = true ]; then
-    TASKLESS_BASIS=owner-word
+    TASKLESS_BASIS='owner-word'
   else
     posture=$(project_mode) || return 1
     if [ "${posture#* }" != on ]; then
       echo "error: project $PROJECT is not registered +yolo, so a merge without a task needs --captain-approved, passed only on the captain's current merge word for this pull request" >&2
       return 1
     fi
-    TASKLESS_BASIS=standing-yolo
+    TASKLESS_BASIS='standing-yolo'
   fi
   for meta in "$STATE"/*.meta; do
     [ -e "$meta" ] || [ -L "$meta" ] || continue
