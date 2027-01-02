@@ -481,6 +481,17 @@ SH
   chmod +x "$case_dir/fakebin/tmux"
 }
 
+break_launch_command_send() {  # <case-dir>
+  local case_dir=$1
+  mv "$case_dir/fakebin/tmux" "$case_dir/fakebin/tmux-working"
+  cat > "$case_dir/fakebin/tmux" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" != send-keys ] || [ "${4:-}" != -l ] || exit 1
+exec "$(dirname "$0")/tmux-working" "$@"
+SH
+  chmod +x "$case_dir/fakebin/tmux"
+}
+
 track_teardown_resource_actions() {  # <case-dir>
   local case_dir=$1
   cat > "$case_dir/fakebin/tmux" <<SH
@@ -1455,6 +1466,23 @@ test_dispatch_rolls_back_before_a_failed_launch_delivery() {
   [ "$(row_state "$case_dir" "$id")" = queued ] \
     || fail "launch delivery failed after committing backlog state $(row_state "$case_dir" "$id")"
   pass "dispatch commits neither record nor backlog state before launch delivery succeeds"
+}
+
+test_dispatch_summarizes_a_start_whose_launch_send_fails() {
+  local case_dir id out rc=0
+  id=atomic-dispatch-launch-send-fails-b5
+  case_dir=$(make_home dispatch-launch-send-fails "$id")
+  add_item "$case_dir" "$id"
+  break_launch_command_send "$case_dir"
+
+  out=$(run_ship_spawn "$case_dir" "$id") || rc=$?
+  [ "$rc" -ne 0 ] || fail "spawn reported success though the launch command send failed"
+  assert_summary_lists_endpoint "$case_dir" "$id"
+  assert_absent "$(home_of "$case_dir")/state/$id.meta" \
+    "a failed launch command send left its provisional record behind"
+  [ "$(row_state "$case_dir" "$id")" = queued ] \
+    || fail "a failed launch command send moved the backlog row: $out"
+  pass "a start that fails at the launch command still reaches the home summary"
 }
 
 test_dispatch_defers_interruption_across_backlog_commit() {
@@ -3165,6 +3193,7 @@ test_dispatch_leaves_no_record_when_the_transition_fails
 test_dispatch_reports_an_incomplete_record_rollback
 test_dispatch_reports_an_incomplete_busy_rollback
 test_dispatch_rolls_back_before_a_failed_launch_delivery
+test_dispatch_summarizes_a_start_whose_launch_send_fails
 test_dispatch_defers_interruption_across_backlog_commit
 test_deferred_signal_reads_back_preserved_state
 test_deferred_signal_never_claims_unverified_preservation
