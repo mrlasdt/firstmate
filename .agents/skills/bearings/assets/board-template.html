@@ -150,6 +150,7 @@ a { color: inherit; text-decoration: none; }
 .bb-stat__num { font-family: var(--font-mono); font-size: var(--fs-h3); font-weight: 600; line-height: 1; color: var(--text-strong); }
 .bb-stat--call .bb-stat__num { color: var(--rust-600); }
 .bb-stat__label { font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+.bb-stat__split { font-size: var(--fs-xs); color: var(--text-muted); overflow-wrap: anywhere; }
 
 .bb-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .bb-section__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -516,7 +517,11 @@ __FM_BEARINGS_BOARD_DATA__
     dated.sort(function (a, b) { return a.filed < b.filed ? 1 : (a.filed > b.filed ? -1 : 0); });
     return dated.concat(undated);
   }
-  var chartedMoreQueued = data.charted_more || 0;
+  /* The open-task count is the build's own; a count that failed or reached no
+     home shows as unknown, never as zero. */
+  var openTasks = data.open_tasks && data.open_tasks.homes.length ? data.open_tasks : null;
+  var queuedTotal = openTasks ? openTasks.ready + openTasks.waiting + openTasks.behind : 0;
+  var chartedMoreQueued = openTasks ? Math.max(0, queuedTotal - chartedQueued(data.charted).length) : 0;
   var chartedMoreWarnings = data.charted_warning_more || 0;
   function utf8ByteLength(text) { return new TextEncoder().encode(text).length; }
   var CHECK_SVG = '<svg class="fm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -529,13 +534,21 @@ __FM_BEARINGS_BOARD_DATA__
     { n: callTotal, l: "need you", call: true },
     { n: data.underway.length, l: "underway" },
     { n: data.landed.length, l: "landed recently" },
-    { n: chartedQueued(data.charted).length + chartedMoreQueued, l: "charted next" }
+    { n: openTasks ? openTasks.total : "?", l: "open tasks", split: (openTasks ? [
+      openTasks.being_built + " being built",
+      openTasks.ready + " ready",
+      openTasks.waiting + " waiting on a person or a date",
+      openTasks.behind + " behind another task"
+    ] : ["could not be counted"]).concat(((data.open_tasks || {}).unread || []).map(function (u) {
+      return "not counted: " + u.id;
+    })) }
   ];
   var strip = document.getElementById("bb-stats");
   stats.forEach(function (s) {
     var t = el("div", "bb-stat" + (s.call ? " bb-stat--call" : ""));
     t.appendChild(el("span", "bb-stat__num", String(s.n)));
     t.appendChild(el("span", "bb-stat__label", s.l));
+    (s.split || []).forEach(function (line) { t.appendChild(el("span", "bb-stat__split", line)); });
     strip.appendChild(t);
   });
   document.getElementById("bb-call-sub").textContent =
@@ -915,7 +928,7 @@ __FM_BEARINGS_BOARD_DATA__
   }
 
   if (!chartedQueued(data.charted).length && !chartedMoreQueued) {
-    ch.appendChild(el("div", "bb-empty", "Nothing is queued."));
+    ch.appendChild(el("div", "bb-empty", openTasks ? "Nothing is queued." : "No queued work is listed."));
   }
   chartedOrder(data.charted).forEach(function (t) {
     startRow(t);
@@ -949,9 +962,8 @@ __FM_BEARINGS_BOARD_DATA__
     ch.appendChild(row);
   });
   var chartedShown = chartedQueued(data.charted).length;
-  var chartedTotal = chartedShown + chartedMoreQueued;
   document.getElementById("bb-charted-sub").textContent =
-    chartedMoreQueued ? "showing " + chartedShown + " of " + chartedTotal : "";
+    chartedMoreQueued ? "showing " + chartedShown + " of " + queuedTotal : "";
   if (chartedMoreQueued) {
     ch.appendChild(el("span", "bb-morechip", "+" + chartedMoreQueued + " more queued - ask firstmate for the full chart"));
   }

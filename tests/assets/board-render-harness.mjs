@@ -119,10 +119,14 @@ const badgesOf = (row) =>
     .map((c) => ({ tone: c.className.replace(/.*fm-badge--/, "").trim(), text: c.textContent }));
 
 const strip = byId.get("bb-stats") || new Node("div");
-const stats = strip.children.map((t) => ({
-  n: Number(t.children.find((c) => c.className.includes("bb-stat__num"))?.textContent),
-  label: t.children.find((c) => c.className.includes("bb-stat__label"))?.textContent,
-}));
+const stats = strip.children.map((t) => {
+  const split = t.children.filter((c) => c.className.includes("bb-stat__split")).map((c) => c.textContent);
+  return {
+    n: Number(t.children.find((c) => c.className.includes("bb-stat__num"))?.textContent),
+    label: t.children.find((c) => c.className.includes("bb-stat__label"))?.textContent,
+    ...(split.length ? { split } : {}),
+  };
+});
 
 const rowsOf = (container) =>
   container.children

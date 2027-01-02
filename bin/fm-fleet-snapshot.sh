@@ -118,6 +118,19 @@
 #   contributions: cached owned-contribution coverage; fm-contributions.sh owns it.
 #   secondmate_guidance: return-channel action note for renderers and bearings.
 #
+# --open-tasks prints the one count of open tasks across every home, schema
+# fm-open-tasks.v1, for every view that shows such a number:
+#   {schema,generated,total,being_built,ready,waiting,behind,
+#    homes:[{id,total,being_built,ready,waiting,behind}],unread:[{id,reason}]}
+# It reads each home's own task list and Done archive, so no summary bound
+# applies and no worker is observed. Every structured In flight or Queued row is
+# one task, except the board page's own `bearings-board-page-*` row. An In flight
+# row is being_built, or waiting when held. A Queued row is behind while any
+# blocker is neither Done in that list nor in its archive, else waiting while
+# held (a captain hold, or a hold with no date or a future one), else ready.
+# A home that cannot be read, including a remote one, is listed in unread and
+# adds nothing to the totals.
+#
 # --contribution-input prints only the canonical backlog/tasks ownership pair,
 # without worker observations or cross-home collection, for the home-local poll.
 # Compatibility: JSON is the primary machine-readable surface.
@@ -238,11 +251,14 @@ esac
 . "$SCRIPT_DIR/fm-merge-authority-lib.sh"
 # shellcheck source=bin/fm-hold-reason-lib.sh
 . "$SCRIPT_DIR/fm-hold-reason-lib.sh"
+# shellcheck source=bin/fm-tasks-axi-lib.sh
+. "$SCRIPT_DIR/fm-tasks-axi-lib.sh"
 
 usage() {
   cat <<'EOF'
 usage: fm-fleet-snapshot.sh --json
        fm-fleet-snapshot.sh --secondmate-home-summary
+       fm-fleet-snapshot.sh --open-tasks
 
 Print a structured snapshot of the firstmate fleet.
 JSON is the stable machine-readable output contract. The default snapshot
@@ -250,6 +266,9 @@ refreshes only its parent-side remote-summary cache as an observational side eff
 
 --contribution-input emits the canonical local backlog/tasks ownership pair only,
 without worker observations or cross-home collection.
+
+--open-tasks emits the count of open tasks across every home; the script header
+owns its shape and rules.
 
 --secondmate-home-summary emits the bounded structured summary used after a
 validated registered-home handoff. It is local-only, skips nested secondmate
@@ -305,6 +324,7 @@ case "${1:---json}" in
   --json) ;;
   --secondmate-home-summary) OUTPUT_MODE=secondmate-home-summary ;;
   --contribution-input) OUTPUT_MODE=contribution-input ;;
+  --open-tasks) OUTPUT_MODE='open-tasks' ;;
   -h|--help) usage; exit 0 ;;
   *) usage >&2; exit 2 ;;
 esac
@@ -2010,6 +2030,105 @@ scout_report_lines() {
   LC_ALL=C find "$DATA" -mindepth 2 -maxdepth 2 -type f -name report.md -print \
     | jq -nR '[inputs | {id:(rtrimstr("/report.md") | sub(".*/"; "")),path:.}] | sort_by(.id)'
 }
+
+# --- The open-task count ------------------------------------------------------
+
+# One home's row: {id,...counts}, or {id,reason} when its lists cannot be read.
+open_tasks_home() {  # <id> <data-dir>
+  local id=$1 data=$2 root archive records finished='' reason=''
+  root=${data%/*}
+  archive=$(fm_tasks_axi_archive_setting "$root")
+  case "$archive" in
+    '') archive="$data/done-archive.md" ;;
+    /*) ;;
+    *) archive="$root/$archive" ;;
+  esac
+  if [ ! -f "$data/backlog.md" ]; then
+    reason="no task list"
+  elif [ ! -r "$data/backlog.md" ] || ! records=$(backlog_json "$data/backlog.md") \
+    || ! printf '%s' "$records" | jq -e '.present' >/dev/null 2>&1; then
+    reason="task list is unreadable"
+  elif [ -e "$archive" ] && ! finished=$(LC_ALL=C sed -nE \
+    -e 's/^- \[[xX]\] ([^[:space:]]+) - .*/\1/p' -e 's/^- \*\*([^*]+)\*\* - .*/\1/p' "$archive" 2>/dev/null); then
+    reason="Done archive is unreadable"
+  fi
+  if [ -n "$reason" ]; then
+    jq -cn --arg id "$id" --arg reason "$reason" '{id:$id,reason:$reason}'
+    return
+  fi
+  printf '%s' "$records" | jq -c --arg id "$id" --arg today "$SNAPSHOT_TODAY" \
+    --rawfile finished <(printf '%s' "$finished") '
+    ($finished | split("\n") | map({key:., value:true}) | from_entries) as $archived
+    | [.records[] | select(.structured)] as $rows
+    | ($rows | map({key:.id, value:true}) | from_entries) as $listed
+    | [$rows[]
+       | select((.state == "in_flight" or .state == "queued")
+           and (.id | startswith("bearings-board-page-") | not))
+       | (.hold_reason != null
+           and (.hold_kind == "captain" or .hold_until == null or .hold_until > $today)) as $held
+       | if .state == "in_flight" then (if $held then "waiting" else "being_built" end)
+         elif any(.unresolved_blocker_ids[]; $listed[.] or ($archived[.] | not)) then "behind"
+         elif $held then "waiting"
+         else "ready" end] as $open
+    | def n($class): $open | map(select(. == $class)) | length;
+      {id:$id, total:($open | length), being_built:n("being_built"), ready:n("ready"),
+       waiting:n("waiting"), behind:n("behind")}'
+}
+
+open_tasks_rows() {
+  local registry id home remote error meta c_kind registered=' ' seen=' '
+  open_tasks_home main "$DATA"
+  registry=$(registry_secondmates_json) || return 1
+  printf '%s' "$registry" | jq -c 'select(.complete | not)
+    | {id:"second mate registry", reason:(.reasons | join(", "))}'
+  while IFS=$'\037' read -r id remote error home; do
+    [ -n "$id" ] || continue
+    registered="$registered$id "
+    if [ -z "$error" ] && [ "$remote" = true ]; then
+      error="remote home, whose task list is not read from here"
+    elif [ -z "$error" ]; then
+      case "$home" in
+        /*)
+          if validate_secondmate_home "$id" "$home" 2>/dev/null; then
+            home=$VALIDATED_HOME
+            case "$seen" in *" $home "*) error="same home as another second mate" ;; esac
+          else
+            error="invalid home: $VALIDATION_ERROR"
+          fi
+          ;;
+        *) error="registered path is not absolute" ;;
+      esac
+    fi
+    if [ -n "$error" ]; then
+      jq -cn --arg id "$id" --arg reason "$error" '{id:$id,reason:$reason}'
+      continue
+    fi
+    seen="$seen$home "
+    open_tasks_home "$id" "$home/data"
+  done < <(printf '%s' "$registry" | jq -r '.records[]
+    | [.id, (.remote | tostring), (.registry_error // ""), (.home // "")] | join("\u001f")')
+  # A second mate this home runs but never registered has an unknown list.
+  for meta in "$STATE"/*.meta; do
+    [ -f "$meta" ] && [ ! -L "$meta" ] || continue
+    id=${meta##*/}
+    id=${id%.meta}
+    case "$registered" in *" $id "*) continue ;; esac
+    fm_meta_read "$meta" c_ kind
+    [ "$c_kind" = secondmate ] || continue
+    jq -cn --arg id "$id" '{id:$id,reason:"second mate is not registered"}'
+  done
+}
+
+if [ "$OUTPUT_MODE" = open-tasks ]; then
+  rows=$(open_tasks_rows) || { echo "fm-fleet-snapshot: open task count failed" >&2; exit 1; }
+  printf '%s\n' "$rows" | jq -s --arg generated "$SNAPSHOT_NOW" '
+    map(select(has("total"))) as $homes
+    | def sum($key): [$homes[][$key]] | add // 0;
+      {schema:"fm-open-tasks.v1", generated:$generated, total:sum("total"),
+       being_built:sum("being_built"), ready:sum("ready"), waiting:sum("waiting"),
+       behind:sum("behind"), homes:$homes, unread:map(select(has("reason")))}'
+  exit
+fi
 
 BACKLOG_JSON=$(backlog_json) || { echo "fm-fleet-snapshot: backlog read failed" >&2; exit 1; }
 contribution_tasks_json() {

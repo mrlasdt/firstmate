@@ -93,14 +93,19 @@ require_listener_reached_poll() {  # <home>
 }
 
 # Build the board from <underway-json> plus <charted-json> and return what the
-# renderer produced.
-render_board() {  # <home> <underway-json> <charted-json> [charted_more] [charted_warning_more] [calls-json]
-  local home=$1 underway=$2 charted=$3 more=${4:-0} warning_more=${5:-0} data="$1/payload.json"
+# renderer produced. <queued> is how many queued tasks the home's own list holds.
+render_board() {  # <home> <underway-json> <charted-json> [queued] [charted_warning_more] [calls-json]
+  local home=$1 underway=$2 charted=$3 queued=${4:-0} warning_more=${5:-0} data="$1/payload.json" i
+  {
+    printf '## In flight\n\n## Queued\n\n'
+    for ((i = 1; i <= queued; i++)); do printf -- '- [ ] task-%s - Task %s (repo: sample)\n' "$i" "$i"; done
+    printf '\n## Done\n'
+  } > "$home/data/backlog.md"
   jq -n --argjson underway "$underway" --argjson charted "$charted" \
-    --argjson more "$more" --argjson warning_more "$warning_more" --argjson calls "${6:-[]}" '{
+    --argjson warning_more "$warning_more" --argjson calls "${6:-[]}" '{
     schema:"fm-bearings-board.v1", home:"render-home", generated:"2026-08-26T00:00Z",
     prs_live:false, captains_call:$calls, underway:$underway, landed:[],
-    charted:$charted, charted_more:$more, charted_warning_more:$warning_more}' > "$data"
+    charted:$charted, charted_warning_more:$warning_more}' > "$data"
   PATH="$home/fakebin:$PATH" FM_HOME="$home" \
     FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
     FM_PROCEVENT_CLAIM_ROOT="$home/procevent-claims" \
@@ -112,12 +117,8 @@ render_board() {  # <home> <underway-json> <charted-json> [charted_more] [charte
 }
 
 # Build the board from <charted-json> alone and return what the renderer produced.
-render() {  # <home> <charted-json> [charted_more] [charted_warning_more]
+render() {  # <home> <charted-json> [queued] [charted_warning_more]
   render_board "$1" '[]' "$2" "${3:-0}" "${4:-0}"
-}
-
-charted_next_count() {  # <render-json>
-  printf '%s' "$1" | jq -r '.stats[] | select(.label == "charted next") | .n'
 }
 
 test_a_warning_row_reads_as_a_repair_not_as_queued_work() {
@@ -141,19 +142,19 @@ test_a_warning_row_reads_as_a_repair_not_as_queued_work() {
   pass "a warning row badges needs repair while queued work keeps waiting"
 }
 
-test_warnings_are_excluded_from_the_charted_next_count() {
+test_warnings_are_excluded_from_the_queued_count() {
   local home out
   home=$(make_home warning-count)
   out=$(render "$home" '[
     {"id":"queued-one","repo":"sample","title":"One","reason":"gated","dispatchable":true},
     {"id":"warn-one","repo":"sample","title":"Home unreadable","reason":"current home state unavailable","dispatchable":false,"kind":"warning"},
     {"id":"warn-two","repo":"sample","title":"Inventory mismatch","reason":"main inventory","dispatchable":false,"kind":"warning"}
-  ]')
-  [ "$(charted_next_count "$out")" = 1 ] \
-    || fail "the charted next tally counted alarms as queued work: $out"
+  ]' 3)
+  printf '%s' "$out" | jq -e '.more == ["+2 more queued - ask firstmate for the full chart"]' >/dev/null \
+    || fail "alarms were counted as listed queued work: $out"
   printf '%s' "$out" | jq -e '(.charted | length) == 3' >/dev/null \
     || fail "excluding warnings from the count also dropped their rows: $out"
-  pass "the charted next count counts queued work only, and still renders warnings"
+  pass "the queued count counts queued work only, and still renders warnings"
 }
 
 test_a_board_of_only_warnings_still_reports_nothing_queued() {
@@ -162,8 +163,6 @@ test_a_board_of_only_warnings_still_reports_nothing_queued() {
   out=$(render "$home" '[
     {"id":"warn-only","repo":"sample","title":"Home unreadable","reason":"current home state unavailable","dispatchable":false,"kind":"warning"}
   ]')
-  [ "$(charted_next_count "$out")" = 0 ] \
-    || fail "a warning-only board claimed queued work: $out"
   printf '%s' "$out" | jq -e '
     (.empty | length) == 1 and (.empty[0] | test("Nothing is queued"))
       and (.charted | length) == 1
@@ -177,8 +176,6 @@ test_omitted_warnings_never_count_as_more_queued() {
   out=$(render "$home" '[
     {"id":"warn-visible","repo":"sample","title":"Home unreadable","reason":"current home state unavailable","dispatchable":false,"kind":"warning"}
   ]' 0 1)
-  [ "$(charted_next_count "$out")" = 0 ] \
-    || fail "an omitted warning was counted as queued work: $out"
   printf '%s' "$out" | jq -e '
     (.empty | length) == 1 and (.empty[0] | test("Nothing is queued"))
       and (.more == ["+1 more repair warning - ask firstmate for the full chart"])
@@ -193,9 +190,9 @@ test_an_omitted_kind_keeps_the_existing_queued_rendering() {
   out=$(render "$home" '[
     {"id":"with-reason","repo":"sample","title":"With reason","reason":"blocked on prep","dispatchable":true},
     {"id":"no-reason","repo":"sample","title":"No reason","reason":"","dispatchable":true}
-  ]' 2)
-  [ "$(charted_next_count "$out")" = 4 ] \
-    || fail "an omitted kind changed the charted next tally: $out"
+  ]' 4)
+  printf '%s' "$out" | jq -e '.more == ["+2 more queued - ask firstmate for the full chart"]' >/dev/null \
+    || fail "an omitted kind changed the queued count: $out"
   printf '%s' "$out" | jq -e '
     ([.charted[0].badges[] | .text] == ["waiting"])
       and (.charted[1].badges == [])
@@ -471,7 +468,7 @@ test_an_underway_identifier_label_is_not_replaced_by_run_status
 test_charted_next_reads_newest_filed_first
 test_charted_rows_without_a_filed_date_follow_the_dated_rows_in_payload_order
 test_a_warning_row_reads_as_a_repair_not_as_queued_work
-test_warnings_are_excluded_from_the_charted_next_count
+test_warnings_are_excluded_from_the_queued_count
 test_a_board_of_only_warnings_still_reports_nothing_queued
 test_omitted_warnings_never_count_as_more_queued
 test_an_omitted_kind_keeps_the_existing_queued_rendering
