@@ -328,9 +328,7 @@ The adapter-agnostic runner pipes reconcile rows into `reconcile-requests` only 
 That intake verifies the named binding again before it creates anything.
 Failures remain best-effort and never acknowledge or suppress the captured result.
 A selection for a local second mate's call goes to that home's intake under [board answers for a second mate](configuration.md#board-answers-for-a-second-mate-configboard-mate-answers).
-When a request is stored from the bearings board, the runner runs `bin/fm-bearings-board.sh refresh`, which rebuilds the page from the last build's payload, and the card shows the re-check as under way with the time it was requested.
-A call opened since that build does not stop the refresh and gets no card until the next composed build.
-A refresh that finds the page or that payload replaced when it is ready to publish changes nothing, so a newer page that lacks the re-check line needs one more plain build.
+When a request is stored from the bearings board, the runner runs `bin/fm-bearings-board.sh refresh` so the card shows the re-check as under way; that script's header, under `RE-CHECKS ON A CARD`, owns what a refresh publishes and when it changes nothing.
 
 ### The reconcile request record
 
@@ -423,7 +421,7 @@ A remote second mate's calls are checked only from the summary it published.
 That summary does not list answered calls, so a card for a call closed there is kept, and only the calls inside its bounded list are checked for a missing card.
 Owner-aware routing of answers and reconciliation to a remote home is tracked separately and must honor the remote and local consistency principle.
 Until then, its Reconcile selection remains announced but cannot create a main-home request, because the main intake refuses an absent task.
-For a main-home or local second mate's call, the reconcile option is the recovery path for whatever still slips through.
+For a main-home call, or a local second mate's call with [board answers for a second mate](configuration.md#board-answers-for-a-second-mate-configboard-mate-answers) switched on, the reconcile option is the recovery path for whatever still slips through.
 
 ## Structured read surfaces
 
